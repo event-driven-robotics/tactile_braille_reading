@@ -55,11 +55,19 @@ def test_forward_export_and_master_weights(eprop, bits, tmp_path):
     torch.testing.assert_close(actual, expected_output, atol=0, rtol=0)
     for trace, reference_trace in zip(traces, expected_traces):
         torch.testing.assert_close(trace, reference_trace, atol=0, rtol=0)
-    # Check each matrix actually matters: the input, recurrent and readout
-    # currents are observable in the hidden/readout membrane traces.
+    # Each matrix must independently affect the observable membrane traces.
+    # Leave only one matrix unquantized in the reference at a time.
     assert traces[1].sum() > 0
-    unquantized, unquantized_traces = run_snn(inputs, layers, dict(params, quantize_weights=None))
-    assert any(not torch.equal(a, b) for a, b in zip(traces, unquantized_traces))
+    for name, layer_index, attribute, trace_index in [
+        ("rec_ff_weights", 0, "ff_weights", 0),
+        ("rec_rec_weights", 0, "rec_weights", 0),
+        ("out_weights", 1, "ff_weights", 2),
+    ]:
+        mixed = copy_layers(reference_layers)
+        with torch.no_grad():
+            getattr(mixed[layer_index], attribute).copy_(torch.from_numpy(initial[name]))
+        _, mixed_traces = run_snn(inputs, mixed, dict(params, quantize_weights=None))
+        assert not torch.equal(traces[trace_index], mixed_traces[trace_index]), name
 
     filename = tmp_path / "best_model_weights.npz"
     np.savez(filename, **save_weights(layers, quantize_weights=bits))

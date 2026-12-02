@@ -9,7 +9,6 @@ from torch.utils.data import DataLoader, TensorDataset
 from scripts import braille_reading_rsnn as cli
 from utils import train_snn as training
 from utils import validate_snn as validation
-from utils.neuron_models import quantize_weight
 from utils.snn import run_snn
 
 
@@ -92,6 +91,22 @@ def test_real_training_and_checkpoint_roundtrip(mode, bits, cpu_loaders, monkeyp
         steps.append(1)
         return actual_step(optimizer, *args, **kwargs)
 
+    if mode != "bptt" and bits is not None:
+        actual_grads = training.grads_batch
+
+        def observe_gradients(**kwargs):
+            m = (1 << (bits - 1)) - 1
+            targets = kwargs["grad_targets"]
+            assert targets is not None
+            for key, master in zip(("w_in", "w_rec", "w_out"), targets):
+                proxy = kwargs[key]
+                assert proxy is not master
+                expected = np.rint(np.clip(master.detach().numpy(), -1, 1) * m) / m
+                np.testing.assert_array_equal(proxy.detach().numpy(), expected)
+            return actual_grads(**kwargs)
+
+        monkeypatch.setattr(training, "grads_batch", observe_gradients)
+
     monkeypatch.setattr(training, "compute_classification_accuracy", observe_accuracy)
     monkeypatch.setattr(torch.optim.Adamax, "step", observe_step)
     losses, accuracy, best, _, saved_initial = training.build_and_train(
@@ -149,3 +164,30 @@ def test_real_training_and_checkpoint_roundtrip(mode, bits, cpu_loaders, monkeyp
     )
     assert sum(map(len, true)) == sum(map(len, predicted)) == len(test_set)
     assert final_accuracy == pytest.approx(np.mean(np.concatenate(true) == np.concatenate(predicted)))
+
+
+
+def test_selects_earlier_best_validation_epoch(cpu_loaders, monkeypatch):
+    """Later weight updates must not overwrite an earlier best checkpoint."""
+    params = _params("bellec", None)
+    params["epochs"] = 3
+    train_set, val_set, test_set = _dataset(), _dataset(), _dataset()
+    actual_accuracy = training.compute_classification_accuracy
+    scores = iter([0.75, 0.25, 0.50])
+    snapshots = []
+
+    def observe_accuracy(dataset, layers, params):
+        assert dataset is not test_set
+        if dataset is val_set:
+            snapshots.append(training.save_weights(layers))
+            return next(scores), [], []
+        return actual_accuracy(dataset, layers, params)
+
+    monkeypatch.setattr(training, "compute_classification_accuracy", observe_accuracy)
+    _, history, best, _, _ = training.build_and_train(
+        params, train_set, test_set, resume_weights=_weights(), ds_validation=val_set
+    )
+    assert history[1] == [0.75, 0.25, 0.50]
+    for name, value in training.save_weights(best).items():
+        np.testing.assert_array_equal(value, snapshots[0][name])
+    assert not np.array_equal(snapshots[0]["out_weights"], snapshots[-1]["out_weights"])

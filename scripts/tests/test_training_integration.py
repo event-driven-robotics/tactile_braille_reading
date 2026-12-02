@@ -1,0 +1,193 @@
+"""Tiny real CPU training runs: optimizer, validation and checkpoint contracts."""
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+from torch.utils.data import DataLoader, TensorDataset
+
+from scripts import braille_reading_rsnn as cli
+from utils import train_snn as training
+from utils import validate_snn as validation
+from utils.snn import run_snn
+
+
+def _params(mode, bits):
+    params = cli.parse_arguments([])
+    params.update(
+        device=torch.device("cpu"), dtype_torch=torch.float64, cuda=False,
+        eprop=mode != "bptt", eprop_mode="bellec" if mode == "bellec" else "frenkel",
+        quantize_weights=bits, selected_channels=[0], letters=["A", "B"],
+        nb_hidden=2, nb_input_copies=1, batch_size=4, epochs=8,
+        data_steps=6, time_step=0.001, tau_mem=0.001 / np.log(2),
+        tau_mem_rec=0.001 / np.log(2), spike_threshold=0.5,
+        threshold_noise_std=0.0, soft_reset=True, ref_per_timesteps=None,
+        delayed_output=None, learning_rate=0.10, gamma=2.0,
+        reg_spikes=0.0, reg_neurons=0.0, train_rec_rec=False,
+        validation=True, debug=False,
+    )
+    return params
+
+
+def _weights():
+    return {
+        "rec_ff_weights": np.array([[0.80, 0.02], [0.02, 0.80]]),
+        "rec_rec_weights": np.array([[0.0, 0.10], [0.10, 0.0]]),
+        "out_weights": np.array([[0.30, 0.26], [0.26, 0.30]]),
+    }
+
+
+def _dataset():
+    labels = torch.tensor([0, 1, 0, 1])
+    spikes = torch.nn.functional.one_hot(labels, num_classes=2).to(torch.float64)
+    spikes = spikes[:, None, :].repeat(1, 6, 1)
+    return TensorDataset(spikes, labels)
+
+
+@pytest.fixture
+def cpu_loaders(monkeypatch):
+    # Use real DataLoader iteration without creating worker processes for
+    # every tiny batch. Keep the actual training/evaluation code unchanged.
+    def loader(*args, **kwargs):
+        kwargs.update(num_workers=0, pin_memory=False)
+        return DataLoader(*args, **kwargs)
+
+    monkeypatch.setattr(training, "DataLoader", loader)
+    monkeypatch.setattr(validation, "DataLoader", loader)
+    previous = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(7)
+            yield
+    finally:
+        torch.set_num_threads(previous)
+
+
+@pytest.mark.parametrize("mode", ["bptt", "bellec", "frenkel"])
+@pytest.mark.parametrize("bits", [None, 4])
+def test_real_training_and_checkpoint_roundtrip(mode, bits, cpu_loaders, monkeypatch, tmp_path):
+    params = _params(mode, bits)
+    initial = _weights()
+    train_set, val_set, test_set = _dataset(), _dataset(), _dataset()
+    callbacks, selected, steps = [], [], []
+    actual_accuracy = training.compute_classification_accuracy
+    actual_step = torch.optim.Adamax.step
+
+    def observe_accuracy(dataset, layers, params):
+        assert dataset is not test_set, "Held-out test data used during training"
+        result = actual_accuracy(dataset, layers, params)
+        assert sum(len(batch) for batch in result[1]) == len(dataset)
+        if dataset is val_set:
+            selected.append((float(result[0]), training.save_weights(layers)))
+        return result
+
+    def observe_step(optimizer, *args, **kwargs):
+        for group in optimizer.param_groups:
+            for weight in group["params"]:
+                assert weight.dtype == torch.float64 and weight.is_leaf
+                assert weight.grad is not None
+                assert torch.isfinite(weight.grad).all()
+        steps.append(1)
+        return actual_step(optimizer, *args, **kwargs)
+
+    if mode != "bptt" and bits is not None:
+        actual_grads = training.grads_batch
+
+        def observe_gradients(**kwargs):
+            m = (1 << (bits - 1)) - 1
+            targets = kwargs["grad_targets"]
+            assert targets is not None
+            for key, master in zip(("w_in", "w_rec", "w_out"), targets):
+                proxy = kwargs[key]
+                assert proxy is not master
+                expected = np.rint(np.clip(master.detach().numpy(), -1, 1) * m) / m
+                np.testing.assert_array_equal(proxy.detach().numpy(), expected)
+            return actual_grads(**kwargs)
+
+        monkeypatch.setattr(training, "grads_batch", observe_gradients)
+
+    monkeypatch.setattr(training, "compute_classification_accuracy", observe_accuracy)
+    monkeypatch.setattr(torch.optim.Adamax, "step", observe_step)
+    losses, accuracy, best, _, saved_initial = training.build_and_train(
+        params, train_set, test_set, resume_weights=initial, ds_validation=val_set,
+        model_callback=lambda selection, train: callbacks.append((selection, train)),
+    )
+    assert len(steps) == params["epochs"]
+    assert len(losses) == len(selected) == len(callbacks) == params["epochs"]
+    assert np.isfinite(losses).all()
+    assert losses[-1] < losses[0], "Controlled two-class problem should learn"
+    assert np.isfinite(accuracy).all()
+    np.testing.assert_allclose(accuracy[1], [value for value, _ in selected])
+    np.testing.assert_allclose(callbacks, list(zip(accuracy[1], accuracy[0])))
+
+    # The latest epoch wins ties, matching the documented selection logic.
+    best_epoch = max(range(len(selected)), key=lambda i: (selected[i][0], i))
+    best_weights = training.save_weights(best)
+    for name in initial:
+        np.testing.assert_array_equal(saved_initial[name], initial[name])
+        np.testing.assert_array_equal(best_weights[name], selected[best_epoch][1][name])
+    np.testing.assert_array_equal(best_weights["rec_rec_weights"], initial["rec_rec_weights"])
+    assert not np.array_equal(best_weights["out_weights"], initial["out_weights"])
+    if bits is not None:
+        # The optimizer must not replace the floating-point master with its grid.
+        exported = training.save_weights(best, quantize_weights=bits)
+        assert not np.array_equal(exported["out_weights"], best_weights["out_weights"])
+
+    # Use the same trusted local checkpoint format as the training scripts.
+    model_dir = tmp_path / "models" / "run"
+    model_dir.mkdir(parents=True)
+    checkpoint = model_dir / "best_model_test.pt"
+    with torch.no_grad():
+        reference, traces = run_snn(test_set.tensors[0], best, params)
+        torch.save(best, checkpoint)
+        restored = torch.load(checkpoint, map_location="cpu", weights_only=False)
+        output, restored_traces = run_snn(test_set.tensors[0], restored, params)
+    torch.testing.assert_close(output, reference, rtol=0, atol=0)
+    for expected, actual in zip(traces, restored_traces):
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+    # Exercise the production resume helpers and verify all matrices round-trip.
+    loaded_weights = training.load_weights_from_model(str(checkpoint))
+    for name, value in best_weights.items():
+        np.testing.assert_array_equal(loaded_weights[name], value)
+    fresh = training.copy_layers(restored)
+    with torch.no_grad():
+        fresh[0].ff_weights.zero_()
+        fresh[0].rec_weights.zero_()
+        fresh[1].ff_weights.zero_()
+        training.apply_resume_weights(fresh, loaded_weights, params)
+        resumed_output, _ = run_snn(test_set.tensors[0], fresh, params)
+    torch.testing.assert_close(resumed_output, reference, rtol=0, atol=0)
+    final_accuracy, true, predicted = validation.compute_classification_accuracy(
+        test_set, restored, params
+    )
+    assert sum(map(len, true)) == sum(map(len, predicted)) == len(test_set)
+    assert final_accuracy == pytest.approx(np.mean(np.concatenate(true) == np.concatenate(predicted)))
+
+
+
+def test_selects_earlier_best_validation_epoch(cpu_loaders, monkeypatch):
+    """Later weight updates must not overwrite an earlier best checkpoint."""
+    params = _params("bellec", None)
+    params["epochs"] = 3
+    train_set, val_set, test_set = _dataset(), _dataset(), _dataset()
+    actual_accuracy = training.compute_classification_accuracy
+    scores = iter([0.75, 0.25, 0.50])
+    snapshots = []
+
+    def observe_accuracy(dataset, layers, params):
+        assert dataset is not test_set
+        if dataset is val_set:
+            snapshots.append(training.save_weights(layers))
+            return next(scores), [], []
+        return actual_accuracy(dataset, layers, params)
+
+    monkeypatch.setattr(training, "compute_classification_accuracy", observe_accuracy)
+    _, history, best, _, _ = training.build_and_train(
+        params, train_set, test_set, resume_weights=_weights(), ds_validation=val_set
+    )
+    assert history[1] == [0.75, 0.25, 0.50]
+    for name, value in training.save_weights(best).items():
+        np.testing.assert_array_equal(value, snapshots[0][name])
+    assert not np.array_equal(snapshots[0]["out_weights"], snapshots[-1]["out_weights"])

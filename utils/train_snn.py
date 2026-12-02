@@ -1506,7 +1506,8 @@ def save_weights(
             if quantized is None:
                 raise RuntimeError("STE quantization returned None")
             tensor = quantized.detach()
-        return tensor.cpu().numpy()
+        # An exported snapshot must not alias live CPU parameter storage.
+        return tensor.cpu().numpy().copy()
 
     weights = {
         'rec_ff_weights': _export_tensor(rec_layer.ff_weights.data),

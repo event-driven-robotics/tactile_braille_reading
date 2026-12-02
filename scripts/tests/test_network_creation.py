@@ -82,7 +82,7 @@ def test_bptt_forward_shapes() -> None:
         "data_steps": steps,
         "lower_bound": None,
         "eprop": False,
-        "quantize_weights": False,
+        "quantize_weights": None,
     }
 
     readout, recs = run_snn(inputs=inputs, layers=layers, params=params)
@@ -103,14 +103,12 @@ def test_eprop_quantized_forward_shapes() -> None:
     layers = _build_layers(batch_size, input_dim, hidden_dim, output_dim, eprop=True)
 
     inputs = torch.randn(batch_size, steps, input_dim, dtype=torch.float64)
-    possible_weights = torch.linspace(-1.0, 1.0, steps=9, dtype=torch.float64)
     params = {
         "nb_input_copies": 1,
         "data_steps": steps,
         "lower_bound": None,
         "eprop": True,
-        "quantize_weights": True,
-        "possible_weights": possible_weights,
+        "quantize_weights": 4,
         "beta_mem": 0.9,
         "readout_bias": 0.0,
     }

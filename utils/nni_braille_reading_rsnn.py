@@ -74,6 +74,7 @@ from torch.utils.data import TensorDataset
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from utils.data_loader import load_and_extract
+from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
 from utils.train_snn import (
     _validate_eprop_decay_mode,
     build_and_train,
@@ -286,8 +287,11 @@ def parse_arguments(argv: Sequence[str] | None = None):
                         help='Enable synaptic dynamics (default: disabled)')
     parser.add_argument('--linear_decay', action='store_true', default=False,
                         help='Use linear decay instead of exponential')
-    parser.add_argument('--quantize_weights', action='store_true', default=False,
-                        help='Enable weight quantization')
+    parser.add_argument('--quantize_weights', type=normalize_quantization_bits,
+                        nargs='?', const=8, default=None, metavar='BITS',
+                        help='Symmetric weight quantization (1-64 bits; 1 is binary). '
+                             'Default: None (disabled); bare flag means 8. '
+                             'Use None to disable when resuming.')
     parser.add_argument('--random_tie_breaking', action='store_true', default=False,
                         help='Use random tie breaking for predictions')
     parser.add_argument('--dtype', type=str, default='float64',
@@ -777,7 +781,7 @@ def run_training(
             params["encoding_type"] = "mechanoreceptor" if params["mechanoreceptor_encoding"] else "sigma-delta"
             print("[Compatibility] Mapped legacy 'mechanoreceptor_encoding' to 'encoding_type':", params["encoding_type"])
         for legacy_key, current_key in legacy_map.items():
-            if legacy_key in merged_params and current_key not in merged_params:
+            if legacy_key in merged_params and current_key not in loaded_params:
                 if legacy_key == "no_synapse":
                     merged_params[current_key] = not bool(
                         merged_params[legacy_key])
@@ -934,27 +938,8 @@ def run_training(
     # WEIGHT QUANTIZATION SETUP (Optional)
     ##############################################################################
 
-    # Configure weight quantization for neuromorphic hardware deployment
-    if params['quantize_weights']:
-        logger.info("Using weight quantization.")
-        # Generate an asymmetric signed quantization grid matching hardware (8-bit, -127..128, 256 levels).
-        signed_levels = torch.arange(-127, 129, device=params['device'])
-        q = 1 / 127
-        possible_weights = signed_levels * q
-
-        # Round to 3 decimal places for hardware precision using proper rounding
-        factor = 10 ** 3
-        params['possible_weights'] = torch.round(
-            possible_weights * factor) / factor
-        quant_step = float((params['possible_weights'][1] - params['possible_weights'][0]).item())
-        quant_min = float(params['possible_weights'].min().item())
-        quant_max = float(params['possible_weights'].max().item())
-        logger.info(
-            "Quantization grid: asymmetric signed (-128..127, hardware-like) | "
-            f"levels={params['possible_weights'].numel()} | "
-            f"range=[{quant_min:.3f}, {quant_max:.3f}] | "
-            f"step={quant_step:.3f}"
-        )
+    # Configure the shared symmetric quantizer after CLI/resume/NNI merging.
+    configure_weight_quantization(params, logger)
 
     ##############################################################################
     # RANDOM SEED CONFIGURATION (For Reproducibility)
@@ -979,8 +964,6 @@ def run_training(
     params_to_save['device'] = str(params['device'])
     params_to_save['dtype_torch'] = str(params['dtype_torch'])
     params_to_save.pop('_explicit_cli_dests', None)
-    if 'possible_weights' in params_to_save:
-        params_to_save['possible_weights'] = 'Quantized weight array (symmetric -127..127, 255 levels incl. 0)'
     params_to_save['run_id'] = run_id
     params_to_save['timestamp'] = datetime.now().isoformat()
 
@@ -1122,7 +1105,7 @@ def run_training(
             from utils.train_snn import save_weights
             best_model_weights = save_weights(
                 layers_to_save,
-                possible_weights=params.get('possible_weights'))
+                quantize_weights=params.get('quantize_weights'))
             np.savez(
                 os.path.join(
                     models_dir,

@@ -58,7 +58,7 @@ experiment_id = "20260115_0833_exploration/20260303_120143"
 data_path = f"./results/{experiment_id}"
 data_file_name = "braille_reading_rsnn_5_neurons_A_B_rep_1.npz"
 
-model_path = f"./model/{experiment_id}"
+model_path = f"./models/{experiment_id}"
 model_file_name = "best_model_5_neurons_A_B_rep_1.pt"
 initial_weights_file_name = "initial_weights_5_neurons_A_B_rep_1.npz"
 best_model_weights_file_name = "best_model_weights_5_neurons_A_B_rep_1.npz"

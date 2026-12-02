@@ -71,7 +71,7 @@ def parse_args() -> argparse.Namespace:
         "--experiment-id",
         type=str,
         default="20260115_0833_exploration/20260303_120143",
-        help="Experiment folder under results/ and model/",
+        help="Experiment folder under results/ and models/",
     )
     parser.add_argument(
         "--results-root",
@@ -82,7 +82,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--model-root",
         type=Path,
-        default=Path("./model"),
+        default=Path("./models"),
         help="Root folder containing experiment model directories",
     )
     parser.add_argument(

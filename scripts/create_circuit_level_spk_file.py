@@ -41,7 +41,7 @@ debug_npwhere_samples = 2
 results_file = Path(f"./results/{experiment_id}/{results_file_name}")
 params_file = results_file.parent / "experiment_parameters.json"
 output_dir = Path(f"./results/{experiment_id}/circuit_level_spk")
-model_dir = Path(f"./model/{experiment_id}")
+model_dir = Path(f"./models/{experiment_id}")
 
 
 def load_spike_records(npz_path: Path) -> list[tuple[str, np.ndarray]]:

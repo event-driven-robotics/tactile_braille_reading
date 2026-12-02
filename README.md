@@ -221,7 +221,7 @@ command line. Defaults below reflect `scripts/braille_reading_rsnn.py`.
 | --- | --- | --- |
 | `--input_data_path` | `./data/100Hz/` | Folder containing encoded input pickle files. |
 | `--fig_path` | `./figures` | Root folder for generated figures. |
-| `--model_path` | `./model` | Root folder for saved model files. |
+| `--model_path` | `./models` | Root folder for saved model files. |
 | `--results_path` | `./results` | Root folder for metrics, traces, and parameter JSON. |
 | `--log_path` | `./logs` | Root folder for run logs. |
 
@@ -410,7 +410,7 @@ python scripts/braille_reading_rsnn.py \
 
 Resume behavior:
 - Parameters are loaded from `results/<run_id>/experiment_parameters.json`.
-- Checkpoints are loaded from `model/<run_id>/`.
+- Checkpoints are loaded from `models/<run_id>/`.
 - Explicit CLI arguments override loaded parameters for the current invocation.
 - `--resume-model-name` selects the checkpoint file only; it does not change the
   experiment hyperparameters.
@@ -425,7 +425,7 @@ Each invocation creates a timestamped run folder under the configured roots:
 
 ```text
 results/<run_id>/
-model/<run_id>/
+models/<run_id>/
 figures/<run_id>/
 logs/<run_id>/
 ```
@@ -434,7 +434,7 @@ Important files include:
 - `results/<run_id>/experiment_parameters.json`
 - `logs/<run_id>/training_log_<run_id>.txt`
 - `results/<run_id>/braille_reading_rsnn_*_rep_*.npz`
-- `model/<run_id>/best_model_*_rep_*.pt`, when artifact saving is enabled
+- `models/<run_id>/best_model_*_rep_*.pt`, when artifact saving is enabled
 - `results/<run_id>/best_model_weights_*_rep_*.npz`, when artifact saving is enabled
 - `results/<run_id>/best_model_traces_*_rep_*.npz`, when trace saving is enabled
 - `figures/<run_id>/*confusion_matrix*.pdf`

@@ -302,7 +302,7 @@ def parse_arguments(argv: Sequence[str] | None = None):
                         help='Logging level (overridden by --debug flag): DEBUG for diagnostics, INFO normal, WARNING/ERROR for minimal output')
     parser.add_argument('--resume-run-id', '--resume-training', '--resume_training',
                         dest='resume_run_id', type=str, default='',
-                        help='Run ID to resume from (loads model and params from model/results). '
+                        help='Run ID to resume from (loads checkpoints from models/ and parameters from results/). '
                         'When resuming, explicitly provided CLI arguments automatically override '
                         'loaded experiment parameters; aliases: --resume-training, --resume_training')
     parser.add_argument('--resume-model-name', type=str, default='',
@@ -1016,7 +1016,7 @@ def run_training(
     - Metrics and plots saved to timestamped results directory
 
     Output artifacts:
-    - Trained model weights: model/<timestamp>/best_model_*.pt
+    - Trained model weights: models/<timestamp>/best_model_*.pt
     - Metrics and loss curves: results/<timestamp>/*.npz
     - Visualizations: figures/<timestamp>/*.png
     - Experiment configuration: results/<timestamp>/experiment_parameters.json

@@ -35,7 +35,7 @@
 #
 # Output:
 #   - Results saved to: ./results/YYYYMMDD_HHMM_exploration/
-#   - Models saved to: ./model/YYYYMMDD_HHMM_exploration/
+#   - Models saved to: ./models/YYYYMMDD_HHMM_exploration/
 #   - Figures saved to: ./figures/YYYYMMDD_HHMM_exploration/
 #   - Summary file: ./results/exploration_summary_YYYYMMDD_HHMM.txt
 #
@@ -136,7 +136,7 @@ fi
 TIMESTAMP=$(date +%Y%m%d_%H%M)
 EXPLORATION_DIR="${TIMESTAMP}_exploration"
 RESULTS_DIR="./results/${EXPLORATION_DIR}"
-MODELS_DIR="./model/${EXPLORATION_DIR}"
+MODELS_DIR="./models/${EXPLORATION_DIR}"
 FIGURES_DIR="./figures/${EXPLORATION_DIR}"
 LOGS_DIR="./logs/${EXPLORATION_DIR}"
 

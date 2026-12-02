@@ -94,7 +94,7 @@ Input/encoding controls:
 
 Each run creates timestamped folders:
 - `results/<run_id>/`
-- `model/<run_id>/`
+- `models/<run_id>/`
 - `figures/<run_id>/`
 - `logs/<run_id>/`
 

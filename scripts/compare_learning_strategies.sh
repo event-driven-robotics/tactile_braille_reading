@@ -121,7 +121,7 @@ fi
 
 readonly COMPARISON_ID="$(date +%Y%m%d_%H%M%S)_learning_strategy_comparison"
 readonly RESULTS_ROOT="${REPO_ROOT}/results/${COMPARISON_ID}"
-readonly MODELS_ROOT="${REPO_ROOT}/model/${COMPARISON_ID}"
+readonly MODELS_ROOT="${REPO_ROOT}/models/${COMPARISON_ID}"
 readonly FIGURES_ROOT="${REPO_ROOT}/figures/${COMPARISON_ID}"
 readonly LOGS_ROOT="${REPO_ROOT}/logs/${COMPARISON_ID}"
 readonly MANIFEST_FILE="${RESULTS_ROOT}/comparison_manifest.tsv"

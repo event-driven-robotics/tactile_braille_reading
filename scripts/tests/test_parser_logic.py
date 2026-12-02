@@ -9,7 +9,7 @@ What this file tests
 How it works
 ------------
 - Imports the training script with isolated temporary output paths so tests do
-    not write into real workspace result/model/log folders.
+    not write into real workspace results/models/logs folders.
 - Temporarily overrides `sys.argv` to exercise `parse_arguments()` exactly as a
     CLI invocation would.
 - Uses temporary directory trees to validate resume-path helper behavior.
@@ -33,7 +33,7 @@ def _load_module_with_isolated_paths(temp_root: Path):
         sys.argv = [
             "braille_reading_rsnn.py",
             "--fig_path", str(temp_root / "figures"),
-            "--model_path", str(temp_root / "model"),
+            "--model_path", str(temp_root / "models"),
             "--results_path", str(temp_root / "results"),
             "--log_path", str(temp_root / "logs"),
         ]
@@ -80,7 +80,7 @@ def test_inference_bool_and_record_mode_parse(br_module) -> None:
 def test_resolve_resume_paths(br_module, tmp_path: Path) -> None:
     """Validate resume helper finds best-model file and parameters JSON path."""
     run_id = "run_x"
-    model_dir = tmp_path / "model" / run_id
+    model_dir = tmp_path / "models" / run_id
     results_dir = tmp_path / "results" / run_id
     model_dir.mkdir(parents=True, exist_ok=True)
     results_dir.mkdir(parents=True, exist_ok=True)
@@ -90,7 +90,7 @@ def test_resolve_resume_paths(br_module, tmp_path: Path) -> None:
     (results_dir / "experiment_parameters.json").write_text("{}")
 
     params = {
-        "model_path": str(tmp_path / "model"),
+        "model_path": str(tmp_path / "models"),
         "results_path": str(tmp_path / "results"),
         "resume_model_name": "",
     }
@@ -99,3 +99,10 @@ def test_resolve_resume_paths(br_module, tmp_path: Path) -> None:
 
     assert Path(resume_from).name == model_file.name
     assert Path(resume_params).name == "experiment_parameters.json"
+
+
+@pytest.mark.smoke
+def test_default_models_directory(br_module) -> None:
+    """The training CLI defaults to the plural models directory."""
+    args = _parse_with_argv(br_module, [])
+    assert args["model_path"] == "./models"

@@ -289,7 +289,7 @@ ReckOn applies local weight changes at each time step to stored 8-bit weights us
 - keeps floating-point master weights; and
 - optionally uses a deterministic nearest-level quantized proxy in the forward pass.
 
-Consequently, `quantize_weights=True` does not reproduce ReckOn's stochastic rounding, online update schedule, optimizer, or no-extra-weight-memory property. Calling the branch `frenkel` is useful for identifying its algebra, but `ReckOn-style` or `ReckOn-inspired` is more accurate for the end-to-end training system.
+Consequently, enabling `quantize_weights` with a bit depth (e.g. `8`) does not reproduce ReckOn's stochastic rounding, online update schedule, optimizer, or no-extra-weight-memory property. Calling the branch `frenkel` is useful for identifying its algebra, but `ReckOn-style` or `ReckOn-inspired` is more accurate for the end-to-end training system.
 
 ### 5.5 Long-timescale model choice is not reproduced by default
 

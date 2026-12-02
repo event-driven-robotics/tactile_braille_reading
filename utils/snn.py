@@ -23,7 +23,7 @@ Date: January 13, 2026
 
 import torch
 
-from .neuron_models import ste_fn
+from .neuron_models import quantize_weight
 
 
 def expand_input_copies(inputs: torch.Tensor, nb_input_copies: int) -> torch.Tensor:
@@ -153,17 +153,10 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict) -> tuple:
     # Standard STE quantization path:
     # - keep floating-point master parameters for optimizer updates
     # - use quantized proxy tensors only in the forward pass
-    if params.get("quantize_weights", False):
-        possible_weights = params.get("possible_weights")
-        if possible_weights is None:
-            raise ValueError("possible_weights must be set when quantize_weights=True")
-        rec_ff_weights = ste_fn(rec_layer.ff_weights, possible_weights)
-        rec_rec_weights = ste_fn(rec_layer.rec_weights, possible_weights)
-        out_ff_weights = ste_fn(ff_layer.ff_weights, possible_weights)
-    else:
-        rec_ff_weights = rec_layer.ff_weights
-        rec_rec_weights = rec_layer.rec_weights
-        out_ff_weights = ff_layer.ff_weights
+    bits = params.get("quantize_weights")
+    rec_ff_weights = quantize_weight(rec_layer.ff_weights, bits)
+    rec_rec_weights = quantize_weight(rec_layer.rec_weights, bits)
+    out_ff_weights = quantize_weight(ff_layer.ff_weights, bits)
 
     expanded_inputs = expand_input_copies(
         inputs, params["nb_input_copies"])

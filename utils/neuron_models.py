@@ -36,6 +36,55 @@ logger = logging.getLogger(__name__)
 # NOTE: one can use device=self.device, dtype=input.dtype to infer the device and dtype from the input tensor
 
 
+def normalize_quantization_bits(value) -> int | None:
+    """Validate a bit-depth setting, including legacy boolean configurations."""
+    if value is None or value is False:
+        return None
+    if value is True:
+        return 8
+    if isinstance(value, str):
+        value = value.strip().lower()
+        if value in {"none", "false", "off"}:
+            return None
+        if value == "true":
+            return 8
+        value = int(value)
+    if not isinstance(value, int) or not 1 <= value <= 64:
+        raise ValueError("Weight quantization must be None or an integer from 1 to 64.")
+    return value
+
+
+def quantization_max_code(bits: int) -> int:
+    """Largest positive code; 1 bit is explicitly treated as ternary."""
+    return max(1, (1 << (bits - 1)) - 1)
+
+
+def configure_weight_quantization(params: dict, log: logging.Logger) -> None:
+    """Normalize merged CLI/resume/NNI settings and record JSON-safe metadata."""
+    bits = normalize_quantization_bits(params.get("quantize_weights"))
+    params["quantize_weights"] = bits
+    # Old experiment JSONs may contain a textual description of the old grid.
+    params.pop("possible_weights", None)
+    if bits is None:
+        params["weight_quantization"] = None
+        return
+    m = quantization_max_code(bits)
+    params["weight_quantization"] = {
+        "scheme": "symmetric_zero_centered",
+        "bits": bits,
+        "nominal_levels": 2 * m + 1,
+        "range": [-1.0, 1.0],
+        "nominal_step": 1 / m,
+        "rounding": "nearest_ties_to_even",
+        "ternary": bits == 1,
+    }
+    log.info(
+        "Weight quantization: %d-bit setting, %d nominal symmetric levels "
+        "(including zero), range [-1, 1], step %.12g%s",
+        bits, 2 * m + 1, 1 / m, " (ternary exception)" if bits == 1 else "",
+    )
+
+
 class STEFunction(torch.autograd.Function):
     """
     Here we define the Straight-Through Estimator (STE) function.
@@ -45,6 +94,15 @@ class STEFunction(torch.autograd.Function):
     """
     @staticmethod
     def forward(ctx, input, possible_weight_values):
+        if isinstance(possible_weight_values, int):
+            m = float(quantization_max_code(possible_weight_values))
+            # Work in floating point, not int64 (64-bit codes can overflow it).
+            # Float64 represents more grid levels, but cannot resolve all 64-bit
+            # codes. The result always retains the original weight dtype.
+            work_dtype = torch.float32 if input.device.type == "mps" else torch.float64
+            clipped = input.to(work_dtype).clamp(-1.0, 1.0)
+            return (torch.round(clipped * m) / m).to(input.dtype)
+        # Keep the explicit-grid API for external callers and legacy tests.
         diffs = torch.abs(input.unsqueeze(-1) - possible_weight_values)
         min_indices = torch.argmin(diffs, dim=-1)
         return possible_weight_values[min_indices]
@@ -57,6 +115,14 @@ class STEFunction(torch.autograd.Function):
 
 
 ste_fn = STEFunction.apply
+
+
+def quantize_weight(weight: torch.Tensor, bits: int | None) -> torch.Tensor:
+    """Apply the shared symmetric STE, or return the unchanged master weight."""
+    bits = normalize_quantization_bits(bits)
+    if bits is None:
+        return weight
+    return cast(torch.Tensor, ste_fn(weight, bits))
 
 
 class SurrGradSpike(torch.autograd.Function):

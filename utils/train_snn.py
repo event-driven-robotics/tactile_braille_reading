@@ -41,7 +41,8 @@ import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 from tqdm import tqdm
 
-from .neuron_models import feedforward_layer, recurrent_layer, ste_fn
+from .neuron_models import (feedforward_layer, recurrent_layer, ste_fn,
+                            normalize_quantization_bits, quantize_weight)
 from .snn import compute_winning_neuron, expand_input_copies, run_snn
 from .validate_snn import compute_classification_accuracy
 
@@ -305,10 +306,8 @@ def build_and_train(
             Number of training epochs
         - 'learning_rate' : float
             Initial learning rate for Adamax optimizer
-        - 'quantize_weights' : bool
-            If True, applies weight quantization via STE
-        - 'possible_weights' : torch.Tensor
-            Discrete weight values for quantization
+        - 'quantize_weights' : int or None
+            Symmetric weight quantization bit depth (1-64), or None to disable.
 
         Regularization:
         - 'reg_spikes' : float
@@ -602,10 +601,8 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             Applied to hidden layer: reg_neurons * mean(sum(sum(spikes_hidden, dim=time), dim=batch)^2)
 
         Weight Quantization:
-        - 'quantize_weights' : bool
-            If True, applies straight-through estimator (STE) after each forward pass
-        - 'possible_weights' : torch.Tensor
-            Discrete weight values for quantization (e.g., [-1, 0, 1])
+        - 'quantize_weights' : int or None
+            Symmetric weight quantization bit depth (1-64) via forward-pass STE.
 
         Network Parameters:
         - 'letters' : list of str
@@ -692,7 +689,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     **Weight Quantization:**
     - Applied to all weight matrices (ff_weights, rec_weights in both layers)
     - Uses straight-through estimator: forward uses quantized weights, backward uses continuous gradients
-    - Quantization maps each weight to nearest value in possible_weights tensor
+    - Quantization maps each weight to the nearest symmetric level, including zero.
 
     **Performance Tracking:**
     - Training accuracy computed on full training set after each batch
@@ -828,14 +825,11 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 w_out_math: torch.Tensor
                 grad_targets: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None
 
-                if params.get("quantize_weights", False):
-                    possible_weights = params.get('possible_weights')
-                    if possible_weights is None:
-                        raise ValueError("possible_weights must be set when quantize_weights=True")
-                    possible_weights_tensor = cast(torch.Tensor, possible_weights)
-                    w_in_math = cast(torch.Tensor, ste_fn(layers[0].ff_weights, possible_weights_tensor))
-                    w_rec_math = cast(torch.Tensor, ste_fn(layers[0].rec_weights, possible_weights_tensor))
-                    w_out_math = cast(torch.Tensor, ste_fn(layers[1].ff_weights, possible_weights_tensor))
+                bits = normalize_quantization_bits(params.get("quantize_weights"))
+                if bits is not None:
+                    w_in_math = quantize_weight(layers[0].ff_weights, bits)
+                    w_rec_math = quantize_weight(layers[0].rec_weights, bits)
+                    w_out_math = quantize_weight(layers[1].ff_weights, bits)
                     grad_targets = (
                         layers[0].ff_weights,
                         layers[0].rec_weights,
@@ -932,12 +926,10 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     if loss_nan or loss_inf:
                         train_logger.warning(f"Loss anomaly detected: nan={loss_nan}, inf={loss_inf}")
                 # Weight quantization check
-                if params.get('quantize_weights', False):
-                    possible_weights = params.get('possible_weights')
-                    if possible_weights is not None:
-                        for name, param in zip(["rec_ff_weights", "rec_rec_weights", "out_weights"], weights):
-                            unique_vals = torch.unique(param.data)
-                            train_logger.debug(f"Quantized weights for {name}: unique values = {unique_vals.cpu().numpy()}")
+                if train_logger.isEnabledFor(logging.DEBUG) and normalize_quantization_bits(params.get('quantize_weights')) is not None:
+                    for name, param in zip(["rec_ff_weights", "rec_rec_weights", "out_weights"], weights):
+                        unique_vals = torch.unique(quantize_weight(param.detach(), params['quantize_weights']))
+                        train_logger.debug(f"Quantized weights for {name}: unique values = {unique_vals.cpu().numpy()}")
 
             loss_hist_batches.append(loss_val.item())
 
@@ -1469,7 +1461,9 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: int, v
 
 def save_weights(
     layers: list | tuple,
-    possible_weights: torch.Tensor | None = None) -> dict[str, np.ndarray]:
+    possible_weights: torch.Tensor | None = None,
+    *,
+    quantize_weights: int | None = None) -> dict[str, np.ndarray]:
     """
     Extract weight matrices from network layers as numpy arrays for storage.
 
@@ -1482,8 +1476,10 @@ def save_weights(
     layers : list or tuple
         Container with [recurrent_layer, feedforward_layer] objects.
     possible_weights : torch.Tensor or None, optional
-        Quantization levels tensor. When provided, exported weights are snapped
-        to the nearest level before conversion to numpy.
+        Legacy explicit quantization levels tensor.
+    quantize_weights : int or None, optional
+        Symmetric quantization bit depth; when provided, export the same
+        quantized weights used by the forward pass.
 
     Returns
     -------
@@ -1502,7 +1498,9 @@ def save_weights(
 
     def _export_tensor(weight_tensor: torch.Tensor) -> np.ndarray:
         tensor = weight_tensor.detach()
-        if possible_weights is not None:
+        if quantize_weights is not None:
+            tensor = quantize_weight(tensor, quantize_weights)
+        elif possible_weights is not None:
             levels = possible_weights.to(device=tensor.device, dtype=tensor.dtype)
             quantized = ste_fn(tensor, levels)
             if quantized is None:

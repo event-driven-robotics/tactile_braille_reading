@@ -575,7 +575,7 @@ The implementation evaluates these contributions in a time loop, but accumulates
 
 ReckOn updates the stored 8-bit weights stochastically. Small calculated updates can thereby produce probabilistic one-LSB changes without requiring a higher-precision shadow copy of every weight. This property is the basis of the paper's claim that learning adds no weight-memory footprint relative to inference.
 
-The repository's `quantize_weights` path is different:
+The repository's `quantize_weights` path (optional bit depth 1–64; default None, symmetric zero-centred grid) is different:
 
 - optimizer parameters remain floating-point master weights;
 - the forward pass deterministically selects the nearest configured weight level;

@@ -15,9 +15,9 @@ import math
 import shutil
 import sys
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
-import nni
 
 # Support both ``python -m utils.nni_encoding_param_optimization_backbone``
 # and direct execution of this file.
@@ -100,6 +100,8 @@ def build_encoding_config(
 def train_and_evaluate(
     encoded_data_path: Path,
     trial_id: str,
+    *,
+    report_intermediate_result: Callable[[float], None] | None = None,
 ) -> AccuracyMetrics:
     """
     Train the SNN using a trial-specific encoded pickle file.
@@ -109,11 +111,17 @@ def train_and_evaluate(
     metric still corresponds to the best validation accuracy seen.
     """
 
+    # NNI is optional for the core training and unit tests. Only import it
+    # when using the actual NNI reporting service.
+    if report_intermediate_result is None:
+        import nni
+        report_intermediate_result = nni.report_intermediate_result
+
     reported_metrics: list[AccuracyMetrics] = []
 
     def report_intermediate(metrics: AccuracyMetrics) -> None:
         reported_metrics.append(metrics)
-        nni.report_intermediate_result(metrics["default"])
+        report_intermediate_result(metrics["default"])
 
     final_validation_accuracy = run_training(
         encoded_data_path=encoded_data_path,
@@ -143,6 +151,8 @@ def train_and_evaluate(
 
 
 def main() -> None:
+    import nni
+
     # This must be called exactly once in each NNI trial.
     optimized_params = nni.get_next_parameter()
 

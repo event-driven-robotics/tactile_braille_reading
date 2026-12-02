@@ -500,14 +500,11 @@ Run the smoke subset:
 python -m pytest scripts/tests -m smoke -q
 ```
 
-Or use the wrapper:
-
-```bash
-python scripts/tests/run_all_tests.py
-```
-
 The GitHub Actions health check lives at `.github/workflows/health-check.yml`
-and runs smoke and full test jobs.
+and runs the complete CPU test suite once on Python 3.11 for pull requests
+and pushes to main. The smoke subset is available for quick local checks.
+Tests use synthetic data and mocked NNI reporting; NNI is required only for
+actual NNI trials, not to run the test suite.
 
 ## Citation
 

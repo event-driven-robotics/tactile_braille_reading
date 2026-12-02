@@ -85,13 +85,6 @@ from utils.validate_snn import (compute_classification_accuracy,
                                 plot_training_performance_repetitive_runs)
 
 
-# Configure PyTorch memory allocator for better GPU memory management
-os.environ['PYTORCH_ALLOC_CONF'] = 'expandable_segments:True'
-
-# Clear any cached GPU memory from previous runs
-torch.cuda.empty_cache()
-
-
 def _normalize_eprop_mode(mode: str) -> str:
     alias_map = {
         'experimental': 'frenkel',
@@ -108,7 +101,7 @@ def _normalize_eprop_mode(mode: str) -> str:
     return normalized
 
 
-def parse_arguments():
+def parse_arguments(argv=None):
     """
     Parse command line arguments for experiment configuration.
 
@@ -288,7 +281,7 @@ def parse_arguments():
                         help='Control saving of model-weight and trace artifacts: '
                              'all=save per repetition, best=save only globally best repetition, none=save neither')
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     option_to_dest = {}
     for action in parser._actions:
@@ -296,7 +289,7 @@ def parse_arguments():
             option_to_dest[option] = action.dest
 
     explicit_cli_dests = set()
-    for token in sys.argv[1:]:
+    for token in (sys.argv[1:] if argv is None else argv):
         if not token.startswith("--"):
             continue
         opt = token.split("=", 1)[0]
@@ -658,262 +651,267 @@ def _save_debug_neuron_level_plots(
 # CONFIGURATION SETUP
 ##############################################################################
 
-# Parse all command-line arguments into params dictionary
-cli_params = parse_arguments()
-params = cli_params
-
-if params.get("resume_run_id"):
-    try:
-        resume_from, resume_params_path = _resolve_resume_paths(
-            params["resume_run_id"], params)
-    except Exception as exc:
-        print(f"Failed to resolve resume paths: {exc}")
-        sys.exit(1)
-
-    print(f"Resume run_id: {params['resume_run_id']}")
-    print(f"Resume model path: {resume_from}")
-    print(f"Resume params path: {resume_params_path}")
-
-    try:
-        with open(resume_params_path, "r") as handle:
-            loaded_params = json.load(handle)
-    except Exception as exc:
-        print(f"Failed to load resume params: {exc}")
-        sys.exit(1)
-
-    print("Overriding CLI parameters with loaded experiment parameters.")
-    print(json.dumps(loaded_params, indent=2, sort_keys=True))
-
-    merged_params = dict(cli_params)
-    merged_params.update(loaded_params)
-
-    # Always preserve current CLI control flags for this invocation
-    merged_params["resume_run_id"] = cli_params.get("resume_run_id", "")
-    merged_params["resume_model_name"] = cli_params.get(
-        "resume_model_name", "")
-    merged_params["inference_only"] = cli_params.get("inference_only", False)
-    merged_params["_explicit_cli_dests"] = cli_params.get(
-        "_explicit_cli_dests", [])
-
-    legacy_map = {
-        "use_cuda": "cuda",
-        "use_seed": "seed",
-        "use_validation": "validation",
-        "use_eprop": "eprop",
-        "use_linear_decay": "linear_decay",
-        "use_soft_reset": "soft_reset",
-        "use_mechanoreceptor_encoding": "mechanoreceptor_encoding",
-        "use_random_tie_breaking": "random_tie_breaking",
-        "use_weight_quantization": "quantize_weights",
-        "no_synapse": "synapse",
-        "weight_distribution": "threshold_noise_std",
-    }
-    # Compatibility: map mechanoreceptor_encoding to encoding_type if needed
-    if "mechanoreceptor_encoding" in params and "encoding_type" not in params:
-        params["encoding_type"] = "mechanoreceptor" if params["mechanoreceptor_encoding"] else "sigma-delta"
-        print("[Compatibility] Mapped legacy 'mechanoreceptor_encoding' to 'encoding_type':", params["encoding_type"])
-    for legacy_key, current_key in legacy_map.items():
-        if legacy_key in merged_params and current_key not in loaded_params:
-            if legacy_key == "no_synapse":
-                merged_params[current_key] = not bool(
-                    merged_params[legacy_key])
-            else:
-                merged_params[current_key] = merged_params[legacy_key]
-
-    params = merged_params
-    params["eprop_mode"] = _normalize_eprop_mode(
-        params.get("eprop_mode", cli_params.get("eprop_mode", "frenkel"))
-    )
-    params["resume_from"] = resume_from
-    params["resume_params"] = resume_params_path
-
-    auto_override_exclusions = {
-        "resume_run_id", "resume_model_name", "inference_only", "_explicit_cli_dests"
-    }
-    explicit_override_keys = [
-        key for key in cli_params.get("_explicit_cli_dests", [])
-        if key not in auto_override_exclusions
-    ]
-
-    if explicit_override_keys:
-        print("Applying explicit CLI overrides while resuming:")
-        for key in explicit_override_keys:
-            if key not in cli_params:
-                continue
-            params[key] = cli_params[key]
-            if key == "eprop_mode":
-                params[key] = _normalize_eprop_mode(params[key])
-            print(f"  - {key}: {params[key]}")
-
-if params.get('inference_only', False) and not params.get("resume_run_id"):
-    print("--inference-only requires --resume-run-id to load an existing model.")
-    sys.exit(1)
-
-# Resolve refractory settings after all parameter merging/overrides
-_resolve_refractory_params(params)
-
-# If --debug flag is set, automatically use DEBUG log level
-if params.get('debug', False):
-    params['log_level'] = 'DEBUG'
-
-# Configure letter set for classification
-letters = params['letters']
-all_letters = (len(letters) == 27)  # True if using complete alphabet + space
-
-# Configure PyTorch data type for all tensors
-dtype_map = {
-    'float16': torch.float16,
-    'float32': torch.float32,
-    'float64': torch.float64
-}
-params['dtype_torch'] = dtype_map[params['dtype']]
-torch.set_default_dtype(params['dtype_torch'])
-
-##############################################################################
-# VISUALIZATION AND OUTPUT CONFIGURATION
-##############################################################################
-
-# Control how many network activity plots to generate
-NB_BATCHES_TO_PLOT = 1  # Number of batches to visualize
-NB_TRIALS_TO_PLOT = 1   # Number of trials per batch to visualize
-
-# Create all necessary output directories
-for dir in [params['fig_path'], params['model_path'], params['results_path'], params['log_path']]:
-    if not os.path.exists(dir):
-        os.makedirs(dir)
-
-# Create timestamped subfolders for this experiment run
-run_id = datetime.now().strftime('%Y%m%d_%H%M%S')
-figures_dir = os.path.join(params['fig_path'], run_id)
-models_dir = os.path.join(params['model_path'], run_id)
-results_dir = os.path.join(params['results_path'], run_id)
-logs_dir = os.path.join(params['log_path'], run_id)
-os.makedirs(figures_dir, exist_ok=True)
-os.makedirs(models_dir, exist_ok=True)
-os.makedirs(results_dir, exist_ok=True)
-os.makedirs(logs_dir, exist_ok=True)
-
-# Initialize logger (must be done after logs_dir is created)
-logger = setup_logger(logs_dir, run_id, params['log_level'])
-
-# Fail before dataset loading or training if an e-prop configuration uses a
-# decay rule that its multiplicative eligibility recursions do not support.
-_validate_eprop_decay_mode(params, log_success=True)
-logger.info(f"="*80)
-logger.info(f"Braille Reading RSNN Training - Run ID: {run_id}")
-logger.info(f"="*80)
-logger.info(
-    f"Log file: {os.path.join(logs_dir, f'training_log_{run_id}.txt')}")
-logger.info(f"Log level: {params['log_level']}")
-logger.info(f"Using letters: {', '.join(letters)}")
-logger.info(f"Using torch dtype: {params['dtype']}")
-time_bin_size_ms = float(params['time_bin_size'])
-logger.info(
-    f"Time bin size: {time_bin_size_ms:g} ms ({time_bin_size_ms * 0.001:g} s)")
-if params['ref_per_timesteps'] is None:
-    logger.info("Refractory period: disabled (0.0 ms, 0 timesteps)")
-else:
-    effective_ref_ms = params['ref_per_timesteps'] * time_bin_size_ms
-    ref_steps_text = _format_timestep_count(params['ref_per_timesteps'])
-    logger.info(
-        f"Refractory period configured: {params['ref_per_ms']:g} ms")
-    logger.info(
-        f"Refractory period resolved: {ref_steps_text} ({effective_ref_ms:g} ms effective)")
-logger.info(f"Logs directory: {logs_dir}")
-logger.info(f"Results directory: {results_dir}")
-logger.info(f"Figures directory: {figures_dir}")
-logger.info(f"Models directory: {models_dir}")
-
-if params.get('resume_run_id') and params.get('inference_only', False):
-    run_mode = 'Resume + Inference Only'
-elif params.get('resume_run_id'):
-    run_mode = 'Resume + Training'
-else:
-    run_mode = 'Fresh Training'
-
-logger.info(f"Run mode: {run_mode}")
-logger.info(f"Inference only: {params.get('inference_only', False)}")
-if params.get('resume_run_id'):
-    logger.info(f"Resume run ID: {params['resume_run_id']}")
-if params.get("resume_params"):
-    logger.info(f"Resume parameters: {params['resume_params']}")
-if params.get("resume_from"):
-    logger.info(f"Resume model: {params['resume_from']}")
-
-
-##############################################################################
-# DEVICE CONFIGURATION
-##############################################################################
-
-# Select computation device (GPU if available and requested, otherwise CPU)
-if params["cuda"] and torch.cuda.is_available():
-    params['device'] = torch.device("cuda:0")
-    logger.info("Using CUDA for computation.")
-elif params["cuda"] and not torch.cuda.is_available():
-    params['device'] = torch.device("cpu")
-    logger.warning("CUDA requested but not available. Falling back to CPU computation. "
-                   "Training will be significantly slower.")
-else:
-    params['device'] = torch.device("cpu")
-    logger.info("Using CPU for computation.")
-
-##############################################################################
-# WEIGHT QUANTIZATION SETUP (Optional)
-##############################################################################
-
-# Configure the shared symmetric quantizer after CLI/resume/NNI merging.
-configure_weight_quantization(params, logger)
-
-##############################################################################
-# RANDOM SEED CONFIGURATION (For Reproducibility)
-##############################################################################
-
-# Set random seeds for reproducible experiments
-if params["seed"] is not None:
-    seed = int(params["seed"])
-    os.environ['PYTHONHASHSEED'] = str(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed(seed)
-        torch.cuda.manual_seed_all(seed)
-    logger.info(f"Seed set to {seed}")
-else:
-    logger.info("Shuffle data randomly")
-
-# Save experiment parameters to JSON for reproducibility
-params_to_save = params.copy()
-# Convert non-serializable objects to string representations
-params_to_save['device'] = str(params['device'])
-params_to_save['dtype_torch'] = str(params['dtype_torch'])
-params_to_save.pop('_explicit_cli_dests', None)
-params_to_save['run_id'] = run_id
-params_to_save['timestamp'] = datetime.now().isoformat()
-
-params_file = os.path.join(results_dir, 'experiment_parameters.json')
-try:
-    with open(params_file, 'w') as f:
-        json.dump(params_to_save, f, indent=4, sort_keys=True)
-    logger.info(f"Parameters saved to {params_file}")
-except Exception as e:
-    logger.error(f"Failed to save parameters to {params_file}: {str(e)}")
-
-##############################################################################
-# DATA FILE CONFIGURATION
-##############################################################################
-
-# Determine which data file to load based on encoding method
-file_dir_data = params['input_data_path']
-if params["encoding_type"] == 'mechanoreceptor':
-    file_name = file_dir_data + 'mechanoreceptor_encoded.pkl'
-else:
-    # Use sigma-delta encoding with specified threshold
-    file_type = 'data_braille_letters_100Hz_th'
-    file_thr = str(params["threshold"])
-    file_name = file_dir_data + file_type + file_thr + '.pkl'
-
-
 if __name__ == '__main__':
+    # Configure PyTorch memory allocator for better GPU memory management
+    os.environ['PYTORCH_ALLOC_CONF'] = 'expandable_segments:True'
+
+    # Clear any cached GPU memory from previous runs
+    torch.cuda.empty_cache()
+
+    # Parse all command-line arguments into params dictionary
+    cli_params = parse_arguments()
+    params = cli_params
+
+    if params.get("resume_run_id"):
+        try:
+            resume_from, resume_params_path = _resolve_resume_paths(
+                params["resume_run_id"], params)
+        except Exception as exc:
+            print(f"Failed to resolve resume paths: {exc}")
+            sys.exit(1)
+
+        print(f"Resume run_id: {params['resume_run_id']}")
+        print(f"Resume model path: {resume_from}")
+        print(f"Resume params path: {resume_params_path}")
+
+        try:
+            with open(resume_params_path, "r") as handle:
+                loaded_params = json.load(handle)
+        except Exception as exc:
+            print(f"Failed to load resume params: {exc}")
+            sys.exit(1)
+
+        print("Overriding CLI parameters with loaded experiment parameters.")
+        print(json.dumps(loaded_params, indent=2, sort_keys=True))
+
+        merged_params = dict(cli_params)
+        merged_params.update(loaded_params)
+
+        # Always preserve current CLI control flags for this invocation
+        merged_params["resume_run_id"] = cli_params.get("resume_run_id", "")
+        merged_params["resume_model_name"] = cli_params.get(
+            "resume_model_name", "")
+        merged_params["inference_only"] = cli_params.get("inference_only", False)
+        merged_params["_explicit_cli_dests"] = cli_params.get(
+            "_explicit_cli_dests", [])
+
+        legacy_map = {
+            "use_cuda": "cuda",
+            "use_seed": "seed",
+            "use_validation": "validation",
+            "use_eprop": "eprop",
+            "use_linear_decay": "linear_decay",
+            "use_soft_reset": "soft_reset",
+            "use_mechanoreceptor_encoding": "mechanoreceptor_encoding",
+            "use_random_tie_breaking": "random_tie_breaking",
+            "use_weight_quantization": "quantize_weights",
+            "no_synapse": "synapse",
+            "weight_distribution": "threshold_noise_std",
+        }
+        # Compatibility: map mechanoreceptor_encoding to encoding_type if needed
+        if "mechanoreceptor_encoding" in params and "encoding_type" not in params:
+            params["encoding_type"] = "mechanoreceptor" if params["mechanoreceptor_encoding"] else "sigma-delta"
+            print("[Compatibility] Mapped legacy 'mechanoreceptor_encoding' to 'encoding_type':", params["encoding_type"])
+        for legacy_key, current_key in legacy_map.items():
+            if legacy_key in merged_params and current_key not in loaded_params:
+                if legacy_key == "no_synapse":
+                    merged_params[current_key] = not bool(
+                        merged_params[legacy_key])
+                else:
+                    merged_params[current_key] = merged_params[legacy_key]
+
+        params = merged_params
+        params["eprop_mode"] = _normalize_eprop_mode(
+            params.get("eprop_mode", cli_params.get("eprop_mode", "frenkel"))
+        )
+        params["resume_from"] = resume_from
+        params["resume_params"] = resume_params_path
+
+        auto_override_exclusions = {
+            "resume_run_id", "resume_model_name", "inference_only", "_explicit_cli_dests"
+        }
+        explicit_override_keys = [
+            key for key in cli_params.get("_explicit_cli_dests", [])
+            if key not in auto_override_exclusions
+        ]
+
+        if explicit_override_keys:
+            print("Applying explicit CLI overrides while resuming:")
+            for key in explicit_override_keys:
+                if key not in cli_params:
+                    continue
+                params[key] = cli_params[key]
+                if key == "eprop_mode":
+                    params[key] = _normalize_eprop_mode(params[key])
+                print(f"  - {key}: {params[key]}")
+
+    if params.get('inference_only', False) and not params.get("resume_run_id"):
+        print("--inference-only requires --resume-run-id to load an existing model.")
+        sys.exit(1)
+
+    # Resolve refractory settings after all parameter merging/overrides
+    _resolve_refractory_params(params)
+
+    # If --debug flag is set, automatically use DEBUG log level
+    if params.get('debug', False):
+        params['log_level'] = 'DEBUG'
+
+    # Configure letter set for classification
+    letters = params['letters']
+    all_letters = (len(letters) == 27)  # True if using complete alphabet + space
+
+    # Configure PyTorch data type for all tensors
+    dtype_map = {
+        'float16': torch.float16,
+        'float32': torch.float32,
+        'float64': torch.float64
+    }
+    params['dtype_torch'] = dtype_map[params['dtype']]
+    torch.set_default_dtype(params['dtype_torch'])
+
+    ##############################################################################
+    # VISUALIZATION AND OUTPUT CONFIGURATION
+    ##############################################################################
+
+    # Control how many network activity plots to generate
+    NB_BATCHES_TO_PLOT = 1  # Number of batches to visualize
+    NB_TRIALS_TO_PLOT = 1   # Number of trials per batch to visualize
+
+    # Create all necessary output directories
+    for dir in [params['fig_path'], params['model_path'], params['results_path'], params['log_path']]:
+        if not os.path.exists(dir):
+            os.makedirs(dir)
+
+    # Create timestamped subfolders for this experiment run
+    run_id = datetime.now().strftime('%Y%m%d_%H%M%S')
+    figures_dir = os.path.join(params['fig_path'], run_id)
+    models_dir = os.path.join(params['model_path'], run_id)
+    results_dir = os.path.join(params['results_path'], run_id)
+    logs_dir = os.path.join(params['log_path'], run_id)
+    os.makedirs(figures_dir, exist_ok=True)
+    os.makedirs(models_dir, exist_ok=True)
+    os.makedirs(results_dir, exist_ok=True)
+    os.makedirs(logs_dir, exist_ok=True)
+
+    # Initialize logger (must be done after logs_dir is created)
+    logger = setup_logger(logs_dir, run_id, params['log_level'])
+
+    # Fail before dataset loading or training if an e-prop configuration uses a
+    # decay rule that its multiplicative eligibility recursions do not support.
+    _validate_eprop_decay_mode(params, log_success=True)
+    logger.info(f"="*80)
+    logger.info(f"Braille Reading RSNN Training - Run ID: {run_id}")
+    logger.info(f"="*80)
+    logger.info(
+        f"Log file: {os.path.join(logs_dir, f'training_log_{run_id}.txt')}")
+    logger.info(f"Log level: {params['log_level']}")
+    logger.info(f"Using letters: {', '.join(letters)}")
+    logger.info(f"Using torch dtype: {params['dtype']}")
+    time_bin_size_ms = float(params['time_bin_size'])
+    logger.info(
+        f"Time bin size: {time_bin_size_ms:g} ms ({time_bin_size_ms * 0.001:g} s)")
+    if params['ref_per_timesteps'] is None:
+        logger.info("Refractory period: disabled (0.0 ms, 0 timesteps)")
+    else:
+        effective_ref_ms = params['ref_per_timesteps'] * time_bin_size_ms
+        ref_steps_text = _format_timestep_count(params['ref_per_timesteps'])
+        logger.info(
+            f"Refractory period configured: {params['ref_per_ms']:g} ms")
+        logger.info(
+            f"Refractory period resolved: {ref_steps_text} ({effective_ref_ms:g} ms effective)")
+    logger.info(f"Logs directory: {logs_dir}")
+    logger.info(f"Results directory: {results_dir}")
+    logger.info(f"Figures directory: {figures_dir}")
+    logger.info(f"Models directory: {models_dir}")
+
+    if params.get('resume_run_id') and params.get('inference_only', False):
+        run_mode = 'Resume + Inference Only'
+    elif params.get('resume_run_id'):
+        run_mode = 'Resume + Training'
+    else:
+        run_mode = 'Fresh Training'
+
+    logger.info(f"Run mode: {run_mode}")
+    logger.info(f"Inference only: {params.get('inference_only', False)}")
+    if params.get('resume_run_id'):
+        logger.info(f"Resume run ID: {params['resume_run_id']}")
+    if params.get("resume_params"):
+        logger.info(f"Resume parameters: {params['resume_params']}")
+    if params.get("resume_from"):
+        logger.info(f"Resume model: {params['resume_from']}")
+
+
+    ##############################################################################
+    # DEVICE CONFIGURATION
+    ##############################################################################
+
+    # Select computation device (GPU if available and requested, otherwise CPU)
+    if params["cuda"] and torch.cuda.is_available():
+        params['device'] = torch.device("cuda:0")
+        logger.info("Using CUDA for computation.")
+    elif params["cuda"] and not torch.cuda.is_available():
+        params['device'] = torch.device("cpu")
+        logger.warning("CUDA requested but not available. Falling back to CPU computation. "
+                       "Training will be significantly slower.")
+    else:
+        params['device'] = torch.device("cpu")
+        logger.info("Using CPU for computation.")
+
+    ##############################################################################
+    # WEIGHT QUANTIZATION SETUP (Optional)
+    ##############################################################################
+
+    # Configure the shared symmetric quantizer after CLI/resume/NNI merging.
+    configure_weight_quantization(params, logger)
+
+    ##############################################################################
+    # RANDOM SEED CONFIGURATION (For Reproducibility)
+    ##############################################################################
+
+    # Set random seeds for reproducible experiments
+    if params["seed"] is not None:
+        seed = int(params["seed"])
+        os.environ['PYTHONHASHSEED'] = str(seed)
+        np.random.seed(seed)
+        torch.manual_seed(seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed(seed)
+            torch.cuda.manual_seed_all(seed)
+        logger.info(f"Seed set to {seed}")
+    else:
+        logger.info("Shuffle data randomly")
+
+    # Save experiment parameters to JSON for reproducibility
+    params_to_save = params.copy()
+    # Convert non-serializable objects to string representations
+    params_to_save['device'] = str(params['device'])
+    params_to_save['dtype_torch'] = str(params['dtype_torch'])
+    params_to_save.pop('_explicit_cli_dests', None)
+    params_to_save['run_id'] = run_id
+    params_to_save['timestamp'] = datetime.now().isoformat()
+
+    params_file = os.path.join(results_dir, 'experiment_parameters.json')
+    try:
+        with open(params_file, 'w') as f:
+            json.dump(params_to_save, f, indent=4, sort_keys=True)
+        logger.info(f"Parameters saved to {params_file}")
+    except Exception as e:
+        logger.error(f"Failed to save parameters to {params_file}: {str(e)}")
+
+    ##############################################################################
+    # DATA FILE CONFIGURATION
+    ##############################################################################
+
+    # Determine which data file to load based on encoding method
+    file_dir_data = params['input_data_path']
+    if params["encoding_type"] == 'mechanoreceptor':
+        file_name = file_dir_data + 'mechanoreceptor_encoded.pkl'
+    else:
+        # Use sigma-delta encoding with specified threshold
+        file_type = 'data_braille_letters_100Hz_th'
+        file_thr = str(params["threshold"])
+        file_name = file_dir_data + file_type + file_thr + '.pkl'
+
     """
     Main training pipeline execution.
 

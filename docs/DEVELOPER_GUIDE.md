@@ -119,18 +119,12 @@ Run smoke subset only:
 python -m pytest scripts/tests -m smoke -q
 ```
 
-One-command wrapper:
-
-```bash
-python scripts/tests/run_all_tests.py
-```
-
 ## CI Health Check
 
 Workflow: `.github/workflows/health-check.yml`
 
-Jobs:
-- `smoke`: fast marker-based subset
-- `full`: complete test suite
-
-Both run on push and pull requests. Enforce strictness via branch protection if desired.
+The full CPU suite runs once on Python 3.11 (the declared minimum Python
+version), on pull requests and pushes to main. It includes all smoke tests;
+use the smoke marker locally for quick checks. NNI reporting tests inject a
+mock reporter, so no NNI installation, service, dataset or GPU is required.
+Use branch protection on the full job if desired.

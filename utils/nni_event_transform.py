@@ -31,7 +31,6 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import nni
 import numpy as np
 import torch
 from tqdm import tqdm
@@ -1578,6 +1577,7 @@ def evaluate_encoded_data(
 
 def run_event_encoding() -> float:
     """Execute one NNI trial."""
+    import nni
 
     # Each NNI trial should call this exactly once.
     nni_params = nni.get_next_parameter()

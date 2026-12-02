@@ -115,10 +115,6 @@ def make_accuracy_metrics(
     return metrics
 
 
-# Configure PyTorch memory allocator for better GPU memory management
-os.environ['PYTORCH_ALLOC_CONF'] = 'expandable_segments:True'
-
-
 def _normalize_eprop_mode(mode: str) -> str:
     alias_map = {
         'experimental': 'frenkel',
@@ -719,6 +715,8 @@ def run_training(
     float
         Best evaluation accuracy across successful repetitions.
     """
+    # Configure the allocator only when training, not when importing CLI helpers.
+    os.environ['PYTORCH_ALLOC_CONF'] = 'expandable_segments:True'
     torch.cuda.empty_cache()
 
     ##############################################################################

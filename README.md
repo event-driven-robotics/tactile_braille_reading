@@ -354,12 +354,14 @@ limited by the floating-point dtype and intermediate arithmetic. This is
 not an integer storage/computation implementation or a guarantee of
 2**64 - 1 distinguishable floating-point levels.
 
-**FeNeL:** hardware weights use 8-bit quantization with a different,
-asymmetric codebook. Select 8 bits for nominal precision comparisons;
-the software grid is intentionally symmetric and is not bit-exact FeNeL
-emulation. Previous runs using the asymmetric grid (or three-decimal
-rounding) are not numerically reproduced by the new quantizer. Resume
-metadata records the new scheme, nominal levels, range and step.
+The same software quantization rule applies regardless of target hardware,
+neuron model or learning rule. FeNeL uses 8-bit hardware weights; this is
+a reference for nominal precision, not a separate software quantization mode
+or a claim of bit-exact hardware emulation.
+
+Previous runs using the asymmetric grid (or three-decimal rounding) are
+not numerically reproduced by the new quantizer. Resume metadata records
+the new scheme, nominal levels, range and step.
 
 Boolean trainability arguments accept values like `true`, `false`, `1`, `0`,
 `yes`, and `no`:

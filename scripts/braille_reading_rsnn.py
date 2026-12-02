@@ -264,8 +264,7 @@ def parse_arguments():
                         nargs='?', const=8, default=None, metavar='BITS',
                         help='Symmetric weight quantization (1-64 bits; 1 is binary). '
                              'Default: None (disabled); bare flag means 8. '
-                             'Use None to disable when resuming. FeNeL uses 8-bit '
-                             'hardware weights with a different grid.')
+                             'Use None to disable when resuming.')
     parser.add_argument('--random_tie_breaking', action='store_true', default=False,
                         help='Use random tie breaking for predictions')
     parser.add_argument('--dtype', type=str, default='float64',

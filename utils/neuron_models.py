@@ -55,8 +55,10 @@ def normalize_quantization_bits(value) -> int | None:
 
 
 def quantization_max_code(bits: int) -> int:
-    """Largest positive code; 1 bit is explicitly treated as ternary."""
-    return max(1, (1 << (bits - 1)) - 1)
+    """Largest positive code for the zero-inclusive grid (bits >= 2)."""
+    if not 2 <= bits <= 64:
+        raise ValueError("The zero-inclusive grid requires 2-64 bits.")
+    return (1 << (bits - 1)) - 1
 
 
 def configure_weight_quantization(params: dict, log: logging.Logger) -> None:
@@ -68,20 +70,23 @@ def configure_weight_quantization(params: dict, log: logging.Logger) -> None:
     if bits is None:
         params["weight_quantization"] = None
         return
-    m = quantization_max_code(bits)
+    binary = bits == 1
+    m = None if binary else quantization_max_code(bits)
+    count = 2 if m is None else 2 * m + 1
+    step = 2.0 if m is None else 1 / m
     params["weight_quantization"] = {
-        "scheme": "symmetric_zero_centered",
+        "scheme": "symmetric_binary" if binary else "symmetric_zero_centered",
         "bits": bits,
-        "nominal_levels": 2 * m + 1,
+        "nominal_levels": count,
         "range": [-1.0, 1.0],
-        "nominal_step": 1 / m,
-        "rounding": "nearest_ties_to_even",
-        "ternary": bits == 1,
+        "nominal_step": step,
+        "rounding": "nearest_ties_positive" if binary else "nearest_ties_to_even",
+        "includes_zero": not binary,
     }
     log.info(
         "Weight quantization: %d-bit setting, %d nominal symmetric levels "
-        "(including zero), range [-1, 1], step %.12g%s",
-        bits, 2 * m + 1, 1 / m, " (ternary exception)" if bits == 1 else "",
+        "(%s zero), range [-1, 1], step %.12g",
+        bits, count, "excluding" if binary else "including", step,
     )
 
 
@@ -95,6 +100,11 @@ class STEFunction(torch.autograd.Function):
     @staticmethod
     def forward(ctx, input, possible_weight_values):
         if isinstance(possible_weight_values, int):
+            if possible_weight_values == 1:
+                # A true binary codebook has no zero. Resolve the tie at
+                # zero deterministically towards +1; torch.sign would return 0.
+                return torch.where(input >= 0, torch.ones_like(input),
+                                   -torch.ones_like(input))
             m = float(quantization_max_code(possible_weight_values))
             # Work in floating point, not int64 (64-bit codes can overflow it).
             # Float64 represents more grid levels, but cannot resolve all 64-bit

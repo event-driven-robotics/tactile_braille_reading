@@ -323,7 +323,7 @@ is additionally zero on refractory steps.
 | `--train_out_ff <bool>` | `true` | Train readout-layer feed-forward weights. |
 | `--reg_spikes <float>` | `0.0015` | L1 spike regularization coefficient. |
 | `--reg_neurons <float>` | `0.001` | L2 neuron regularization coefficient. |
-| `--quantize_weights [BITS]` | `None` | Symmetric weight quantization, 1-64 bits (1 is ternary); bare flag selects 8. |
+| `--quantize_weights [BITS]` | `None` | Symmetric weight quantization, 1-64 bits (1 is binary); bare flag selects 8. |
 
 **Weight quantization.** Omit the argument for unquantized training, or use
 `--quantize_weights 4`, `--quantize_weights 8`, etc. To explicitly disable
@@ -333,12 +333,19 @@ are interpreted as `True -> 8` and `False -> None`.
 For bit depth `b >= 2`, let `M = 2**(b-1) - 1`. The normalized weight
 grid is `{-M, ..., 0, ..., M} / M`: equal positive and negative levels,
 exact zero, endpoints -1 and +1, and `2**b - 1` nominal levels.
-One code is unused relative to the full b-bit code space.
-The 1-bit setting deliberately uses ternary weights {-1, 0, +1} (same
-as the 2-bit setting); it is not literally a one-bit encoding.
+One code is unused relative to the full b-bit code space: preserving
+sign symmetry and exact zero is more useful than an extra asymmetric
+level, especially for representing inactive synapses.
+The 1-bit setting instead uses the true binary codebook {-1, +1}.
+Three states cannot be encoded in one bit, so exact zero is deliberately
+excluded at this precision. Negative weights map to -1, nonnegative
+weights to +1 (the exact-zero tie is resolved deterministically towards
++1). This preserves the bit budget and equal positive/negative codebook
+sizes; it does not guarantee equal counts of positive and negative
+weights in a trained network. The 2-bit setting is ternary {-1, 0, +1}.
 For example, 4 bits give 15 levels, and 8 bits give 255 levels.
-Quantization uses clipping followed by nearest-level rounding (ties to even),
-without decimal truncation or a materialized lookup table. The forward
+For b >= 2, quantization uses clipping followed by nearest-level rounding
+(ties to even), without decimal truncation or a materialized lookup table. The forward
 pass and weight exports use this grid, while optimization retains floating-point
 master weights via the straight-through estimator.
 

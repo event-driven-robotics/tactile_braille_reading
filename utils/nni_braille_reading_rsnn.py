@@ -289,7 +289,7 @@ def parse_arguments(argv: Sequence[str] | None = None):
                         help='Use linear decay instead of exponential')
     parser.add_argument('--quantize_weights', type=normalize_quantization_bits,
                         nargs='?', const=8, default=None, metavar='BITS',
-                        help='Symmetric weight quantization (1-64 bits; 1 is ternary). '
+                        help='Symmetric weight quantization (1-64 bits; 1 is binary). '
                              'Default: None (disabled); bare flag means 8. '
                              'Use None to disable when resuming. FeNeL uses 8-bit '
                              'hardware weights with a different grid.')

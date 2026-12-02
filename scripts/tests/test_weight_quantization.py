@@ -16,7 +16,7 @@ from utils.neuron_models import (
 )
 
 
-@pytest.mark.parametrize("bits, count", [(1, 3), (2, 3), (3, 7), (4, 15), (8, 255)])
+@pytest.mark.parametrize("bits, count", [(2, 3), (3, 7), (4, 15), (8, 255)])
 def test_symmetric_levels(bits, count):
     m = quantization_max_code(bits)
     x = torch.linspace(-1.0, 1.0, 8193, dtype=torch.float64)
@@ -33,8 +33,9 @@ def test_clipping_dtype_and_gradient(bits, dtype):
     x = torch.tensor([-2., -0.3, 0., 0.3, 2.], dtype=dtype, requires_grad=True)
     q = quantize_weight(x, bits)
     assert q.dtype == dtype and torch.isfinite(q).all()
-    assert q[0] == -1 and q[2] == 0 and q[-1] == 1
-    torch.testing.assert_close(q, -q.flip(0), atol=0, rtol=0)
+    assert q[0] == -1 and q[-1] == 1
+    assert q[2] == (1 if bits == 1 else 0)
+    torch.testing.assert_close(q[:2], -q[3:].flip(0), atol=0, rtol=0)
     q.sum().backward()
     torch.testing.assert_close(x.grad, torch.ones_like(x))
 
@@ -62,3 +63,24 @@ def test_disabled_and_metadata():
     params["quantize_weights"] = None
     configure_weight_quantization(params, logging.getLogger(__name__))
     assert params["weight_quantization"] is None
+
+
+def test_binary_codebook_and_metadata():
+    x = torch.tensor([-2., -0.01, 0., 0.01, 2.], requires_grad=True)
+    q = quantize_weight(x, 1)
+    torch.testing.assert_close(q, torch.tensor([-1., -1., 1., 1., 1.]))
+    assert torch.unique(q).numel() == 2
+    q.sum().backward()
+    torch.testing.assert_close(x.grad, torch.ones_like(x))
+    params = {"quantize_weights": 1}
+    configure_weight_quantization(params, logging.getLogger(__name__))
+    metadata = params["weight_quantization"]
+    assert metadata["scheme"] == "symmetric_binary"
+    assert metadata["nominal_levels"] == 2
+    assert metadata["nominal_step"] == 2
+    assert metadata["includes_zero"] is False
+    assert metadata["rounding"] == "nearest_ties_positive"
+    params["quantize_weights"] = 2
+    configure_weight_quantization(params, logging.getLogger(__name__))
+    assert params["weight_quantization"]["includes_zero"] is True
+    assert params["weight_quantization"]["nominal_levels"] == 3

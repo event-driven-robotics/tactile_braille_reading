@@ -127,4 +127,7 @@ The full CPU suite runs once on Python 3.11 (the declared minimum Python
 version), on pull requests and pushes to main. It includes all smoke tests;
 use the smoke marker locally for quick checks. NNI reporting tests inject a
 mock reporter, so no NNI installation, service, dataset or GPU is required.
-Use branch protection on the full job if desired.
+Integration tests use small deterministic synthetic datasets to exercise real
+optimizer updates, checkpoint saving/loading, quantized forward and export paths,
+stratified splitting and validation-only model selection. Use branch protection
+on the full job if desired.

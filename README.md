@@ -504,7 +504,10 @@ The GitHub Actions health check lives at `.github/workflows/health-check.yml`
 and runs the complete CPU test suite once on Python 3.11 for pull requests
 and pushes to main. The smoke subset is available for quick local checks.
 Tests use synthetic data and mocked NNI reporting; NNI is required only for
-actual NNI trials, not to run the test suite.
+actual NNI trials, not to run the test suite. Integration tests exercise real
+CPU optimizer updates for BPTT and both e-prop variants, checkpoint round-trips,
+quantized forward/export consistency, sample-weighted accuracy and stratified
+splits. With validation enabled, model selection must not access the test set.
 
 ## Citation
 

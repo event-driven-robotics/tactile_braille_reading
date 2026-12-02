@@ -187,7 +187,8 @@ def compute_classification_accuracy(dataset: TensorDataset, layers: list, params
     if len(accs) == 0:
         logger.warning("No valid accuracy values computed during evaluation.")
         return 0.0, trues, preds
-    mean_accs = np.mean(accs)
+    # Weight batches by their actual sample count (the last may be smaller).
+    mean_accs = float(np.mean(np.concatenate(trues) == np.concatenate(preds)))
     logger.debug(f"Evaluation complete: {batch_count} batches, mean accuracy {mean_accs*100:.2f}%.")
     return mean_accs, trues, preds
 

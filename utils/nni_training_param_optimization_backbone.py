@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 from statistics import mean, pstdev
 
@@ -122,6 +123,7 @@ def main():
     parser.add_argument("--nb-hidden", type=int, required=True)
     parser.add_argument("--batch-size", type=int, required=True)
     parser.add_argument("--quantize-weights", type=int, required=True)
+    parser.add_argument("--save-artifacts-for", choices=["none", "best", "all"], default="none")
     parser.add_argument("--cpu", action="store_true")
     args = parser.parse_args()
     import nni
@@ -129,7 +131,7 @@ def main():
 
     if not args.cpu and torch.cuda.device_count() != 1:
         raise RuntimeError("Expected exactly one GPU visible to this NNI trial.")
-    print(f"Trial CUDA_VISIBLE_DEVICES: {__import__('os').environ.get('CUDA_VISIBLE_DEVICES')}", flush=True)
+    print(f"Trial CUDA_VISIBLE_DEVICES: {os.environ.get('CUDA_VISIBLE_DEVICES')}", flush=True)
     sampled = nni.get_next_parameter()
     metrics = train_and_evaluate(
         learning_rate=sampled["learning_rate"], encoded_data=args.encoded_data,
@@ -137,7 +139,8 @@ def main():
         seeds=args.seeds, split_seed=args.split_seed,
         overrides={"letters": args.letters, "epochs": args.epochs,
                    "nb_hidden": args.nb_hidden, "batch_size": args.batch_size,
-                   "quantize_weights": args.quantize_weights, "cuda": not args.cpu},
+                   "quantize_weights": args.quantize_weights, "cuda": not args.cpu,
+                   "save_artifacts_for": args.save_artifacts_for},
         report_intermediate_result=nni.report_intermediate_result,
     )
     nni.report_final_result(metrics)

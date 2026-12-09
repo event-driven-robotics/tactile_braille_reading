@@ -588,4 +588,6 @@ guaranteed bitwise reproducible. Artifacts are grouped under
 `results/hpo_lr_<run_id>/<trial_id>/` (and corresponding other roots).
 The HPO defaults omit heavyweight checkpoints and traces; normal
 training can be rerun with the chosen learning rate for model export.
+Use `--save-artifacts-for best` or `all` if you want checkpoint and trace
+exports during the search itself (larger disk and runtime cost).
 The NNI dashboard defaults to port 8081.

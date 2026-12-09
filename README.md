@@ -421,7 +421,14 @@ Accepted aliases:
 
 ## Outputs
 
-Each invocation creates a timestamped run folder under the configured roots:
+Each invocation creates a separate run folder under the configured roots.
+Automatically generated run IDs use `YYYYMMDD_HHMMSS_ffffff_PID`
+(e.g. `20261209_115530_123456_27184`), combining a local timestamp with
+microsecond resolution and the process ID. This prevents independent training
+processes started in the same second from sharing their artifact directories.
+An automatically generated ID that already exists in the results root is
+rejected rather than silently reused. NNI can still supply an explicit trial
+ID, and existing checkpoints remain addressable via their original run IDs.
 
 ```text
 results/<run_id>/

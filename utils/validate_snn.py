@@ -140,6 +140,12 @@ def compute_classification_accuracy(dataset: TensorDataset, layers: list, params
                 readout_activity, recs = run_snn(
                     inputs=x_local, layers=layers, params=params)
 
+            if params.get('strict_training', False) and (
+                not torch.isfinite(readout_activity).all()
+                or any(not torch.isfinite(trace).all() for trace in recs)
+            ):
+                raise FloatingPointError('Non-finite network activity during HPO evaluation.')
+
             if params["eprop"]:
                 _, _, mem_rec_readout = recs
                 yo = torch.softmax(mem_rec_readout, dim=2)
@@ -165,6 +171,8 @@ def compute_classification_accuracy(dataset: TensorDataset, layers: list, params
 
             # Check for mismatched batch sizes
             if y_local.shape != neuron_idc.shape:
+                if params.get('strict_training', False):
+                    raise RuntimeError('Prediction and label shape mismatch during HPO evaluation.')
                 logger.warning(f"Batch size mismatch: y_local {y_local.shape}, predictions {neuron_idc.shape} (batch {batch_count})")
 
             # Compare to labels
@@ -179,8 +187,14 @@ def compute_classification_accuracy(dataset: TensorDataset, layers: list, params
                 logger.debug(f"Extreme batch accuracy ({mean_acc*100:.1f}%) in batch {batch_count}.")
         except Exception as e:
             logger.error(f"Exception during evaluation in batch {batch_count}: {e}")
+            if params.get('strict_training', False):
+                raise
             continue
 
+    if params.get('strict_training', False) and (
+        not trues or sum(len(batch) for batch in trues) != len(dataset)
+    ):
+        raise RuntimeError('Missing samples during HPO evaluation.')
     if batch_count == 0:
         logger.warning("No batches processed during evaluation. Dataset may be empty.")
         return 0.0, [], []

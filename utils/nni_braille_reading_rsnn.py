@@ -59,6 +59,7 @@ import json
 import logging
 import math
 import os
+import random
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -686,6 +687,9 @@ def run_training(
     intermediate_result_callback: Callable[[AccuracyMetrics], None] | None = None,
     run_id: str | None = None,
     argv: Sequence[str] | None = (),
+    split_seed: int | None = None,
+    repetition_seeds: Sequence[int] | None = None,
+    repetition_result_callback: Callable[[dict[str, float]], None] | None = None,
 ) -> float:
     """Run one complete RSNN training/evaluation job.
 
@@ -711,6 +715,15 @@ def run_training(
     argv:
         CLI arguments to parse. The default empty tuple prevents importing callers'
         command-line arguments. Pass None only for standalone CLI execution.
+    split_seed:
+        Optional independent fixed seed for the dataset partition.
+    repetition_seeds:
+        Explicit initialization/training seeds, one per repetition. Enables
+        strict HPO checks: validation is required and failed repetitions fail
+        the whole job rather than being silently omitted.
+    repetition_result_callback:
+        Receives completed-repetition metrics for aggregation outside this
+        function. Test accuracy is for local diagnostics only.
 
     Returns
     -------
@@ -822,6 +835,19 @@ def run_training(
             )
         params.update(dict(parameter_overrides))
 
+    if split_seed is not None:
+        params['split_seed'] = split_seed
+    if repetition_seeds is not None:
+        seeds = list(repetition_seeds)
+        if len(seeds) != params['repetitions'] or not seeds or len(set(seeds)) != len(seeds):
+            raise ValueError('Provide one distinct training seed per repetition.')
+        if not params['validation'] or split_seed is None:
+            raise ValueError('Controlled HPO repetitions require validation and a fixed split seed.')
+        if params.get('inference_only') or params.get('resume_run_id'):
+            raise ValueError('Controlled HPO repetitions must start from fresh weights.')
+        params['repetition_seeds'] = seeds
+        params['strict_training'] = True
+
     if params.get('inference_only', False) and not params.get("resume_run_id"):
         print("--inference-only requires --resume-run-id to load an existing model.")
         raise RuntimeError("Invalid training configuration; see the preceding error message.")
@@ -916,6 +942,8 @@ def run_training(
         params['device'] = torch.device("cuda:0")
         logger.info("Using CUDA for computation.")
     elif params["cuda"] and not torch.cuda.is_available():
+        if repetition_seeds is not None:
+            raise RuntimeError('GPU HPO trial has no CUDA device; refusing CPU fallback.')
         params['device'] = torch.device("cpu")
         logger.warning("CUDA requested but not available. Falling back to CPU computation. "
                        "Training will be significantly slower.")
@@ -938,6 +966,7 @@ def run_training(
     if params["seed"] is not None:
         seed = int(params["seed"])
         os.environ['PYTHONHASHSEED'] = str(seed)
+        random.seed(seed)
         np.random.seed(seed)
         torch.manual_seed(seed)
         if torch.cuda.is_available():
@@ -1291,6 +1320,14 @@ def run_training(
                 raise RuntimeError("Resume loading failed; see the preceding error message.")
 
     for repetition in range(params['repetitions']):
+        if repetition_seeds is not None:
+            rep_seed = seeds[repetition]
+            random.seed(rep_seed)
+            np.random.seed(rep_seed)
+            torch.manual_seed(rep_seed)
+            if torch.cuda.is_available():
+                torch.cuda.manual_seed_all(rep_seed)
+            logger.info('Repetition training seed: %d; fixed split seed: %d', rep_seed, split_seed)
         logger.info(
             f"\n{'#'*20} Starting repetition {repetition + 1} of {params['repetitions']} {'#'*20}\n")
 
@@ -1308,6 +1345,8 @@ def run_training(
                 params=params, file_name=file_name, letter_written=letters)
         except Exception as e:
             logger.error(f"Failed to load data from {file_name}: {str(e)}")
+            if repetition_seeds is not None:
+                raise
             logger.error(f"Skipping repetition {repetition + 1}")
             continue
 
@@ -1424,6 +1463,8 @@ def run_training(
             except Exception as e:
                 logger.error(
                     f"Training failed for repetition {repetition + 1}: {str(e)}")
+                if repetition_seeds is not None:
+                    raise
                 logger.error(f"Skipping this repetition and continuing...")
                 continue
 
@@ -1464,6 +1505,21 @@ def run_training(
                 else float(np.max(accs_hist[1]))
             )
 
+        if repetition_seeds is not None:
+            if not loss_hist_epochs or not np.isfinite(loss_hist_epochs).all():
+                raise RuntimeError('Non-finite or missing training loss in HPO repetition.')
+            if sum(len(batch) for batch in trues) != len(ds_test) or sum(len(batch) for batch in preds) != len(ds_test):
+                raise RuntimeError('Incomplete test evaluation in HPO repetition.')
+            make_accuracy_metrics(validation_accuracy=selection_acc, training_accuracy=train_acc)
+            if not math.isfinite(test_acc) or not 0 <= test_acc <= 1:
+                raise RuntimeError('Invalid test accuracy in HPO repetition.')
+        if repetition_result_callback is not None:
+            repetition_result_callback({
+                'validation_accuracy': float(selection_acc),
+                'training_accuracy': train_acc,
+                'test_accuracy': test_acc,
+                'training_loss': float(loss_hist_epochs[-1]),
+            })
         selection_acc_repetition.append(selection_acc)
         train_acc_repetition.append(train_acc)
         test_acc_repetition.append(test_acc)
@@ -1747,6 +1803,8 @@ def run_training(
             "No training repetition completed successfully; no NNI metric is available."
         )
 
+    if repetition_seeds is not None and successful_repetitions != len(seeds):
+        raise RuntimeError('Not all requested HPO repetitions completed.')
     final_metric = float(max(selection_acc_repetition))
     logger.info(f"Returned optimization metric: {final_metric:.6f}")
     return final_metric

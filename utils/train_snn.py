@@ -898,7 +898,17 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 # BPTT: standard backpropagation
                 loss_val.backward()
 
+            if params.get('strict_training', False):
+                if not torch.isfinite(loss_val).all() or any(
+                    weight.grad is None or not torch.isfinite(weight.grad).all()
+                    for weight in weights
+                ):
+                    raise FloatingPointError('Non-finite loss or missing/non-finite gradient in HPO trial.')
             optimizer.step()
+            if params.get('strict_training', False) and any(
+                not torch.isfinite(weight).all() for weight in weights
+            ):
+                raise FloatingPointError('Non-finite weight after HPO optimizer update.')
 
             # --- Granular DEBUG logging for gradients and optimizer ---
             if params.get('debug', False):

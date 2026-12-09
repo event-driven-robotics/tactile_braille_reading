@@ -37,9 +37,23 @@ def test_stratified_disjoint_splits(tmp_path, encoding, use_validation):
     params = {
         "max_time": 8, "time_bin_size": 1, "encoding_type": encoding,
         "selected_channels": [0], "dtype_torch": torch.float64,
-        "validation": use_validation, "debug": False,
+        "validation": use_validation, "debug": False, "split_seed": 42,
     }
     train, val, test, all_labels = load_and_extract(params, str(filename), letters)
+    # Unrelated random draws must not alter fixed train/validation/test membership.
+    rng = np.random.get_state()
+    try:
+        np.random.seed(1234)
+        np.random.random(100)
+        repeated = load_and_extract(dict(params), str(filename), letters)
+    finally:
+        np.random.set_state(rng)
+    for first, second in zip((train, val, test), repeated[:3]):
+        if first is None:
+            assert second is None
+        else:
+            for a, b in zip(first.tensors, second.tensors):
+                assert torch.equal(a, b)
     assert len(all_labels) == 100
     assert params["nb_inputs"] == 2 and params["data_steps"] == 8
     assert params["time_step"] == pytest.approx(0.001)

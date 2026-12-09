@@ -135,3 +135,18 @@ Integration tests use small deterministic synthetic datasets to exercise real
 optimizer updates, checkpoint saving/loading, quantized forward and export paths,
 stratified splitting and validation-only model selection. Use branch protection
 on the full job if desired.
+
+
+### Training hyperparameter HPO
+
+The launcher `scripts/nni_training_param_optimization.py` and trial module
+`utils/nni_training_param_optimization_backbone.py` reuse the existing
+`run_training` pipeline. An explicit split seed controls stratified sample
+membership; separate repetition seeds reset training randomness before each
+repetition. Controlled HPO calls require validation, fail on incomplete
+repetitions and detect non-finite loss, gradient and weights. The legacy
+encoding HPO scalar (maximum validation over repetitions) is unchanged;
+the new trial aggregates the completed repetition callback metrics using
+their mean validation selection accuracy. Test diagnostics are local only.
+The optional NNI service is mocked in unit tests; verify actual scheduling
+and manager compatibility on the workstation with `--quick`.

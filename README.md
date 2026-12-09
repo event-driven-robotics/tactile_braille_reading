@@ -551,3 +551,41 @@ The current implementation supports two e-prop modes, `frenkel` and `bellec`.
   DOI: 10.1038/s41467-020-17236-y
 - Frenkel and Indiveri, *ReckOn: A 28nm Sub-mm2 Task-Agnostic Spiking Recurrent Neural Network Processor Enabling On-Chip Learning over Second-Long Timescales*, ISSCC (2022).
   DOI: 10.1109/ISSCC42614.2022.9731734
+
+
+### Learning-rate HPO (NNI)
+
+Training-parameter HPO is separate from encoding HPO. Install NNI only in
+an environment used for optimization (NNI 3.0 requires setuptools <81 for
+its legacy CLI). Use the existing encoded mechanoreceptor pickle, not
+raw sensor data. From the repository root:
+
+```bash
+python scripts/nni_training_param_optimization.py --dry-run
+python scripts/nni_training_param_optimization.py --quick
+python scripts/nni_training_param_optimization.py
+```
+
+The default is G/H, 3 hidden neurons, BPTT, 8-bit weights, linear decay,
+lower bound -1, 128 batch size, 30 epochs and no early stopping. TPE searches
+learning rate log-uniformly from 0.001 to 1 (30 trials, 8 startup trials).
+Four concurrent trials use GPU indices 0 and 1, one visible GPU per trial,
+at most two trials per GPU. Adjust `--gpu-indices`, `--concurrency` and
+`--trials-per-gpu` for available memory. Use `--cpu` for a CPU-only check.
+`--encoded-data` overrides the default data/100Hz/mechanoreceptor_encoded.pkl.
+`--quick` runs two trials for two epochs with one repetition.
+
+All learning rates use the same stratified 70/20/10 partition (split seed
+42), with training seeds 42, 43, 44 independently reset per repetition.
+The final NNI objective is the mean of the three best epoch validation
+accuracies; failed repetitions invalidate the trial. Intermediate metrics
+show the partial running mean and current validation accuracy. Test
+accuracy is evaluated only after each repetition and kept out of NNI
+metrics. Per-trial `hpo_summary.json` contains test diagnostics, all
+repetition metrics and the objective; avoid using test values for manual
+hyperparameter selection. GPU execution and asynchronous TPE are not
+guaranteed bitwise reproducible. Artifacts are grouped under
+`results/hpo_lr_<run_id>/<trial_id>/` (and corresponding other roots).
+The HPO defaults omit heavyweight checkpoints and traces; normal
+training can be rerun with the chosen learning rate for model export.
+The NNI dashboard defaults to port 8081.

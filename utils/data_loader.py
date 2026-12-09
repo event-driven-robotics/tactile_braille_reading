@@ -300,6 +300,9 @@ def load_and_extract(params: dict, file_name: str, letter_written: list) -> tupl
                 f"  Label {label_idx} ({label_name}): {count} samples ({percentage:.1f}%)")
         logger.debug(f"  Total: {total_samples} samples")
 
+    # A dedicated split seed decouples sample membership from training RNG.
+    # None preserves the existing random-split behavior for other callers.
+    split_seed = params.get('split_seed')
     if params['validation']:
         # Create a 70/20/10 train/validation/test split:
         #   - train: fit model weights
@@ -313,6 +316,7 @@ def load_and_extract(params: dict, file_name: str, letter_written: list) -> tupl
             test_size=0.30,
             shuffle=True,
             stratify=labels,
+            random_state=split_seed,
         )
 
         # Split the 30% remainder into 20% validation and 10% test.
@@ -323,6 +327,7 @@ def load_and_extract(params: dict, file_name: str, letter_written: list) -> tupl
             test_size=1 / 3,
             shuffle=True,
             stratify=y_remainder,
+            random_state=split_seed,
         )
 
         ds_train = TensorDataset(x_train, y_train)
@@ -332,7 +337,8 @@ def load_and_extract(params: dict, file_name: str, letter_written: list) -> tupl
     else:
         # create 80/20 train/test split
         x_train, x_test, y_train, y_test = train_test_split(
-            data, labels, test_size=0.20, shuffle=True, stratify=labels)
+            data, labels, test_size=0.20, shuffle=True, stratify=labels,
+            random_state=split_seed)
 
         ds_train = TensorDataset(x_train, y_train)
         ds_test = TensorDataset(x_test, y_test)

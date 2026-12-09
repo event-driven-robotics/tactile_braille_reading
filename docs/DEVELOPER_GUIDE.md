@@ -92,7 +92,11 @@ Input/encoding controls:
 
 ## Output Layout
 
-Each run creates timestamped folders:
+Each run creates independent artifact folders. Automatic run IDs use
+`YYYYMMDD_HHMMSS_ffffff_PID` (microseconds and process ID) via the shared
+`utils.run_ids.create_run_directories` helper. It creates parent folders safely
+when processes start concurrently and rejects an existing automatic results
+folder. Explicit NNI trial IDs and existing resume IDs are unchanged.
 - `results/<run_id>/`
 - `models/<run_id>/`
 - `figures/<run_id>/`

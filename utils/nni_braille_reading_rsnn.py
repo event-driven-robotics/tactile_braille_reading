@@ -75,6 +75,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from utils.data_loader import load_and_extract
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
+from utils.run_ids import create_run_directories
 from utils.train_snn import (
     _validate_eprop_decay_mode,
     build_and_train,
@@ -705,7 +706,8 @@ def run_training(
         accuracy is deliberately excluded from optimization reporting.
     run_id:
         Optional unique artifact-directory name. NNI callers should pass a value
-        derived from nni.get_trial_id().
+        derived from nni.get_trial_id(). Otherwise a timestamp with microseconds
+        and the process ID is generated automatically.
     argv:
         CLI arguments to parse. The default empty tuple prevents importing callers'
         command-line arguments. Pass None only for standalone CLI execution.
@@ -852,21 +854,10 @@ def run_training(
     NB_BATCHES_TO_PLOT = 1  # Number of batches to visualize
     NB_TRIALS_TO_PLOT = 1   # Number of trials per batch to visualize
 
-    # Create all necessary output directories
-    for dir in [params['fig_path'], params['model_path'], params['results_path'], params['log_path']]:
-        if not os.path.exists(dir):
-            os.makedirs(dir)
-
-    # Create timestamped subfolders for this experiment run
-    run_id = run_id or datetime.now().strftime('%Y%m%d_%H%M%S_%f')
-    figures_dir = os.path.join(params['fig_path'], run_id)
-    models_dir = os.path.join(params['model_path'], run_id)
-    results_dir = os.path.join(params['results_path'], run_id)
-    logs_dir = os.path.join(params['log_path'], run_id)
-    os.makedirs(figures_dir, exist_ok=True)
-    os.makedirs(models_dir, exist_ok=True)
-    os.makedirs(results_dir, exist_ok=True)
-    os.makedirs(logs_dir, exist_ok=True)
+    # Allocate independent artifact directories for each experiment.
+    run_id, figures_dir, models_dir, results_dir, logs_dir = create_run_directories(
+        params, run_id=run_id
+    )
 
     # Initialize logger (must be done after logs_dir is created)
     logger = setup_logger(logs_dir, run_id, params['log_level'])

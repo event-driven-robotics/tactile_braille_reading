@@ -83,6 +83,7 @@ def train_and_evaluate(*, learning_rate, encoded_data, repo_root, group, trial_i
                 "default": mean(running),
                 "current_validation_accuracy": float(metrics["validation_accuracy"]),
                 "training_accuracy": float(metrics["training_accuracy"]),
+                "training_online_expected_accuracy": float(metrics["training_accuracy"]),
                 "completed_repetitions": len(completed),
             })
 
@@ -105,8 +106,9 @@ def train_and_evaluate(*, learning_rate, encoded_data, repo_root, group, trial_i
         "learning_rate": lr, "split_seed": split_seed, "seeds": list(seeds),
         "evaluation_metric": params.get("evaluation_metric", "legacy_accuracy"),
         "loss_objective_version": "eprop_monitoring" if params.get("eprop") else "bptt_batch_mean_l2_v2",
-        "metrics_schema_version": 3,
-        "training_accuracy_aggregation": "full_training_set_at_epoch_end",
+        "metrics_schema_version": 4,
+        "training_accuracy_aggregation": "online_sample_mean_expected_accuracy",
+        "train_eval_interval": params.get("train_eval_interval", 5),
         "objective": final, "test_diagnostics_only": diagnostics,
         "repetitions": completed,
     }
@@ -129,6 +131,8 @@ def main():
     parser.add_argument("--quantize-weights", type=int, required=True)
     parser.add_argument("--evaluation-metric", choices=["legacy_accuracy", "expected_accuracy"], default="legacy_accuracy")
     parser.add_argument("--save-artifacts-for", choices=["none", "best", "all"], default="none")
+    parser.add_argument("--train-eval-interval", type=int, default=5,
+                        help="Full training-set evaluation every N epochs; 0 disables it")
     parser.add_argument("--cpu", action="store_true")
     args = parser.parse_args()
     import nni
@@ -146,7 +150,7 @@ def main():
                    "nb_hidden": args.nb_hidden, "batch_size": args.batch_size,
                    "quantize_weights": args.quantize_weights, "cuda": not args.cpu,
                    "save_artifacts_for": args.save_artifacts_for,
-                   "evaluation_metric": args.evaluation_metric},
+                   "evaluation_metric": args.evaluation_metric, "train_eval_interval": args.train_eval_interval},
         report_intermediate_result=nni.report_intermediate_result,
     )
     nni.report_final_result(metrics)

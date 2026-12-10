@@ -103,3 +103,80 @@ def test_paired_contrasts_require_exact_full_budget_and_shared_seeds():
     assert contrast["mean_best_validation_delta"] == pytest.approx(.2)
     assert contrast["different_gpu_seeds"] == [42]
     assert not repetitions[-1]["full_budget"]
+
+
+def test_research_zip_stable_identity_and_exact_conflicts(tmp_path):
+    import hashlib
+    import zipfile
+    run, folder = make_run(tmp_path)
+    journal = folder/"epoch_metrics_rep_001.jsonl"
+    journal.write_text(json.dumps({"repetition":1,"seed":42,"epoch":1,
+                                  "acc_validation":.333,"timing_epoch_seconds":21.,
+                                  "validation_test_accuracy":.99,"train_online_test_loss":.1})+"\n")
+    np.savez(folder/"braille_reading_rsnn_12_rep_1.npz", repetition=1,
+             loss_train=[2.,1.8,1.7], acc_validation=[.4,.38,.45],
+             timing_epoch_seconds=[np.nan,np.nan,np.nan],
+             validation_test_accuracy=[.99]*3, test_accuracy=.99,
+             repository_commit="abc123", split_fingerprint="split")
+    before = sorted(str(p.relative_to(run)) for p in run.rglob("*"))
+    first, second = tmp_path/"first.zip", tmp_path/"second.zip"
+    monitor.export_research(run, first)
+    monitor.export_research(run, second)
+    def read(path):
+        with zipfile.ZipFile(path) as z:
+            manifest = json.loads(z.read("manifest.json"))
+            for name, digest in manifest["sha256"].items():
+                assert hashlib.sha256(z.read(name)).hexdigest() == digest
+            rows = [json.loads(line) for line in z.read("epochs.jsonl").splitlines()]
+            reps = json.loads(z.read("repetitions.json"))
+            issues = json.loads(z.read("issues.json"))
+            return rows,reps,issues
+    rows,reps,issues = read(first)
+    assert rows[0]["timing_epoch_seconds"] == 21
+    assert rows[0]["timing_source"] == "measured_epoch"
+    assert rows[1]["timing_epoch_seconds"] == 30
+    assert rows[1]["timing_source"] == "log_interval"
+    assert rows[2]["timing_source"] == "unavailable"
+    assert rows[0]["exact_conflict"] and not reps[0]["exact_full_budget"]
+    assert any("conflicting exact acc_validation" in issue for issue in issues)
+    assert reps[0]["condition_status"] == "RUNNING"
+    assert reps[0]["full_budget"]
+    assert reps[0]["provenance"]["repository_commit"] == "abc123"
+    assert all("validation_test_accuracy" not in row and "train_online_test_loss" not in row for row in rows)
+    assert [r["epoch_id"] for r in rows] == [r["epoch_id"] for r in read(second)[0]]
+    assert sorted(str(p.relative_to(run)) for p in run.rglob("*")) == before
+    with pytest.raises(ValueError):
+        monitor.export_research(run,run/"bad.zip")
+
+
+def test_historical_npz_group_and_ordinary_exports(tmp_path):
+    import zipfile
+    group = tmp_path/"results"/"hpo_group"
+    folder = group/"trial_a"
+    folder.mkdir(parents=True)
+    (folder/"experiment_parameters.json").write_text(json.dumps({"epochs":2,"letters":["A","B","C"],"repetitions":1,"seed":42}))
+    np.savez(folder/"braille_reading_rsnn_12_rep_1.npz", repetition=1, nb_epochs=2,
+             loss_train=[2.,1.], acc_train=[.3,.5], acc_validation=[.4,.6],
+             acc_test=[.9,.9], test_accuracy=.9)
+    for source in (group,folder):
+        out = tmp_path/(source.name+".zip")
+        monitor.export_research(source,out)
+        with zipfile.ZipFile(out) as z:
+            rows = [json.loads(line) for line in z.read("epochs.jsonl").splitlines()]
+            assert len(rows)==2 and rows[0]["seed"] is None
+            assert rows[0]["timing_source"]=="unavailable"
+            assert "acc_test" not in rows[0]
+            assert json.loads(z.read("repetitions.json"))[0]["exact_full_budget"]
+
+
+def test_duplicate_and_corrupt_journal(tmp_path):
+    run, folder = make_run(tmp_path)
+    p = folder/"epoch_metrics_rep_001.jsonl"
+    line = json.dumps({"repetition":1,"seed":42,"epoch":1,"acc_validation":.4})+"\n"
+    p.write_text(line+line)
+    _,_,rows,issues = monitor.collect(run)
+    assert any("Duplicate journal epoch" in issue for issue in issues)
+    assert all(row["source"]=="log_rounded" for row in rows)
+    p.write_text(line+"{broken}\n")
+    _,_,_,issues = monitor.collect(run)
+    assert issues

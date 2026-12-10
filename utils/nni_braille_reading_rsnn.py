@@ -77,7 +77,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from utils.data_loader import load_and_extract
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
 from utils.run_ids import create_run_directories
-from utils.classification_metrics import history_metadata, repetition_metric_summary
+from utils.classification_metrics import history_metadata, repetition_metric_summary, epoch_jsonl_writer
 from utils.train_snn import (
     _validate_eprop_decay_mode,
     build_and_train,
@@ -291,6 +291,8 @@ def parse_arguments(argv: Sequence[str] | None = None):
                         help='Symmetric weight quantization (1-64 bits; 1 is binary). '
                              'Default: None (disabled); bare flag means 8. '
                              'Use None to disable when resuming.')
+    parser.add_argument('--train-eval-interval', '--train_eval_interval', dest='train_eval_interval',
+                        type=int, default=5, help='Full training-set evaluation every N epochs; 0 disables it')
     parser.add_argument('--evaluation-metric', '--evaluation_metric', dest='evaluation_metric',
                         choices=['legacy_accuracy', 'expected_accuracy'], default='legacy_accuracy',
                         help='Accuracy used for evaluation and validation checkpoint selection')
@@ -1453,6 +1455,9 @@ def run_training(
                 "Inference-only mode: skipping training and running evaluation only.")
         else:
             try:
+                epoch_writer = epoch_jsonl_writer(
+                    os.path.join(results_dir, f"epoch_metrics_rep_{repetition + 1:03d}.jsonl"),
+                    params, repetition + 1, seeds[repetition] if repetition_seeds is not None else params.get('seed'))
                 loss_hist_epochs, accs_hist, best_layers, _eprop_decays, initial_weights = build_and_train(
                     params=params,
                     ds_train=ds_train,
@@ -1460,6 +1465,7 @@ def run_training(
                     resume_weights=resume_weights,
                     ds_validation=ds_validation if params["validation"] else None,
                     metric_history=metric_history,
+                    epoch_callback=epoch_writer,
                     model_callback=_report_model,
                 )
             except Exception as e:

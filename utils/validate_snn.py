@@ -34,7 +34,7 @@ from sklearn.metrics import confusion_matrix
 from torch.utils.data import DataLoader, TensorDataset
 
 from .snn import compute_winning_neuron, run_snn
-from .classification_metrics import ClassificationMetrics, classification_window
+from .classification_metrics import ClassificationMetrics, classification_window, expected_correctness
 
 
 def compute_classification_accuracy(dataset: TensorDataset, layers: list, params: dict,
@@ -70,8 +70,8 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
     generator = DataLoader(dataset=dataset, batch_size=params["batch_size"], pin_memory=True,
                            shuffle=False, num_workers=4)
     strict = params.get("strict_training", False) or diagnostics is not None or mode == "expected_accuracy"
-    collector = ClassificationMetrics(eprop=params["eprop"]) if diagnostics is not None or mode == "expected_accuracy" else None
-    trues, preds = [], []
+    collector = ClassificationMetrics(eprop=params["eprop"]) if diagnostics is not None else None
+    trues, preds, pending_scores, expected_batches = [], [], [], []
     seen = correct = 0
     for batch_count, (x_local, y_local) in enumerate(generator, 1):
         try:
@@ -84,7 +84,7 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
                 raise FloatingPointError("Non-finite network activity during evaluation.")
             activity = torch.softmax(recs[2], dim=2) if params["eprop"] else readout_activity
             activity = classification_window(activity, params.get("delayed_output"))
-            if return_predictions or mode == "legacy_accuracy":
+            if mode == "legacy_accuracy":
                 scores, predictions = compute_winning_neuron(activity, params=params)
                 if y_local.shape != predictions.shape:
                     raise RuntimeError("Prediction and label shape mismatch during evaluation.")
@@ -94,6 +94,13 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
                     preds.append(predictions.detach().cpu().numpy())
             else:
                 scores = activity.sum(dim=1)
+                if collector is None:
+                    expected_batches.append(expected_correctness(scores, y_local))
+                if return_predictions:
+                    # Defer tie sampling until after all forward passes. This
+                    # keeps prediction draws from changing later noisy scores.
+                    pending_scores.append(scores.detach().cpu())
+                    trues.append(y_local.detach().cpu().numpy())
             if collector is not None:
                 collector.update(scores, y_local, recs[1])
             seen += len(y_local)
@@ -105,12 +112,23 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
         raise RuntimeError("Missing samples during evaluation.")
     if seen == 0:
         return 0.0, trues, preds
+    if mode == "expected_accuracy" and return_predictions:
+        for scores, targets in zip(pending_scores, trues):
+            _, predictions = compute_winning_neuron(scores.unsqueeze(1), params=params)
+            predictions = predictions.numpy()
+            preds.append(predictions)
+            correct += int(np.sum(targets == predictions))
     metrics = collector.summarize() if collector is not None else {}
     if diagnostics is not None:
         diagnostics.update(metrics)
         if return_predictions or mode == "legacy_accuracy":
             diagnostics["accuracy_discrete"] = correct / seen
-    accuracy = metrics["accuracy_expected"] if mode == "expected_accuracy" else correct / seen
+    if mode == "expected_accuracy":
+        accuracy = metrics["accuracy_expected"] if collector is not None else torch.cat(expected_batches).mean().item()
+        if not np.isfinite(accuracy):
+            raise FloatingPointError("Non-finite expected accuracy.")
+    else:
+        accuracy = correct / seen
     return float(accuracy), trues, preds
 
 
@@ -450,7 +468,7 @@ def plot_confusion_matrix(path: str, trues: list, preds: list, labels: list) -> 
     preds_arr = np.concatenate(preds) if isinstance(preds, list) else preds
 
     accs = np.sum(trues_arr == preds_arr) / len(trues_arr)
-    cm = confusion_matrix(trues_arr, preds_arr, normalize='true')
+    cm = confusion_matrix(trues_arr, preds_arr, labels=np.arange(len(labels)), normalize='true')
     cm_df = pd.DataFrame(cm, index=[ii for ii in labels], columns=[
                          jj for jj in labels])
     plt.figure(figsize=(12, 9))
@@ -460,7 +478,7 @@ def plot_confusion_matrix(path: str, trues: list, preds: list, labels: list) -> 
                cbar=False,
                square=False,
                cmap="YlGnBu")
-    plt.title(f'{accs*100:.2f}% Accuracy\n')
+    plt.title(f'{accs*100:.2f}% Discrete prediction accuracy\n')
     plt.xlabel('\nPredicted')
     plt.ylabel('True\n')
     plt.xticks(rotation=0)

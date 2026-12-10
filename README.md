@@ -473,7 +473,7 @@ tie expectation from discrete predictions. Predictions, labels and
 The trace `.npz` files include `record_mode` metadata and spike/membrane traces
 for later analysis.
 
-### Multiclass training diagnostics (schema v2)
+### Multiclass training diagnostics (schema v3)
 
 Loss histories: `loss_train` (total), `loss_train_classification` (NLL),
 `loss_train_reg_spikes` and `loss_train_reg_neurons` (weighted terms),
@@ -483,19 +483,30 @@ mean of batch means; validation is sample-weighted. E-prop reports its
 existing monitoring NLL, not its manual gradient objective; weighted
 regularization terms are zero and unweighted terms are not applicable.
 
-The `train_online_` and `validation_` history prefixes distinguish
-pre-update optimization batches from end-of-epoch validation. Each prefix
+The `train_online_`, `train_epoch_` and `validation_` prefixes distinguish
+pre-update optimization batches, end-of-epoch training-set evaluation, and
+end-of-epoch validation. Each prefix
 records expected accuracy (micro, macro, per class), class sample counts,
 mean and median true-class margin, mean per-class margin, positive/zero/negative
 margin fractions, mean correct and strongest incorrect scores, mean and
 total incorrect scores, tie fraction, output-silent fraction, hidden spikes
 per sample per neuron, and normalized entropy of softmax(scores).
-Online classification NLL is additionally sample-weighted; validation NLL
+Online and epoch-end classification NLL are sample-weighted; validation NLL
 is saved as `loss_validation_classification`. Entropy is a score-based
 ambiguity diagnostic, not a calibrated probability estimate. Per-class
 arrays have shape [epochs_completed, num_classes] and follow `class_labels`.
 Absent classes and nonapplicable e-prop output silence/raw regularization are
-NaN in NPZ and null in JSON. No extra network forward passes are used.
+NaN in NPZ and null in JSON. Diagnostic collection reuses the optimization
+and evaluation forward passes. There is exactly one full training-set
+accuracy evaluation per epoch, not one after every optimizer step.
+Batch progress uses sample-weighted online expected accuracy regardless of
+selection mode. `acc_train` now means full-training-set accuracy at epoch end
+using the configured evaluation metric, not the historical mean of repeated
+post-update evaluations. Training evaluation RNG is isolated, and loss
+computation does not draw random winners. These changes can alter seeded
+training trajectories relative to historical runs. The legacy early-stop
+threshold, if enabled in legacy mode, now consumes epoch-end training
+accuracy; the threshold policy itself has not been redesigned.
 
 Scores are output spike counts for BPTT and summed membrane-softmax
 probabilities for e-prop, using the configured classification window.
@@ -515,6 +526,40 @@ first/best epoch. Equal validation maxima select the last epoch. HPO JSON
 summaries retain selected- and final-epoch diagnostics; full histories are
 saved even with `--save_artifacts_for none`. Historical artifacts without
 these fields must not be interpreted as using the normalized L2 objective.
+Schema v2 results used the normalized L2 objective but the old training
+accuracy aggregation; schema v3 records `full_training_set_at_epoch_end`.
+Compare training accuracy curves only when aggregation semantics match.
+
+## Controlled multiclass experiment
+
+Use the fixed-grid runner to study learning rate and normalized L2 strength
+without adaptive HPO or NNI. Select the classes explicitly. Example six-class
+pilot (replace letters with the intended class set):
+
+```bash
+python scripts/run_controlled_rsnn_experiment.py --letters G H I J K L --dry-run
+CUDA_VISIBLE_DEVICES=0 python scripts/run_controlled_rsnn_experiment.py --letters G H I J K L
+```
+
+Defaults: three learning rates (0.00191660247, 0.01, 0.07944159) crossed with
+three L2 coefficients (0, 0.001, 0.01), fixed L1 = 0.0015, 12 hidden neurons,
+8-bit quantization, 128-sample batches, 30 epochs, repetition seeds 42–44 and
+split seed 42. The binary historical experiment informed the LR choices;
+these are hypotheses, not established multiclass optima. All conditions use
+expected validation accuracy, no early stopping and the same paired seeds.
+This makes 9 conditions, 27 repetitions and 810 planned epochs.
+The L2=0 arm still includes the fixed L1 penalty. Adjust grid arguments,
+class order, hidden size, epochs, quantization or seeds as needed; use
+`--help` for options. Runs execute sequentially on the selected GPU (or
+`--cpu`). Dry runs print the plan without launching training or writing
+results.
+
+The new `results/controlled_rsnn_*/` directory contains the experiment
+plan, per-condition status and validation-only ranking, plus existing
+per-repetition schema-v3 NPZ and JSON summaries. Test metrics are retained
+for diagnostics but excluded from the ranking. Compare learning trajectories,
+class separation, tie and silence fractions, and loss decomposition before
+choosing another HPO or changing the loss/early-stop policy.
 
 ## Analysis Utilities
 

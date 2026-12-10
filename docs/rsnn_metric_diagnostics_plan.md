@@ -133,7 +133,7 @@ Primary six-class grid launched by user: `controlled_rsnn_20261210_112212_827979
 
 | ID | Priority | Status | Work item |
 |---|---|---|---|
-| D11 | P1 | Implemented; CI pending | Configurable fixed-weight training evaluation, default every 5 epochs; online expected accuracy every epoch |
+| D11 | P1 | Implemented; CI pending | Configurable fixed-weight training evaluation: research default 5, HPO default 0; online expected accuracy every epoch |
 | D12 | P0 | Implemented; CI pending | Incremental per-epoch JSONL, loss/accuracy/activity/timing histories |
 | D13 | P0 | Implemented; CI pending | Read-only live monitor, CSV/JSON export, diagnostic plots for old and new artifacts |
 | D14 | P2 | Instrumentation implemented; benchmark pending | Full-grid wall time and rolling GPU throughput; compare matched concurrency after active grid |
@@ -148,3 +148,57 @@ Early stopping is deliberately deferred. See [handover](early_stopping_handover.
 ### Monitoring export refinement
 
 The monitor now distinguishes schema-v3 fixed-weight and schema-v4 online training accuracy in exports. It prefers measured epoch/batch timing where available, with log intervals as a fallback for older runs. Exports include per-repetition best/latest diagnostic summaries and within-LR paired L2 contrasts versus zero, restricted to shared seeds with exact full-budget histories; cross-GPU comparisons are flagged. The current grid can be monitored using an isolated copy of the monitor script without altering the active checkout. Early-stopping replay/policy development is explicitly deferred to the separate handover. New regression tests cover timing-source precedence and paired comparison eligibility. New CI verification pending; no workstation benchmark launched.
+
+
+## D10 interim results and D11 cadence decision — 2026-12-10, 13:16
+
+Source: user-provided `rsnn_analysis_20261210_131654.zip` (read-only export of `controlled_rsnn_20261210_112212_827979_545064`). Recomputed from epochs.csv, cross-checked against summary.json. Coverage: 422/810 epochs (52.1%), including 360 exact NPZ epochs (12 full-budget repetitions, seeds 42 and 43 for each of the first six conditions), 62 rounded log-only epochs from seed 44. No export read errors. Highest LR 0.07944159 still queued. Analysis below excludes incomplete repetitions and test metrics. No inference of statistical significance from two seeds.
+
+| LR | L2 coefficient | Seed 42 best val % | Seed 43 best val % | Mean best val % | Mean epoch-30 val % |
+|---:|---:|---:|---:|---:|---:|
+| 0.00191660247 | 0 | 44.44 | 42.22 | 43.33 | 40.45 |
+| 0.00191660247 | 0.001 | 41.53 | 40.69 | 41.11 | 38.42 |
+| 0.00191660247 | 0.01 | 38.13 | 37.22 | 37.67 | 31.11 |
+| 0.01 | 0 | 81.53 | 80.69 | 81.11 | 77.85 |
+| 0.01 | 0.001 | 83.33 | 81.53 | 82.43 | 80.00 |
+| 0.01 | 0.01 | 77.78 | 74.03 | 75.90 | 75.90 |
+
+LR 0.01 is more promising than 0.00191660247 in these two seeds. At LR 0.01 moderate L2 improves mean best validation by 1.32 percentage points and lowers final hidden spikes/sample/neuron by 13.5% relative to L2=0; strong L2 lowers activity by 49.2% with a 5.21 pp reduction in mean best validation. These are descriptive associations, not causal findings: the L2=0 reference ran on Quadro RTX 6000, both regularized conditions on A6000. The regularized vs unregularized arms at the lower LR also include a GPU mismatch. The same split seed is shared, so seeds do not constitute independent data partitions.
+
+### Final-epoch diagnostics, LR 0.01 (mean of seeds 42 and 43)
+
+| Metric | L2=0 | L2=0.001 | L2=0.01 |
+|---|---:|---:|---:|
+| Validation expected accuracy (%) | 77.85 | 80.00 | 75.90 |
+| Validation hidden spikes/sample/neuron | 46.461 | 40.195 | 23.617 |
+| Validation classification NLL | 0.9374 | 0.7011 | 0.8289 |
+| Validation mean true-minus-strongest-competitor margin | 10.108 | 9.342 | 5.304 |
+| Validation tie fraction (%) | 5.83 | 4.17 | 8.75 |
+| Validation output silence (%) | 0 | 0 | 0 |
+| Mean correct output spike count | 48.796 | 37.625 | 16.700 |
+| Mean strongest incorrect output spike count | 38.688 | 28.283 | 11.396 |
+| Mean incorrect output spike count (per incorrect class) | 22.698 | 15.593 | 5.588 |
+| Training classification loss (batch-mean aggregation) | 0.868406 | 0.849033 | 0.831932 |
+| Training weighted L1 loss | 0.068746 | 0.059846 | 0.035385 |
+| Training weighted L2 loss | 0 | 2.621983 | 9.663213 |
+| Training total loss | 0.937152 | 3.530861 | 10.530530 |
+
+Loss decomposition checked on all 360 exact epochs: max absolute residual between total loss and sum of components = 1.42e-14. L2 contributes 74.3% / 91.8% of the final total at coefficients 0.001 / 0.01. This does not establish gradient dominance. Hidden-activity regularization suppresses both correct and incorrect output activity, not specifically competitors; absolute margins decrease with increasing L2 at the final epoch. Moderate L2 nevertheless yields lower validation NLL and higher expected accuracy in this partial sample. Activity is not a direct energy measurement.
+
+Validation has 20 examples per class (120 total). Class J's final expected accuracy at LR 0.01 is 60.83%, 58.75%, 35.83% across L2=0, 0.001, 0.01; K is 100% in all three. Inspect per-class margins/confusions after completion. Of 12 completed repetitions, 10 attain their last best validation accuracy after epoch 15 and 9 after epoch 20. This evidence is relevant to the separate early-stopping workstream; no new stop rule is proposed here.
+
+### D11 approved evaluation-cadence decision
+
+Across 360 exact epochs, fixed-weight expected training accuracy minus online expected training accuracy has mean +0.8718 pp, mean absolute difference 2.6482 pp, 90th percentile absolute difference 5.7194 pp and maximum absolute difference 14.6429 pp. At epoch 30 for LR 0.01, online/fixed-weight expected training accuracy (%) is 75.48/76.38 (L2=0), 77.30/77.68 (0.001), and 69.36/71.28 (0.01). Online accuracy is useful for tracking optimization but not an exact same-checkpoint generalization-gap measurement. Differences can be substantial at individual epochs.
+
+Decision approved after review: future learning-rate HPO defaults to train_eval_interval=0 at the launcher, worker CLI and programmatic backbone; encoding HPO likewise sets 0 in FIXED_TRAINING_PARAMS. Ordinary training and controlled research grids retain interval 5. Explicit overrides remain available for learning-rate HPO and research. Validation cadence, optimization objective, checkpoint selection, selected-model train evaluation and test evaluation are unchanged. Keep missing fixed-weight metrics as NaN/null. Do not mix v3 fixed-weight acc_train curves with v4 online acc_train curves. Legacy early stopping remains unchanged and requires interval 1; redesign is deferred.
+
+This saves up to one full training-set inference pass per epoch during HPO, not the selected-model evaluation after training. Actual throughput savings and trajectory equivalence on GPU require matched benchmarking; neither is established by the accuracy-gap analysis. Observed rolling throughput at this snapshot: 2.1 epochs/min on GPU 0 and 1.5 on GPU 1. Do not modify the active schema-v3 checkout or queued jobs.
+
+### Follow-up hypotheses (not yet implemented or approved for GPU launch)
+
+- Complete the full three-seed, three-LR grid before choosing settings; recheck paired contrasts and GPU confounding.
+- Consider a smaller L2 range (e.g. 0.0001, 0.0003) and separate classification/regularization gradient norms on a small diagnostic run; do not infer gradient influence from loss magnitude alone.
+- Investigate class J, per-class margins and correct vs competing score distributions. Consider regularization schedules only after reviewing full results.
+- Benchmark interval 0 vs 1 vs 5 and GPU concurrency at matched conditions; use actual epoch and full-grid wall time.
+- New cadence defaults and regression tests committed; fresh CI verification pending.

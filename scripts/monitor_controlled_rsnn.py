@@ -185,6 +185,58 @@ def throughput(rows, minutes):
     return {gpu: count/minutes for gpu, count in sorted(counts.items())}
 
 
+def repetition_summary(rows, plan):
+    """Report each observed repetition; only full-budget curves are comparable."""
+    budget = plan["fixed_parameters"]["epochs"]
+    grouped = {}
+    for row in rows:
+        grouped.setdefault((row["trial_id"], row["repetition"]), []).append(row)
+    result = []
+    for (trial, repetition), curve in sorted(grouped.items()):
+        curve.sort(key=lambda r: r["epoch"])
+        values = [r for r in curve if r.get("acc_validation") is not None]
+        if not values:
+            continue
+        best = max(values, key=lambda r: (r["acc_validation"], r["epoch"]))
+        final = curve[-1]
+        complete = [r["epoch"] for r in curve] == list(range(1, budget+1))
+        record = {k: final.get(k) for k in ("trial_id", "repetition", "seed", "gpu", "learning_rate", "reg_neurons")}
+        record.update(epochs_observed=len(curve), full_budget=complete,
+                      exact_full_budget=complete and all(r["source"] in {"journal", "npz"} and r.get("acc_validation") is not None for r in curve),
+                      best_epoch=best["epoch"], best_validation=best["acc_validation"],
+                      latest_validation=final.get("acc_validation"))
+        for k in ("loss_validation_classification", "validation_margin_mean",
+                  "validation_tie_fraction", "validation_output_silent_fraction",
+                  "validation_hidden_spikes_mean", "validation_accuracy_expected_per_class",
+                  "loss_train_classification", "loss_train_reg_spikes", "loss_train_reg_neurons"):
+            record[k + "_at_best_epoch"] = best.get(k)
+            record[k + "_latest"] = final.get(k)
+        result.append(record)
+    return result
+
+
+def paired_comparisons(repetitions):
+    """Within-LR L2 contrasts using only shared exact full-budget seeds."""
+    groups = {}
+    for row in repetitions:
+        if row["exact_full_budget"]:
+            groups.setdefault((row["learning_rate"], row["reg_neurons"]), {})[row["seed"]] = row
+    contrasts = []
+    for (lr, l2), treated in sorted(groups.items()):
+        if l2 == 0:
+            continue
+        baseline = groups.get((lr, 0), {})
+        shared = sorted(set(treated) & set(baseline))
+        if not shared:
+            continue
+        deltas = [treated[s]["best_validation"] - baseline[s]["best_validation"] for s in shared]
+        contrasts.append({"learning_rate": lr, "reg_neurons": l2, "baseline_reg_neurons": 0,
+                          "shared_seeds": shared, "paired_count": len(shared),
+                          "mean_best_validation_delta": mean(deltas), "seed_deltas": deltas,
+                          "different_gpu_seeds": [s for s in shared if treated[s]["gpu"] != baseline[s]["gpu"]]})
+    return contrasts
+
+
 def write_csv(path, rows):
     fields = list(dict.fromkeys(k for row in rows for k in row))
     with path.open("w", newline="") as handle:
@@ -275,11 +327,15 @@ def main(argv=None):
     if args.output:
         output = args.output.resolve()
         output.mkdir(parents=True,exist_ok=False)
+        repetitions = repetition_summary(rows, plan)
+        contrasts = paired_comparisons(repetitions)
+        write_csv(output/"repetitions.csv", repetitions)
+        write_csv(output/"paired_l2_comparisons.csv", contrasts)
         write_csv(output/"epochs.csv", rows)
         write_csv(output/"conditions.csv",conditions)
         (output/"summary.json").write_text(json.dumps({"conditions":conditions,"observed_epochs_per_minute":rates,
             "scheduler_timing":timing,"full_grid_epochs_per_minute":full_grid_rate,
-            "issues":issues,"planned_epochs":plan["planned_epochs"],
+            "issues":issues,"repetitions":repetitions,"paired_l2_comparisons":contrasts,"planned_epochs":plan["planned_epochs"],
             "completed_epochs":len(rows),"classes":plan["fixed_parameters"]["letters"]},indent=2,allow_nan=False)+"\n")
         if args.plots:
             plots(output,rows,len(plan["fixed_parameters"]["letters"]))

@@ -49,6 +49,7 @@ PROVENANCE_FIELDS = {
     "nb_hidden", "batch_size", "learning_rate", "nb_epochs", "random_tie_breaking",
     "quantize_weights", "split_seed", "repository_commit", "repository_dirty", "gpu_model",
     "split_fingerprint", "dataset_identifier", "linear_decay", "lower_bound",
+    "repetition_seed", "epochs", "run_id", "data_steps",
 }
 
 
@@ -154,6 +155,7 @@ def read_npz(path, seeds):
         return {(rep, i+1): {
             "repetition": rep, "seed": seeds[rep-1], "epoch": i+1,
             "source": "npz",
+            **({"seed": int(data["repetition_seed"])} if "repetition_seed" in data else {}),
             **{k: clean(data[k].tolist()) for k in PROVENANCE_FIELDS if k in data},
             **({"timing_source": "measured_epoch"} if "timing_epoch_seconds" in arrays else {}),
             **{k: values[i] for k, values in arrays.items()},
@@ -166,7 +168,9 @@ def merge_epoch(previous, current, issues, identity):
     sources = dict(previous.get("metric_sources", {}))
     exact = {"journal", "npz"}
     if previous.get("source") in exact and current.get("source") in exact:
-        for key in METRICS & previous.keys() & current.keys():
+        for key in (METRICS | PROVENANCE_FIELDS | {"seed"}) & previous.keys() & current.keys():
+            if key in METRICS and previous.get("metric_sources", {}).get(key, previous.get("source")) not in exact:
+                continue
             if key in TIMING_FIELDS and previous.get("timing_source") != "measured_epoch":
                 continue
             left, right = previous[key], current[key]
@@ -175,6 +179,8 @@ def merge_epoch(previous, current, issues, identity):
                 result["exact_conflict"] = True
     for key, value in current.items():
         if key == "timing_source":
+            continue
+        if key in PROVENANCE_FIELDS | {"seed"} and value is None and result.get(key) is not None:
             continue
         if key in TIMING_FIELDS and value is None and result.get(key) is not None:
             continue
@@ -309,7 +315,7 @@ PARAM_FIELDS = {
     "train_eval_interval", "learning_rate", "seed", "split_seed", "repetitions",
     "encoding_type", "delayed_output", "data_steps", "time_step", "dtype", "device",
     "repository_commit", "repository_dirty", "gpu_model", "split_fingerprint",
-    "dataset_identifier", "run_id", "timestamp",
+    "dataset_identifier", "run_id", "timestamp", "repetition_seeds",
 }
 
 
@@ -346,7 +352,7 @@ def discover_non_grid(run):
                 match = re.fullmatch(r"epoch_metrics_rep_(\d+)\.jsonl", p.name)
                 if match:
                     rep_numbers.append(int(match[1]))
-            seeds = summary.get("seeds")
+            seeds = summary.get("seeds", params.get("repetition_seeds"))
             if not isinstance(seeds, list):
                 n = max([int(params.get("repetitions") or 0), *rep_numbers, 0])
                 # Ordinary runs may seed once for all repetitions. Do not invent independent seeds.
@@ -373,6 +379,29 @@ def discover_non_grid(run):
     return conditions, rows, issues
 
 
+REPETITION_TIMING_FIELDS = {"repetition", "seed", "started_at", "finished_at", "duration_seconds",
+                            "setup_seconds", "training_call_seconds", "selected_model_evaluation_seconds",
+                            "finalization_seconds", "timing_source"}
+
+
+def read_repetition_timing(folder, repetition, issues):
+    path = folder / f"repetition_timing_{repetition:03d}.json"
+    if not path.exists():
+        return None
+    try:
+        record = json.loads(path.read_text())
+        if record.get("repetition") != repetition:
+            raise ValueError("Repetition identity mismatch")
+        for key in REPETITION_TIMING_FIELDS - {"repetition","seed","started_at","finished_at","timing_source"}:
+            value = record.get(key)
+            if value is not None and (not isinstance(value,(int,float)) or not math.isfinite(value) or value < 0):
+                raise ValueError(f"Invalid {key}")
+        return {k:v for k,v in record.items() if k in REPETITION_TIMING_FIELDS}
+    except (OSError,ValueError,TypeError) as exc:
+        issues.append(f"{folder.name}/{path.name}: {exc}")
+        return None
+
+
 def export_research(run, output):
     """Versioned validation-only archive; never copy raw artifacts or write in source."""
     run, output = run.resolve(), output.resolve()
@@ -391,7 +420,13 @@ def export_research(run, output):
             "scheduler":{k:v for k,v in plan.get("scheduler",{}).items() if k in {"device_slots","threads_per_job","max_concurrent_conditions"}},
         }
         for condition in conditions:
-            condition["parameters"] = {**safe_plan["fixed_parameters"], **read_parameters(run/condition["trial_id"])}
+            try:
+                observed_params = read_parameters(run/condition["trial_id"])
+            except (OSError, ValueError, TypeError) as exc:
+                issues.append(f"{condition['trial_id']}: unreadable parameters: {exc}")
+                observed_params = {}
+            condition["parameters"] = {**safe_plan["fixed_parameters"], **observed_params,
+                                       "learning_rate":condition["learning_rate"], "reg_neurons":condition["reg_neurons"]}
             condition["seeds"] = plan["seeds"]
             condition["split_seed"] = plan.get("split_seed")
         timing_path = run / "scheduler_timing.json"
@@ -409,6 +444,9 @@ def export_research(run, output):
         row["experiment_id"] = run.name
         row["epoch_id"] = json.dumps([*identity,row["epoch"]],separators=(",",":"))
         row.setdefault("timing_source","unavailable")
+        if row.get("timing_epoch_seconds") is None:
+            row["timing_source"] = "unavailable"
+        row.setdefault("metric_sources",{})
     rows.sort(key=lambda r:(r["trial_id"],r["repetition"],r["epoch"]))
     groups = {}
     for row in rows:
@@ -420,12 +458,18 @@ def export_research(run, output):
         budget = condition.get("parameters",{}).get("epochs")
         full = isinstance(budget,int) and [r["epoch"] for r in curve] == list(range(1,budget+1))
         exact = full and all(r.get("source") in {"journal","npz"} and not r.get("exact_conflict") and r.get("acc_validation") is not None and r.get("metric_sources",{}).get("acc_validation",r.get("source")) in {"journal","npz"} for r in curve)
+        folder = run / first["trial_id"] if kind == "controlled" or first["trial_id"] != run.name else run
+        timing = read_repetition_timing(folder, first["repetition"], issues)
         repetitions.append({"repetition_id":rid,"trial_id":first["trial_id"],"repetition":first["repetition"],
                             "seed":first.get("seed"),"planned_epochs":budget,"observed_epochs":len(curve),
                             "full_budget":full,"exact_full_budget":exact,"condition_status":condition["status"],
-                            "repetition_status":"ARTIFACT_PRESENT" if any(r["source"]=="npz" for r in curve) else "UNKNOWN",
-                            "provenance":{k:first.get(k) for k in sorted(PROVENANCE_FIELDS)},
+                            "repetition_status":"FINALIZED" if timing else ("ARTIFACT_PRESENT" if any(r["source"]=="npz" for r in curve) else "UNKNOWN"),
+                            "timing":timing, "completed_epochs":len(curve),
+                            "provenance":{k:next((r[k] for r in curve if r.get(k) is not None), None) for k in sorted(PROVENANCE_FIELDS)},
                             "missing_metrics": sorted(k for k in METRICS if not any(r.get(k) is not None for r in curve))})
+    for condition in conditions:
+        condition["completed_repetitions"] = sum(r["trial_id"] == condition["trial_id"] and r["full_budget"] for r in repetitions)
+        condition["completed_seeds"] = [r["seed"] for r in repetitions if r["trial_id"] == condition["trial_id"] and r["full_budget"] and r["seed"] is not None]
     manifest = {"export_schema_version":1,"experiment_id":run.name,"kind":kind,
                 "exported_at":datetime.now(timezone.utc).isoformat(),"observed_epochs":len(rows),
                 "observed_repetitions":len(repetitions),"condition_count":len(conditions),
@@ -451,7 +495,7 @@ def write_csv(path, rows):
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
-        writer.writerows({k:json.dumps(v,allow_nan=False) if isinstance(v,list) else v for k,v in r.items()} for r in rows)
+        writer.writerows({k:json.dumps(v,allow_nan=False) if isinstance(v,(list,dict)) else v for k,v in r.items()} for r in rows)
 
 
 def plots(output, rows, classes):

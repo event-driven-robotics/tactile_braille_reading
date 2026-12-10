@@ -34,177 +34,84 @@ from sklearn.metrics import confusion_matrix
 from torch.utils.data import DataLoader, TensorDataset
 
 from .snn import compute_winning_neuron, run_snn
+from .classification_metrics import ClassificationMetrics, classification_window
 
 
-def compute_classification_accuracy(dataset: TensorDataset, layers: list, params: dict) -> tuple:
+def compute_classification_accuracy(dataset: TensorDataset, layers: list, params: dict,
+                                    *, diagnostics: dict | None = None,
+                                    return_predictions: bool = True) -> tuple:
+    """Evaluate once, optionally collecting detached multiclass diagnostics.
+
+    Legacy accuracy is discrete prediction accuracy; expected accuracy is the
+    mean uniform tie correctness. Returned predictions always follow the
+    discrete prediction policy and need not reproduce expected accuracy.
+    Internal expected-mode selection can omit predictions and tie draws.
+    Both algorithms respect the final delayed_output classification window.
     """
-    Compute classification accuracy on a dataset using a trained spiking neural network.
+    mode = params.get("evaluation_metric", "legacy_accuracy")
+    if mode not in ("legacy_accuracy", "expected_accuracy"):
+        raise ValueError(f"Unknown evaluation metric: {mode}")
+    # Isolate evaluation RNG (including DataLoader initialization and any
+    # stochastic neuron dynamics) only in the explicitly selected new mode.
+    if mode == "expected_accuracy":
+        device = torch.device(params["device"])
+        devices = [device.index if device.index is not None else torch.cuda.current_device()] if device.type == "cuda" else []
+        with torch.random.fork_rng(devices=devices):
+            return _evaluate_classification(dataset, layers, params, diagnostics,
+                                            return_predictions, mode)
+    return _evaluate_classification(dataset, layers, params, diagnostics,
+                                    return_predictions, mode)
 
-    Evaluates network performance by running inference on all samples in the dataset
-    (processed in batches) and comparing predicted labels to ground truth labels. Uses
-    compute_winning_neuron() for consistent prediction logic with random tie-breaking support.
 
-    Parameters
-    ----------
-    dataset : TensorDataset
-        Dataset containing (input_data, labels) pairs for evaluation
-        Input shape: [n_samples, time_steps, n_channels]
-        Labels shape: [n_samples] with integer class indices
-
-    layers : list
-        List containing [recurrent_layer, feedforward_layer] trained layer objects
-        Weights should be in evaluation mode (no dropout, etc.)
-
-    params : dict
-        Dictionary containing experimental parameters:
-        - 'batch_size' : int
-            Number of samples per batch for inference
-        - 'device' : str
-            Device for computation ("cuda:0", "cpu", etc.)
-        - 'eprop' : bool
-            If True, uses e-prop mode for evaluation
-        - 'delayed_output' : int or None
-            For e-prop: number of final timesteps to use for prediction
-            For BPTT: ignored (always uses all timesteps)
-            If None or 0, uses all timesteps
-        - 'random_tie_breaking' : bool
-            Passed to compute_winning_neuron for tie-breaking logic
-
-    Returns
-    -------
-    tuple
-        (mean_accuracy, true_labels, predicted_labels) where:
-
-        - mean_accuracy : float
-            Mean classification accuracy across all samples (range [0.0, 1.0])
-        - true_labels : list of numpy.ndarray
-            Ground truth labels for all batches, each array shape: [batch_size]
-        - predicted_labels : list of numpy.ndarray
-            Predicted labels for all batches, each array shape: [batch_size]
-
-    Notes
-    -----
-    **Evaluation Mode:**
-    - All computations performed with torch.no_grad() for memory efficiency
-    - No gradient computation or weight updates occur
-    - Processes data in batches according to params["batch_size"]
-
-    **Prediction Logic:**
-    - Uses compute_winning_neuron() for consistent winner-take-all selection
-    - For e-prop: optionally uses only final delayed_output timesteps
-    - For BPTT: always uses all timesteps
-    - Supports random tie-breaking when multiple neurons have equal spike counts
-
-    **Return Format:**
-    - true_labels and predicted_labels are lists of numpy arrays (one per batch)
-    - Can be concatenated for confusion matrix: np.concatenate(true_labels)
-    - Useful for detailed per-sample analysis and error investigation
-
-    **Memory Efficiency:**
-    - DataLoader uses pin_memory=True for faster GPU transfer
-    - Uses num_workers=4 for parallel data loading
-    - All tensors moved to CPU after batch processing
-
-    Examples
-    --------
-    >>> # Evaluate on test set
-    >>> acc, y_true, y_pred = compute_classification_accuracy(
-    ...     dataset=test_dataset, layers=trained_layers, params=params)
-    >>> print(f"Test accuracy: {acc*100:.2f}%")
-    >>> # Flatten for confusion matrix
-    >>> y_true_flat = np.concatenate(y_true)
-    >>> y_pred_flat = np.concatenate(y_pred)
-
-    See Also
-    --------
-    compute_winning_neuron : Core prediction function used by this method
-    plot_confusion_matrix : Visualize prediction errors
-    get_network_activity : Record detailed spike activity
-    """
+@torch.no_grad()
+def _evaluate_classification(dataset, layers, params, diagnostics,
+                             return_predictions, mode):
     logger = logging.getLogger('braille_training')
     generator = DataLoader(dataset=dataset, batch_size=params["batch_size"], pin_memory=True,
                            shuffle=False, num_workers=4)
-    accs = []
-    trues = []
-    preds = []
-    batch_count = 0
-    for x_local, y_local in generator:
-        batch_count += 1
-        if x_local.numel() == 0 or y_local.numel() == 0:
-            logger.warning(f"Empty batch encountered during evaluation (batch {batch_count}). Skipping.")
-            continue
+    strict = params.get("strict_training", False) or diagnostics is not None or mode == "expected_accuracy"
+    collector = ClassificationMetrics(eprop=params["eprop"]) if diagnostics is not None or mode == "expected_accuracy" else None
+    trues, preds = [], []
+    seen = correct = 0
+    for batch_count, (x_local, y_local) in enumerate(generator, 1):
         try:
-            x_local, y_local = x_local.to(
-                params['device']), y_local.to(params['device'])
-            with torch.no_grad():
-                readout_activity, recs = run_snn(
-                    inputs=x_local, layers=layers, params=params)
-
-            if params.get('strict_training', False) and (
-                not torch.isfinite(readout_activity).all()
-                or any(not torch.isfinite(trace).all() for trace in recs)
-            ):
-                raise FloatingPointError('Non-finite network activity during HPO evaluation.')
-
-            if params["eprop"]:
-                _, _, mem_rec_readout = recs
-                yo = torch.softmax(mem_rec_readout, dim=2)
-                if params["delayed_output"] is not None and params["delayed_output"] > 0:
-                    _, neuron_idc = compute_winning_neuron(
-                        yo[:, -params["delayed_output"]:, :], params=params)
-                else:
-                    _, neuron_idc = compute_winning_neuron(yo, params=params)
+            if x_local.numel() == 0 or y_local.numel() == 0:
+                raise ValueError("Empty evaluation batch.")
+            x_local, y_local = x_local.to(params["device"]), y_local.to(params["device"])
+            readout_activity, recs = run_snn(inputs=x_local, layers=layers, params=params)
+            if strict and (not torch.isfinite(readout_activity).all()
+                           or any(not torch.isfinite(trace).all() for trace in recs)):
+                raise FloatingPointError("Non-finite network activity during evaluation.")
+            activity = torch.softmax(recs[2], dim=2) if params["eprop"] else readout_activity
+            activity = classification_window(activity, params.get("delayed_output"))
+            if return_predictions or mode == "legacy_accuracy":
+                scores, predictions = compute_winning_neuron(activity, params=params)
+                if y_local.shape != predictions.shape:
+                    raise RuntimeError("Prediction and label shape mismatch during evaluation.")
+                correct += int((y_local == predictions).sum().item())
+                if return_predictions:
+                    trues.append(y_local.detach().cpu().numpy())
+                    preds.append(predictions.detach().cpu().numpy())
             else:
-                # Use compute_winning_neuron with delayed_output handling for BPTT
-                if params["delayed_output"] is not None and params["delayed_output"] > 0:
-                    _, neuron_idc = compute_winning_neuron(
-                        readout_activity[:, -params["delayed_output"]:, :], params=params)
-                else:
-                    _, neuron_idc = compute_winning_neuron(
-                        readout_activity, params=params)
-
-            # Check for NaN/Inf in predictions or labels
-            if torch.isnan(y_local).any() or torch.isinf(y_local).any():
-                logger.warning(f"NaN or Inf detected in true labels (batch {batch_count}).")
-            if torch.isnan(neuron_idc).any() or torch.isinf(neuron_idc).any():
-                logger.warning(f"NaN or Inf detected in predictions (batch {batch_count}).")
-
-            # Check for mismatched batch sizes
-            if y_local.shape != neuron_idc.shape:
-                if params.get('strict_training', False):
-                    raise RuntimeError('Prediction and label shape mismatch during HPO evaluation.')
-                logger.warning(f"Batch size mismatch: y_local {y_local.shape}, predictions {neuron_idc.shape} (batch {batch_count})")
-
-            # Compare to labels
-            acc_arr = (y_local == neuron_idc).detach().cpu().numpy()
-            mean_acc = np.mean(acc_arr)
-            accs.append(mean_acc)
-            trues.append(y_local.detach().cpu().numpy())
-            preds.append(neuron_idc.detach().cpu().numpy())
-
-            # Log extreme accuracy values
-            if mean_acc == 0.0 or mean_acc == 1.0:
-                logger.debug(f"Extreme batch accuracy ({mean_acc*100:.1f}%) in batch {batch_count}.")
-        except Exception as e:
-            logger.error(f"Exception during evaluation in batch {batch_count}: {e}")
-            if params.get('strict_training', False):
+                scores = activity.sum(dim=1)
+            if collector is not None:
+                collector.update(scores, y_local, recs[1])
+            seen += len(y_local)
+        except Exception as exc:
+            logger.error("Exception during evaluation in batch %d: %s", batch_count, exc)
+            if strict:
                 raise
-            continue
-
-    if params.get('strict_training', False) and (
-        not trues or sum(len(batch) for batch in trues) != len(dataset)
-    ):
-        raise RuntimeError('Missing samples during HPO evaluation.')
-    if batch_count == 0:
-        logger.warning("No batches processed during evaluation. Dataset may be empty.")
-        return 0.0, [], []
-    if len(accs) == 0:
-        logger.warning("No valid accuracy values computed during evaluation.")
+    if strict and (seen == 0 or seen != len(dataset)):
+        raise RuntimeError("Missing samples during evaluation.")
+    if seen == 0:
         return 0.0, trues, preds
-    # Weight batches by their actual sample count (the last may be smaller).
-    mean_accs = float(np.mean(np.concatenate(trues) == np.concatenate(preds)))
-    logger.debug(f"Evaluation complete: {batch_count} batches, mean accuracy {mean_accs*100:.2f}%.")
-    return mean_accs, trues, preds
+    metrics = collector.summarize() if collector is not None else {}
+    if diagnostics is not None:
+        diagnostics.update(metrics)
+        if return_predictions or mode == "legacy_accuracy":
+            diagnostics["accuracy_discrete"] = correct / seen
+    accuracy = metrics["accuracy_expected"] if mode == "expected_accuracy" else correct / seen
+    return float(accuracy), trues, preds
 
 
 def plot_training_performance(

@@ -202,3 +202,22 @@ This saves up to one full training-set inference pass per epoch during HPO, not 
 - Investigate class J, per-class margins and correct vs competing score distributions. Consider regularization schedules only after reviewing full results.
 - Benchmark interval 0 vs 1 vs 5 and GPU concurrency at matched conditions; use actual epoch and full-grid wall time.
 - New cadence defaults and regression tests committed; fresh CI verification pending.
+
+
+## D16–D20 instrumentation/export workstream — 2026-12-10
+
+At 14:05:23 the active six-class experiment reported 599/810 epochs (73.95%), first six conditions SUCCEEDED, 18 full repetitions, high-LR conditions 007/008/009 at 28/26/5 of 90. Latest accuracies are not condition objectives. All workers remain on their original checkout; no new experiments launched. Review the separate early-stopping research plan on feature/rsnn-early-stopping for offline policy findings; do not implement stopping or replay here.
+
+| ID | Priority | Status | Decision / deliverable |
+|---|---|---|---|
+| D16 | P0 | Implemented, CPU CI passed through f02fe538 | Existing seven timing fields retained; exact boundaries documented, measured repetition sidecars and worker timestamps; first epoch measured in v4 |
+| D17 | P0 | Implemented, CPU CI passed through f02fe538; final export refinements pending CI | Versioned read-only research ZIP using monitor, explicit metric allowlist, source-specific timing, exact conflict and duplicate reporting, stable scoped IDs; generic ordinary/HPO result folder discovery |
+| D18 | P0 | Implemented, CPU CI passed through f02fe538 | Capture executing Git revision and dirty status, GPU model, split membership fingerprint, per-repetition metadata; historical gaps left unknown |
+| D19 | P1 | Implemented, CPU CI passed through f02fe538 | Add per-class NLL, p10/p25 margins, per-class median/positive margin; opt-in effective-weight telemetry via production fixed-grid STE, no extra forward; cost benchmark pending |
+| D20 | P1/P2 | Proposed/deferred | Per-sample validation diagnostics and sampled BPTT gradient-component measurements; approval needed for additional cost-sensitive instrumentation |
+
+The [research export schema and handover contract](research_export_schema.md) defines the new flag, archive members, identity/deduplication scope, per-field source, exact-full-budget eligibility, timing boundary/overhead distinction, metadata, optional weight telemetry definitions and storage estimates. Schema v4 extensions are additive (existing metric definitions unchanged); exchange schema independently versioned v1. The existing watch/CSV/plots remain available. No early-stop policy or retrospective replay is implemented on this branch. Coordinate v1 adapter with the early-stopping agent before assuming compatibility.
+
+P0 limitations: current schema-v3 run cannot provide measured epoch-1 or new repetition phase timing, split hash or Git/GPU metadata retroactively if not saved. File-stat dataset identity is not a content hash. Generic HPO discovery does not query the manager/SQLite, so unknown condition status remains unknown; ambiguous historical acc_test is excluded rather than mapped to validation. Export is best-effort live, not globally atomic; cross-snapshot reconciliation and direct-trial versus grouped scope are consumer concerns. No actual workstation GPU performance benchmark, per-sample telemetry, or extra gradient passes yet.
+
+CI: previous approved cadence commit 7c8ac5088b5cba3ad41d15c4d586fc3423b33ef5 Health Check passed (run 48545953835). Research export regression commit 959b85de8332ad0cc4108f69301f7554bee03784 passed (run 48553524878). Weight telemetry unit tests commit 62ca25b37349d0e1c61cf4d9dbe635d5af507b91 passed (run 48553928362). Integration timing/provenance and seeded telemetry equivalence commit f02fe538adcd2c839596fd84499d1c1a9b6f702f passed (run 48554074455). Latest timing-source refinement 36827fe320768acf101e8fc2c703b587b3bc3e13 CI in progress at review. Final head CI must be checked before approval/merge. No workstation environment modified; tests were executed in GitHub CI, not a local workstation worktree.

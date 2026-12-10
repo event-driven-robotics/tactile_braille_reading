@@ -1,6 +1,6 @@
 # RSNN learning and evaluation development plan
 
-**Status:** diagnostics implemented on development branch; regression verification pending.  
+**Status:** D1/D3–D7 baseline CI passed; D8 and controlled runner implemented, new CI verification pending.  
 **Baseline:** main at `cb206777c81069aa14e540af39dacf9a9c52f0e1` (includes offline HPO analysis).  
 **Development branch:** `feature/rsnn-metric-diagnostics`.  
 **Updated:** 2026-12-10.
@@ -18,16 +18,16 @@ The previous NNI experiment `tvm4lyk7` is stopped (user confirmation). Its compl
 | ID | Priority | Status | Work item | Acceptance criteria |
 |---|---|---|---|---|
 | D0 | P0 | Done | Verify baseline and isolate branch | Branch contains latest main and offline analysis |
-| D1 | P0 | Implemented; tests pending | Normalize hidden-neuron L2 penalty by batch before squaring | Invariant to duplication of batch, correct value/gradient, L1 unchanged; document changed coefficient meaning |
+| D1 | P0 | Done (baseline CI passed) | Normalize hidden-neuron L2 penalty by batch before squaring | Invariant to duplication of batch, correct value/gradient, L1 unchanged; document changed coefficient meaning |
 | D2 | P0 | Snapshot analyzed; final export pending | Analyze completed HPO snapshot | Validate coverage, seeds, objective; quantify delayed learning, ties hypotheses, loss plateaus; identify representative learning rates; no test-based analysis |
-| D3 | P0 | Implemented; tests pending | Separate loss components | Named NLL, raw and weighted regularizers, train/validation histories; correct weighting and gradient tests |
-| D4 | P1 | Implemented; tests pending | Shared classification scores and diagnostics | Correct windows, multiclass margins, tie fractions, output silence, hidden activity; e-prop readout explicitly non-spiking |
-| D5 | P1 | Implemented; tests pending | Expected accuracy and RNG isolation | Sample-weighted exact ties, no draw for selection; discrete predictions separately; deterministic tests for fixed scores |
-| D6 | P1 | Implemented; tests pending | Validation-only selection and HPO integration | Best validation epoch and mean-of-repetition maxima; final epoch without validation; no test access during selection; consistent NNI reports |
-| D7 | P1 | Implemented; tests pending | Persist metric schema and update offline analysis | Per-repetition NPZ/JSON, variable-length histories, score/metric/objective metadata, lightweight artifact modes; historical input identified |
-| D8 | P2 | Pending | Review training accuracy cost and API naming | Prefer online pre-update statistics and end-of-epoch evaluation when justified; no full-dataset evaluation per update in new workflow; isolate RNG effects and document changes |
-| D9 | P1 | Tests added; execution pending | Full regression and documentation | CPU suite, BPTT/e-prop/STE, numerical validity, RNG, model selection, persistence, offline analysis; review PR |
-| D10 | P2 | Pending | Controlled full-budget follow-up | Agree settings after D2 and D9; investigate regularization coefficient calibration, margins, tie noise, delayed learning |
+| D3 | P0 | Done (baseline CI passed) | Separate loss components | Named NLL, raw and weighted regularizers, train/validation histories; correct weighting and gradient tests |
+| D4 | P1 | Done (baseline CI passed) | Shared classification scores and diagnostics | Correct windows, multiclass margins, tie fractions, output silence, hidden activity; e-prop readout explicitly non-spiking |
+| D5 | P1 | Done (baseline CI passed) | Expected accuracy and RNG isolation | Sample-weighted exact ties, no draw for selection; discrete predictions separately; deterministic tests for fixed scores |
+| D6 | P1 | Done (baseline CI passed) | Validation-only selection and HPO integration | Best validation epoch and mean-of-repetition maxima; final epoch without validation; no test access during selection; consistent NNI reports |
+| D7 | P1 | Done (baseline CI passed) | Persist metric schema and update offline analysis | Per-repetition NPZ/JSON, variable-length histories, score/metric/objective metadata, lightweight artifact modes; historical input identified |
+| D8 | P2 | Implemented; new CI pending | Review training accuracy cost and API naming | Prefer online pre-update statistics and end-of-epoch evaluation when justified; no full-dataset evaluation per update in new workflow; isolate RNG effects and document changes |
+| D9 | P1 | Baseline CI passed; new CI pending | Full regression and documentation | CPU suite, BPTT/e-prop/STE, numerical validity, RNG, model selection, persistence, offline analysis; review PR |
+| D10 | P2 | Runner prepared; experiment not launched | Controlled full-budget follow-up | Agree settings after D2 and D9; investigate regularization coefficient calibration, margins, tie noise, delayed learning |
 
 Update status to Done only when implementation and evidence satisfy acceptance criteria. Record commit hashes and test commands/results below.
 
@@ -91,3 +91,33 @@ The delayed-learning repetition DMPKz (LR 0.00191660247, seed 42) first exceeds 
 If the validation split contains 40 samples, independent uniform binary guessing over 30 epochs yields an expected maximum of 66.0148%, close to the observed 66.0746%. Sample count and independence are assumptions; this null comparison is not proof of silent outputs or ties. Seed 44's identical trajectories and the plateau prevalence justify tracking ties, activity, and expected accuracy. Multiclass experiments must use the appropriate 1/C baseline and per-class diagnostics. Final experiment export still needed for complete analysis.
 
 No training experiments launched, no merge into main. Regression commands: `python -m pytest scripts/tests/test_hidden_spike_regularizers.py scripts/tests/test_classification_metrics.py scripts/tests/test_analyze_training_hpo.py scripts/tests/test_nni_training_hpo.py -q`; then `python -m pytest scripts/tests`.
+
+
+## D8/D10 update — 2026-12-10
+
+CI Health Check for PR #12 head `bb5b9ed0dd630cc0d040c9fde30c1111218b9a11` completed successfully (verified via GitHub). D1 and D3–D7 passed the baseline regression suite. New changes require a fresh CI check.
+
+- D8: one full training-set evaluation per epoch (instead of M full evaluations for M optimization batches), followed by one validation evaluation. Training-set forward count changes from M + M² to 2M, excluding validation. Actual speedup must be benchmarked.
+- Batch progress is sample-weighted pre-update expected accuracy, obtained directly from the existing scores, without winner draws. The same per-sample expected correctness is reused by the collector. No additional forward pass is introduced.
+- `acc_train` now records the configured metric for fixed end-of-epoch weights. `train_epoch_*` diagnostics accompany existing `train_online_*` and `validation_*` metrics. Schema v3 distinguishes training-accuracy aggregation from v2; normalized L2 objective stays v2. Historical training curves must not be compared without identifying aggregation.
+- Training-evaluation RNG is forked (CPU and active CUDA device), including legacy tie draws and DataLoader seeds. Optimization loss no longer samples winners; debug output uses deterministic argmax for illustration and reports all classes. Legacy validation evaluation still has its original RNG behavior. Expected mode isolates validation RNG. Seeded trajectories may differ from earlier runs.
+- The legacy early-stop rule now sees end-of-epoch training accuracy, but its threshold policy is unchanged. Expected-mode experiments keep it disabled until the separate redesign.
+- Regression tests now exercise two epochs with multiple and unequal batches, count exactly one training and one validation evaluation per epoch across BPTT, quantized BPTT and both e-prop variants, and check the new persisted histories.
+
+### D10: prespecified multiclass pilot (runner implemented)
+
+Use `scripts/run_controlled_rsnn_experiment.py`. Example class order G H I J K L (user may substitute the real class set). The primary case is multiclass, not G/H. Candidate hidden size 12 for six classes is a design choice, not a proven optimum. Retain fixed network size for all conditions.
+
+| Factor | Proposed settings |
+|---|---|
+| Learning rate | 0.00191660247, 0.01, 0.07944159 |
+| Normalized L2 | 0, 0.001, 0.01 |
+| L1 | 0.0015 (fixed; L2=0 is not a no-regularization arm) |
+| Seeds | 42, 43, 44; fixed split seed 42 |
+| Training | BPTT; 8-bit STE; 30 epochs; batch size 128; early stopping disabled |
+| Selection | Mean across seed maxima of expected validation accuracy |
+| Budget | 9 conditions x 3 seeds x 30 epochs = 810 epochs |
+
+The two nonround LRs come from the earlier historical G/H snapshot; they are not presumed optimal after the corrected objective or for multiclass. Use the fixed factorial design to assess LR/L2 interaction and paired seed behavior. The runner writes its plan, condition outcomes and validation ranking, and reuses the HPO training pipeline for full histories. No test metrics enter the ranking. Execute sequentially on a chosen GPU; no NNI service needed. First dry-run, then optionally a short smoke grid, then full grid after CI. Compare validation NLL, margins, tie/silence rates, per-class results and hidden activity, not solely the accuracy ranking.
+
+No new workstation experiment has been launched in this session. Final export of tvm4lyk7 remains pending; the 09:35 snapshot is sufficient to motivate this pilot but not to claim full historical coverage. New CI has not yet been verified.

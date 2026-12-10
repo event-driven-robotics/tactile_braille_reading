@@ -1579,9 +1579,9 @@ if __name__ == '__main__':
             plot_training_performance_repetitive_runs(
                 path=os.path.join(
                     figures_dir, f"{nb_hidden}_neurons_{str_letters}_training_performance_{params['repetitions']}_rep"),
-                acc_train=np.array(accs_hist_repetition)[:, 0],
-                acc_test=np.array(accs_hist_repetition)[:, 1],
-                loss_train=np.array(loss_hist_repetition),
+                acc_train=[history[0] for history in accs_hist_repetition],
+                acc_test=[history[1] for history in accs_hist_repetition],
+                loss_train=loss_hist_repetition,
                 evaluation_label="Validation" if params["validation"] else "No validation")
 
     ##########################################################################
@@ -1632,7 +1632,7 @@ if __name__ == '__main__':
                 "  No validation split: final completed epoch retained; training "
                 "accuracy selects artifacts across repetitions.")
         if loss_hist_repetition:
-            final_losses = np.asarray(loss_hist_repetition)[:, -1]
+            final_losses = np.asarray([history[-1] for history in loss_hist_repetition])
             logger.info(
                 f"  Training loss (final epoch): {np.mean(final_losses):.4f} ± "
                 f"{np.std(final_losses):.4f}")

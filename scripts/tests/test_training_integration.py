@@ -209,9 +209,9 @@ def test_expected_accuracy_train_evaluation_cadence_preserves_optimization(cpu_l
 
     monkeypatch.setattr(training, "compute_classification_accuracy", observe_accuracy)
     results = []
-    for interval, expected_train_calls in [(0, 0), (1, 3), (5, 1)]:
+    for interval, expected_train_calls, telemetry_enabled in [(0, 0, False), (1, 3, False), (5, 1, False), (0, 0, True)]:
         params = _params("bptt", 4)
-        params.update(epochs=3, train_eval_interval=interval,
+        params.update(epochs=3, train_eval_interval=interval, weight_telemetry=telemetry_enabled,
                       evaluation_metric="expected_accuracy", random_tie_breaking=True)
         counts.update(train=0, validation=0)
         history = {}
@@ -225,6 +225,11 @@ def test_expected_accuracy_train_evaluation_cadence_preserves_optimization(cpu_l
         mask = np.asarray(history["train_epoch_evaluated"], dtype=bool)
         assert int(mask.sum()) == expected_train_calls
         assert np.isnan(np.asarray(history["train_epoch_accuracy"])[~mask]).all()
+        if telemetry_enabled:
+            assert len(history["weight_input_effective_changed_fraction"]) == 3
+            assert all(0 <= v <= 1 for v in history["weight_input_effective_changed_fraction"])
+        else:
+            assert "weight_input_effective_changed_fraction" not in history
         results.append((losses, accuracy, training.save_weights(best)))
     for losses, accuracy, weights in results[1:]:
         np.testing.assert_array_equal(losses, results[0][0])

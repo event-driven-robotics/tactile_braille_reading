@@ -116,3 +116,26 @@ def history_metadata(params, history, selection_history):
 def append_history(history, values, prefix=""):
     for key, value in values.items():
         history.setdefault(prefix + key, []).append(value)
+
+
+def repetition_metric_summary(params, history, selection_history):
+    """JSON-ready selected/final diagnostics; unavailable quantities become null."""
+    metadata = history_metadata(params, history, selection_history)
+    def clean(value):
+        if isinstance(value, (list, tuple)):
+            return [clean(v) for v in value]
+        if isinstance(value, (float, np.floating)) and not math.isfinite(value):
+            return None
+        return value
+
+    best = metadata["best_epoch"]
+    return {
+        **metadata,
+        "diagnostics_at_best_epoch": {
+            name: clean(values[best - 1])
+            for name, values in history.items() if best and len(values) >= best
+        },
+        "diagnostics_at_final_epoch": {
+            name: clean(values[-1]) for name, values in history.items() if values
+        },
+    }

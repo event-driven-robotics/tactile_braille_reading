@@ -1362,8 +1362,10 @@ if __name__ == '__main__':
             validation_acc = None
             selection_split = "training_final"
 
+        test_diagnostics = {}
         test_acc, trues, preds = compute_classification_accuracy(
-            dataset=ds_test, layers=best_layers, params=params)
+            dataset=ds_test, layers=best_layers, params=params,
+            diagnostics=test_diagnostics)
         test_acc = float(test_acc)
         train_acc = float(train_acc)
         if validation_acc is None:
@@ -1475,7 +1477,7 @@ if __name__ == '__main__':
                                 **history_metadata(params, metric_history, accs_hist[1]),
                                 **metric_history,
                                 acc_train=accs_hist[0],
-                                acc_selection=accs_hist[1],
+                                acc_selection=accs_hist[1] if params["validation"] else np.array([]),
                                 acc_validation=accs_hist[1] if params["validation"] else np.array([]),
                                 acc_test=np.array([]),
                                 loss_train=loss_hist_epochs,
@@ -1484,6 +1486,8 @@ if __name__ == '__main__':
                                     if validation_acc is not None else np.nan
                                 ),
                                 test_accuracy=test_acc,
+                                test_accuracy_expected=test_diagnostics["accuracy_expected"],
+                                test_accuracy_discrete=test_diagnostics["accuracy_discrete"],
                                 selection_accuracy=selection_acc,
                                 selection_split=selection_split,
                                 # Legacy scalar keys now have one fixed meaning.

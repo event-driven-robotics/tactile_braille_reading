@@ -16,13 +16,13 @@ Previous implementation and scientific evidence: [diagnostics plan](rsnn_metric_
 
 | ID | Priority | Status | Work item / acceptance criteria |
 |---|---|---|---|
-| R01 | P0 | In progress | Complete six-class pilot analysis using final standardized ZIP; verify checksums, identities, 27 full histories, coverage, objective and loss decomposition; report matched-seed/LR/L2 contrasts, uncertainty, selected vs final metrics, per-class margins, activity, late learning and GPU confounding. |
+| R01 | P0 | Verified; final analysis complete | Complete six-class pilot analysis using final standardized ZIP; verify checksums, identities, 27 full histories, coverage, objective and loss decomposition; report matched-seed/LR/L2 contrasts, uncertainty, selected vs final metrics, per-class margins, activity, late learning and GPU confounding. |
 | R02 | P0 | In progress | Coordinate export adapter with early-stopping agent; agree schema v1 and source/completeness rules, validate real historical and live archives; reconcile overlapping snapshots by epoch ID and report exact conflicts. |
 | R03 | P0 | Planned | Harden research export provenance/status and compatibility gaps: historical NNI manager/SQLite metadata where practical, stable scope across trial/group exports, content-addressed dataset identity if cost permits, robust corrupt/partial records, missing fields; explicit allowlists and no source-directory writes. |
-| R04 | P1 | Runner implemented; benchmark pending | Benchmark train-evaluation intervals 0/1/5 on matched settings; confirm no changed seeded optimization/selection and report measured time/overhead by phase; use identical GPU and concurrency. |
-| R05 | P1 | Runner implemented; benchmark pending | Benchmark scheduler concurrency and optional weight telemetry overhead using matched workload; measure aggregate epochs/min, worker time, makespan, temperature, memory, CPU/load and actual telemetry costs. No benchmark before active grid finishes and user approval. |
+| R04 | P1 | First benchmark round running | Benchmark train-evaluation intervals 0/1/5 on matched settings; confirm no changed seeded optimization/selection and report measured time/overhead by phase; use identical GPU and concurrency. |
+| R05 | P1 | Telemetry queued; concurrency pending | Benchmark scheduler concurrency and optional weight telemetry overhead using matched workload; measure aggregate epochs/min, worker time, makespan, temperature, memory, CPU/load and actual telemetry costs. No benchmark before active grid finishes and user approval. |
 | R06 | P1 | Proposed | Opt-in per-sample validation diagnostics: agree split-index identity, storage and format with early-stopping agent; use existing detached sample statistics, no extra forward passes, no raw/test data. Storage estimate and acceptance tests in export contract. |
-| R07 | P1 | Proposed | Investigate smaller normalized L2 coefficients (e.g. 0.0001, 0.0003) and class J / difficult-example separation using final pilot evidence; design controlled matched hardware/seeds before GPU launch. |
+| R07 | P1 | Proposed; updated by final pilot | Replicate the high-LR/L2 interaction on matched hardware; investigate the interval .001–.01 and upper boundary .01 at high LR, plus difficult-class separation. Earlier smaller-L2 proposal is secondary. Agree next grid before launch. |
 | R08 | P2 | Proposed | Sampled BPTT gradient-component diagnostics: quantify autograd cost and memory, define per-matrix classification/L1/L2 norms and alignment, preserve actual update; obtain approval before implementation; do not assume analogous e-prop decomposition. |
 | R09 | P2 | Proposed | Investigate regularization schedules only after full pilot/gradient evidence and an agreed scientific question. |
 | R10 | P0 | Ongoing | Regression/CI and documentation; verify final head for each implementation, record decisions, limitations, and handovers. |
@@ -118,3 +118,36 @@ Run in a dedicated tmux session. Leave concurrency tests until cadence/telemetry
 The user's completed schema-v3 pilot reported 810/810 epochs and all nine conditions SUCCEEDED at 15:31:41. Its original scheduler revision `7d5af29b814c49e1ca14168156220e1c0796e394` predates scheduler_timing.json, as verified in the historical runner source. The first benchmark preview on `19f784ea` stopped before launching anything because the preflight required that newer file.
 
 The preflight now accepts a missing scheduler timing file only for schema v3, with all planned condition statuses SUCCEEDED, a matching final validation ranking, all planned exact full-budget histories and seeds, no monitor issues, and recomputed per-condition validation objectives agreeing with scheduler results. A present timing file must still say SUCCEEDED; missing timing for schema v4 is rejected. No synthetic timing or modification of pilot artifacts. Regression tests cover the legacy success case and seven rejection cases. The benchmark worktree must be advanced to the corrected, CI-verified revision before retrying preview. Actual GPU execution has not yet started.
+
+
+## Final scientific pilot — 2026-12-10 15:33 CET
+
+Canonical user archives: `rsnn_research_final_20261210_153300.zip`, `rsnn_analysis_final_20261210_153300.zip` (not committed). Export timestamp 14:33:01 UTC. All five SHA-256 payload checksums match, 810 unique epoch IDs, 27 contiguous full-budget repetitions, all exact NPZ validation values, no conflicts or issues. Independently recomputed all selected epochs and selected/final validation accuracies; CSV agreement to 5.55e-17. Maximum loss decomposition residual 2.84e-14. All validation epochs contain 20 examples per class (120 total). Historical schema v3: split seed is known from the plan, split fingerprints and runtime revision are not recorded per repetition; no measured epoch phase timing. 783 log-interval estimates, 27 unavailable, actual scheduler makespan unavailable. No test outcomes analyzed.
+
+### Results (three seeds, 42/43/44; L1=.0015, so L2=0 is not unregularized)
+
+| Condition | LR | L2 | Selected mean % | Seed SD pp | Final mean % | Final hidden spikes/neuron/sample | Final validation NLL |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 001 | .0019166 | 0 | 46.06 | 4.86 | 40.35 | 36.89 | 2.059 |
+| 002 | .0019166 | .001 | 43.80 | 4.67 | 41.03 | 34.76 | 1.920 |
+| 003 | .0019166 | .01 | 38.13 | .90 | 31.67 | 24.13 | 1.965 |
+| 004 | .01 | 0 | 75.19 | 10.27 | 71.90 | 50.68 | 1.267 |
+| 005 | .01 | .001 | 76.06 | 11.06 | 74.40 | 41.26 | .918 |
+| 006 | .01 | .01 | 74.21 | 3.48 | 74.21 | 22.88 | .876 |
+| 007 | .07944159 | 0 | 65.56 | 11.32 | 60.51 | 87.66 | 1.579 |
+| 008 | .07944159 | .001 | 76.20 | 9.93 | 74.81 | 37.32 | .998 |
+| 009 | .07944159 | .01 | 79.91 | 5.86 | 79.17 | 11.77 | .569 |
+
+Objective = mean of each seed's maximum expected validation accuracy; last maximum selected. Ranking 009,008,005,004,006,007,001,002,003. Condition 009 is the sole observed mean accuracy/hidden-activity Pareto optimum at both selected and final epochs. High-LR .001 vs 0 L2: paired best accuracy gains +23.61,+5.00,+3.33 pp (same GPU1). High-LR .01 vs 0: +27.22,-5.14,+20.97 pp (GPU0 vs GPU1 confound); .01 vs .001: +3.61,-10.14,+17.64 pp. Thus strong LR/L2 interaction, not uniform improvement across seeds. At lower LR .01 vs 0 L2 effects -7.94 pp and -.97 pp respectively. Condition 009 best accuracy by seed 84.03/73.19/82.50%, final 83.47/73.19/80.83%; final activity 11.55/12.17/11.59, very consistent. Compared with 007 final activity down 86.57%, final accuracy up 18.66 pp; versus 008 activity down 68.46%. Activity is not energy. Three seeds on one split are descriptive, not independent generalization evidence.
+
+### Class separation and learning dynamics
+
+009 final expected per-class accuracy G/H/I/J/K/L = 76.39/68.06/70.83/67.22/100/92.50%, mean margins 2.37/2.37/1.58/2.95/41.90/6.53. At selected checkpoints accuracy = 92.50/60.56/72.50/54.72/100/99.17%; J improves at final epoch despite small overall accuracy drop. K dominates the overall mean margin; do not optimize mean margin alone. In seed 43 final H=42.5%, J=51.67%; investigate difficult examples without inferring which wrong class wins (no confusion matrix or per-sample telemetry in v3). 009 final mean true-class output score 34.02, strongest competitor 24.41, average incorrect 13.32, positive margin fraction 74.72%, tie fraction 10.83%, zero output silence. 007 has larger selected mean margin (14.34 vs 11.54) yet lower accuracy and higher NLL; raw margin alone is not a robust selection objective.
+
+009 final training loss components classification .6582, weighted L1 .0172, weighted L2 3.0916, total 3.7670. Weighted L2 ~82.1% of total, not a gradient dominance measurement. Across 810 epochs absolute fixed-vs-online accuracy gap mean 3.095 pp, p90 7.243 pp, maximum 22.22 pp, signed mean +1.104 pp; keep metrics distinct. First best after epoch 15/20/25 for 25/22/18 of 27 reps. 009 first best epochs 28/30/22; mean accuracy at epochs 15/20/25/30 = 58.75/76.06/71.57/79.17%. Transient regressions occur; share canonical archive with early-stopping workstream, no stopping policy selected here.
+
+### Next scientific decision and parallel benchmark
+
+Prioritize matched-hardware replication of high-LR regularization effects before increasing search size. Consider LR .03/.07944/.12 and L2 .001/.003/.01/.02 as a candidate design, not an approved launch; preserve same split/seed and budget for replication, use a longer-budget separate arm if studying late learning. Evaluate accuracy, activity, per-class margins and NLL, and define acceptance before launching. Smaller L2 exploration at low LR is lower priority given final evidence. R06 optional per-sample diagnostics and R08 gradient decomposition still require design agreement; do not infer gradient dominance from loss magnitude.
+
+User launched cadence/telemetry benchmark in a detached worktree at `80dbb38358beccc59e3185014e793d22ae545029`; [Health Check](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/48569887133) passed. Preflight verified legacy final ranking, exact histories and objectives, original dataset path; first arm started at 15:36:59. Four sequential arms, 24 epochs, GPU1. Output `/tmp/rsnn_benchmarks_20261210_153659`. No first-arm completion yet verified. Do not update that worktree until benchmark finishes. No new GPU runs launched by this analysis.

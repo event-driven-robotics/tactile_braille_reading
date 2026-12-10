@@ -1,6 +1,6 @@
 # RSNN learning and evaluation development plan
 
-**Status:** approved; implementation in progress.  
+**Status:** diagnostics implemented on development branch; regression verification pending.  
 **Baseline:** main at `cb206777c81069aa14e540af39dacf9a9c52f0e1` (includes offline HPO analysis).  
 **Development branch:** `feature/rsnn-metric-diagnostics`.  
 **Updated:** 2026-12-10.
@@ -18,15 +18,15 @@ The previous NNI experiment `tvm4lyk7` is stopped (user confirmation). Its compl
 | ID | Priority | Status | Work item | Acceptance criteria |
 |---|---|---|---|---|
 | D0 | P0 | Done | Verify baseline and isolate branch | Branch contains latest main and offline analysis |
-| D1 | P0 | In progress | Normalize hidden-neuron L2 penalty by batch before squaring | Invariant to duplication of batch, correct value/gradient, L1 unchanged; document changed coefficient meaning |
-| D2 | P0 | Pending | Analyze completed HPO snapshot | Validate coverage, seeds, objective; quantify delayed learning, ties hypotheses, loss plateaus; identify representative learning rates; no test-based analysis |
-| D3 | P0 | Pending | Separate loss components | Named NLL, raw and weighted regularizers, train/validation histories; correct weighting and gradient tests |
-| D4 | P1 | Pending | Shared classification scores and diagnostics | Correct windows, multiclass margins, tie fractions, output silence, hidden activity; e-prop readout explicitly non-spiking |
-| D5 | P1 | Pending | Expected accuracy and RNG isolation | Sample-weighted exact ties, no draw for selection; discrete predictions separately; deterministic tests for fixed scores |
-| D6 | P1 | Pending | Validation-only selection and HPO integration | Best validation epoch and mean-of-repetition maxima; final epoch without validation; no test access during selection; consistent NNI reports |
-| D7 | P1 | Pending | Persist metric schema and update offline analysis | Per-repetition NPZ/JSON, variable-length histories, score/metric/objective metadata, lightweight artifact modes; historical input identified |
+| D1 | P0 | Implemented; tests pending | Normalize hidden-neuron L2 penalty by batch before squaring | Invariant to duplication of batch, correct value/gradient, L1 unchanged; document changed coefficient meaning |
+| D2 | P0 | Snapshot analyzed; final export pending | Analyze completed HPO snapshot | Validate coverage, seeds, objective; quantify delayed learning, ties hypotheses, loss plateaus; identify representative learning rates; no test-based analysis |
+| D3 | P0 | Implemented; tests pending | Separate loss components | Named NLL, raw and weighted regularizers, train/validation histories; correct weighting and gradient tests |
+| D4 | P1 | Implemented; tests pending | Shared classification scores and diagnostics | Correct windows, multiclass margins, tie fractions, output silence, hidden activity; e-prop readout explicitly non-spiking |
+| D5 | P1 | Implemented; tests pending | Expected accuracy and RNG isolation | Sample-weighted exact ties, no draw for selection; discrete predictions separately; deterministic tests for fixed scores |
+| D6 | P1 | Implemented; tests pending | Validation-only selection and HPO integration | Best validation epoch and mean-of-repetition maxima; final epoch without validation; no test access during selection; consistent NNI reports |
+| D7 | P1 | Implemented; tests pending | Persist metric schema and update offline analysis | Per-repetition NPZ/JSON, variable-length histories, score/metric/objective metadata, lightweight artifact modes; historical input identified |
 | D8 | P2 | Pending | Review training accuracy cost and API naming | Prefer online pre-update statistics and end-of-epoch evaluation when justified; no full-dataset evaluation per update in new workflow; isolate RNG effects and document changes |
-| D9 | P1 | Pending | Full regression and documentation | CPU suite, BPTT/e-prop/STE, numerical validity, RNG, model selection, persistence, offline analysis; review PR |
+| D9 | P1 | Tests added; execution pending | Full regression and documentation | CPU suite, BPTT/e-prop/STE, numerical validity, RNG, model selection, persistence, offline analysis; review PR |
 | D10 | P2 | Pending | Controlled full-budget follow-up | Agree settings after D2 and D9; investigate regularization coefficient calibration, margins, tie noise, delayed learning |
 
 Update status to Done only when implementation and evidence satisfy acceptance criteria. Record commit hashes and test commands/results below.
@@ -59,3 +59,35 @@ Enable diagnostics by default. Distinguish online pre-update training diagnostic
 
 - 2026-12-10: User approved design, confirmed experiment stopped, requested immediate L2 normalization, relaxed backward-compatibility constraints, and clarified multiclass-first design.
 - 2026-12-10: verified baseline and created development branch from current main. No merge or experiment launch.
+
+
+## Implementation and snapshot update (2026-12-10)
+
+- D1: batch-mean L2 implemented, with raw and weighted values tracked separately. Existing coefficients deliberately unchanged; retuning remains necessary.
+- D3–D4: shared detached multiclass collector; optimization loss components and per-epoch online/validation diagnostic histories; macro and per-class expected accuracy, class counts, margins, silence, incorrect activity and score-softmax entropy. E-prop monitoring NLL is explicitly distinct from its gradient algorithm.
+- D5: opt-in `--evaluation-metric expected_accuracy` with uniform exact ties, no winner draw for validation selection, isolated RNG for evaluation, separate discrete prediction reports. Legacy selection remains the default. Expected mode requires validation and disables the old early-stop policy until reviewed.
+- D6: no-validation runs retain the final completed epoch; training accuracy selects artifacts across repetitions. Test cannot select epochs or repetitions. Validation HPO objective remains mean of repetition maxima.
+- D7: schema-v2 NPZ histories and JSON best/final-epoch diagnostics, class order and objective metadata; offline HPO analysis recognizes fractional expected accuracy, historical artifacts, and optional new diagnostics. Variable-length histories are padded only for visualization.
+- D8: existing repeated full-training-set accuracy evaluation is unchanged; optimization of that cost remains a separate milestone.
+- D9: unit and integration regression tests added for normalized regularization, multiclass diagnostics, delayed output, tie/RNG behavior, HPO persistence, BPTT and both e-prop modes. Full checkout/CI verification remains pending; do not mark implemented milestones Done until passing evidence is recorded.
+
+### Historical snapshot evidence
+
+Source: user-provided `hpo_lr_20261209_153622_422592_3885273_snapshot_20261210_093523(2).zip`, experiment `tvm4lyk7`. This is a snapshot, not necessarily the final stopped-experiment export: 76 SUCCEEDED and 8 RUNNING at export. All 76 completed trial objectives agree with the mean of the three maximum validation accuracies, covering 228 full repetitions and 6840 epochs. No test metrics were used.
+
+| Quantity | Observed |
+|---|---:|
+| Mean best validation accuracy | 66.0746% |
+| Mean validation accuracy across epochs | 49.9890% |
+| Mean final validation accuracy | 48.8925% |
+| Final total loss within 1e-6 of ln(2) | 136 / 228 |
+| Epochs within 1e-6 of ln(2) | 3934 / 6840 |
+| Distinct validation curves, seed 42 | 35 / 76 |
+| Distinct validation curves, seed 43 | 54 / 76 |
+| Distinct validation curves, seed 44 | 1 / 76 |
+
+The delayed-learning repetition DMPKz (LR 0.00191660247, seed 42) first exceeds 50% validation accuracy at epoch 25 and reaches 60% at epoch 28; the historical total loss falls from 37615.11 at epoch 1 to 2249.68 at epoch 24 and 648.54 at epoch 30. Old loss components are unavailable, so no attribution is possible. The best observed trial objective was 73.33% at LR 0.07944159; it is not evidence that this LR is optimal for the corrected objective.
+
+If the validation split contains 40 samples, independent uniform binary guessing over 30 epochs yields an expected maximum of 66.0148%, close to the observed 66.0746%. Sample count and independence are assumptions; this null comparison is not proof of silent outputs or ties. Seed 44's identical trajectories and the plateau prevalence justify tracking ties, activity, and expected accuracy. Multiclass experiments must use the appropriate 1/C baseline and per-class diagnostics. Final experiment export still needed for complete analysis.
+
+No training experiments launched, no merge into main. Regression commands: `python -m pytest scripts/tests/test_hidden_spike_regularizers.py scripts/tests/test_classification_metrics.py scripts/tests/test_analyze_training_hpo.py scripts/tests/test_nni_training_hpo.py -q`; then `python -m pytest scripts/tests`.

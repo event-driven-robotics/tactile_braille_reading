@@ -45,7 +45,8 @@ from .neuron_models import (feedforward_layer, recurrent_layer, ste_fn,
                             normalize_quantization_bits, quantize_weight)
 from .snn import compute_winning_neuron, expand_input_copies, run_snn
 from .validate_snn import compute_classification_accuracy
-from .classification_metrics import ClassificationMetrics, append_history
+from .classification_metrics import (ClassificationMetrics, append_history,
+                                     classification_window, expected_correctness)
 
 # Get logger instance
 logger = logging.getLogger('braille_training')
@@ -646,11 +647,11 @@ def train(params: dict, dataset: TensorDataset, layers: list,
         These objects are modified in-place during training
 
     dataset_test : TensorDataset, optional
-        Test dataset for reporting after each epoch.
+        Unused during optimization; test evaluation belongs to the caller.
 
     dataset_validation : TensorDataset, optional
-        Validation dataset used to select the best epoch. If omitted, the test
-        dataset is used for backward compatibility.
+        Validation dataset used to select the best epoch. If omitted, retain
+        the final completed epoch.
 
     model_callback : callable, optional
         Called after each epoch-level selection accuracy evaluation, with
@@ -667,13 +668,13 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             Loss includes NLL loss + regularization (for BPTT only, e-prop computes gradients directly)
         - accs_hist_epochs : list of lists
             [[train_accuracies], [selection_accuracies]] per epoch
-            train_accuracies: list of float, length: epochs (range [0.0, 1.0])
+            train_accuracies: end-of-epoch full-training-set accuracy
             selection_accuracies: validation accuracies when validation data is
             supplied, otherwise NaN (no selection accuracy).
         - best_acc_layers : list
             [recurrent_layer, feedforward_layer] copied layer objects
             Contains weights from the epoch with highest validation accuracy
-            when validation data is supplied, otherwise highest test accuracy
+            when validation data is supplied, otherwise the final completed epoch
 
     Notes
     -----
@@ -708,10 +709,10 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     - Quantization maps each weight to the nearest symmetric level, including zero.
 
     **Performance Tracking:**
-    - Training accuracy computed on full training set after each batch
+    - Online expected accuracy from optimization batches, sample-weighted
+    - Training accuracy computed on full training set once after each epoch
     - Validation accuracy is computed after each epoch when available
     - Without validation, the final completed epoch is retained without evaluating test
-      and therefore is not an unbiased final-test estimate
     - Best model saved based on validation accuracy when validation is supplied
     - Progress displayed via nested tqdm bars (epochs and batches)
     - Debug mode logs batch/epoch timing, throughput, CPU time, process RSS,
@@ -730,7 +731,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     - Input data statistics (shape, spike counts, spike rate)
     - Hidden layer statistics (spike distributions, min/max counts)
     - Output layer statistics (weight distributions, input currents)
-    - Training accuracy before and after weight update
+    - Online expected accuracy before weight update
 
     **Memory Management:**
     - Large intermediate tensors commented out for deletion (currently disabled)
@@ -800,8 +801,8 @@ def train(params: dict, dataset: TensorDataset, layers: list,
         loss_hist_batches = []
         loss_components = []
         online_metrics = ClassificationMetrics(eprop=params['eprop']) if metric_history is not None else None
-        # accs: mean training accuracies for each batch
-        accs_hist_batches = []
+        # Sample-weighted online expected accuracy, without extra inference.
+        online_correctness_sum = 0.0
         pbar_batches = tqdm(generator, position=2,
                             total=len(generator), leave=False)
         for batch_index, (x_local, y_local) in enumerate(pbar_batches, start=1):
@@ -835,13 +836,8 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 # derived from the readout membrane state.
                 yo = torch.softmax(mem_rec_readout, dim=2)
 
-                if params["delayed_output"] is not None and params["delayed_output"] > 0:
-                    summed_scores, neuron_idc = compute_winning_neuron(
-                        yo[:, -params["delayed_output"]:, :], params=params)
-                else:
-                    summed_scores, neuron_idc = compute_winning_neuron(
-                        spk_rec_readout=yo, params=params)
-                debug_scores = summed_scores
+                # The loss depends only on scores, never on a sampled winner.
+                class_scores = classification_window(yo, params.get("delayed_output")).sum(dim=1)
 
                 w_in_math: torch.Tensor
                 w_rec_math: torch.Tensor
@@ -885,23 +881,16 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                             refractory_mask=refractory_hidden)
 
                 # Compute loss for tracking purposes (not used for gradients in e-prop)
-                log_p_y = log_softmax_fn(summed_scores)
+                log_p_y = log_softmax_fn(class_scores)
                 classification_loss = loss_fn(log_p_y, y_local)
                 loss_val = classification_loss
                 if online_metrics is not None:
                     spike_regularization_loss = neuron_regularization_loss = loss_val.new_zeros(())
                     spike_count_l1 = mean_neuron_spike_count_l2 = loss_val.new_full((), float('nan'))
             else:
-                # Use all timesteps for BPTT predictions
-                if params["delayed_output"] is not None and params["delayed_output"] > 0:
-                    summed_spikes, neuron_idc = compute_winning_neuron(
-                        spk_rec_readout[:, -params["delayed_output"]:, :], params=params)
-                else:
-                    summed_spikes, neuron_idc = compute_winning_neuron(
-                        spk_rec_readout=spk_rec_readout, params=params)
-                debug_scores = summed_spikes
-
-                log_p_y = log_softmax_fn(summed_spikes)
+                class_scores = classification_window(
+                    spk_rec_readout, params.get("delayed_output")).sum(dim=1)
+                log_p_y = log_softmax_fn(class_scores)
 
                 # Regularize hidden spike counts over the full sequence.
                 spike_count_l1, mean_neuron_spike_count_l2 = hidden_spike_regularizers(
@@ -917,7 +906,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 loss_val.backward()
 
             if online_metrics is not None:
-                online_metrics.update(debug_scores, y_local, spk_rec_hidden)
+                batch_correctness = online_metrics.update(class_scores, y_local, spk_rec_hidden)
                 loss_components.append(torch.stack([
                     classification_loss.detach(),
                     spike_regularization_loss.detach(),
@@ -925,6 +914,8 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     spike_count_l1.detach(),
                     mean_neuron_spike_count_l2.detach(),
                 ]).to(torch.float64))
+            else:
+                batch_correctness = expected_correctness(class_scores.detach(), y_local)
 
             if params.get('strict_training', False):
                 if not torch.isfinite(loss_val).all() or any(
@@ -969,24 +960,29 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                         unique_vals = torch.unique(quantize_weight(param.detach(), params['quantize_weights']))
                         train_logger.debug(f"Quantized weights for {name}: unique values = {unique_vals.cpu().numpy()}")
 
-            loss_hist_batches.append(loss_val.item())
+            batch_loss, batch_expected_correct = torch.stack([
+                loss_val.detach().to(torch.float64), batch_correctness.sum()
+            ]).cpu().tolist()
+            loss_hist_batches.append(batch_loss)
+            online_correctness_sum += batch_expected_correct
 
             # Debug logging: Log first batch of first epoch to check predictions
-            if params['debug'] and count_epoch == 0:
-                acc_before_update = np.mean(
-                    (y_local == neuron_idc).detach().cpu().numpy())
+            if params['debug'] and count_epoch == 0 and batch_index == 1:
+                # Argmax is displayed only as a deterministic debug example.
+                neuron_idc = class_scores.detach().argmax(dim=1)
+                acc_before_update = batch_expected_correct / len(y_local)
                 train_logger.debug(f"\nDebug - First batch:")
                 train_logger.debug(
                     f"  True labels (y_local): {y_local[:min(10, len(y_local))].cpu().numpy()}")
                 train_logger.debug(
                     f"  Predictions (neuron_idc): {neuron_idc[:min(10, len(y_local))].cpu().numpy()}")
                 train_logger.debug(
-                    f"  Readout scores (summed over time): {debug_scores[:min(10, len(y_local))].detach().cpu().numpy()}")
+                    f"  Readout scores (summed over time): {class_scores[:min(10, len(y_local))].detach().cpu().numpy()}")
                 train_logger.debug(
-                    f"  Label distribution: 0={torch.sum(y_local==0).item()}, 1={torch.sum(y_local==1).item()}")
+                    f"  Label distribution: {torch.bincount(y_local, minlength=class_scores.shape[1]).cpu().tolist()}")
                 train_logger.debug(
-                    f"  Prediction distribution: 0={torch.sum(neuron_idc==0).item()}, 1={torch.sum(neuron_idc==1).item()}")
-                train_logger.debug(f"  Batch accuracy: {acc_before_update:.4f}")
+                    f"  Argmax distribution: {torch.bincount(neuron_idc, minlength=class_scores.shape[1]).cpu().tolist()}")
+                train_logger.debug(f"  Online expected batch accuracy: {acc_before_update:.4f}")
 
                 # Check input data
                 train_logger.debug(f"\n  Input data statistics:")
@@ -1019,27 +1015,19 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 train_logger.debug(
                     f"    Input current (h2) mean per output neuron: {h2_sample.mean(dim=(0,1)).detach().cpu().numpy()}")
                 train_logger.debug(
-                    f"    Number of positive weights: neuron0={torch.sum(layers[1].ff_weights[0] > 0).item()}, neuron1={torch.sum(layers[1].ff_weights[1] > 0).item()}")
+                    f"    Number of positive weights per output: {(layers[1].ff_weights > 0).sum(dim=1).cpu().tolist()}")
                 train_logger.debug("")
 
-            # Calculate train accuracy in each batch
-            train_acc_per_batch, _, _ = compute_classification_accuracy(
-                dataset=dataset, layers=layers, params=params)
-            accs_hist_batches.append(train_acc_per_batch)
-
-            if params['debug'] and count_epoch == 0:
-                train_logger.debug(
-                    f"Train acc after weight update: {train_acc_per_batch*100:.2f}%")
-
-            # Update batch progress bar with current and running average accuracy
-            current_acc = train_acc_per_batch * 100
-            running_avg_acc = np.mean(accs_hist_batches) * 100
+            # Online scores were generated before each update. Weight by sample
+            # count, including the possibly smaller last batch.
+            epoch_samples += len(y_local)
+            current_acc = batch_expected_correct / len(y_local) * 100
+            running_avg_acc = online_correctness_sum / epoch_samples * 100
             batch_status = (
-                f"Batch acc: {current_acc:.1f}%, "
-                f"Running avg: {running_avg_acc:.1f}%"
+                f"Online expected batch acc: {current_acc:.1f}%, "
+                f"Running sample avg: {running_avg_acc:.1f}%"
             )
             pbar_batches.set_description(batch_status)
-            epoch_samples += len(y_local)
             if performance is not None:
                 train_logger.debug(
                     "Performance epoch %d/%d, batch %d/%d - %s",
@@ -1056,7 +1044,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 batch_index,
                 len(generator),
                 batch_status,
-                loss_val.item(),
+                batch_loss,
             )
 
             # Free up memory by deleting large intermediate tensors
@@ -1073,9 +1061,24 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             ], components)))
             append_history(metric_history, online_metrics.summarize(), 'train_online_')
 
-        # mean_accs: mean training accuracy of current epoch (average over all batches)
-        mean_accs_per_epoch = np.mean(accs_hist_batches)
-        accs_hist_epochs[0].append(mean_accs_per_epoch)
+        # Evaluate the final epoch weights exactly once on the training split.
+        # Isolate evaluation randomness from subsequent optimization, including
+        # legacy discrete tie draws and DataLoader worker seeding.
+        train_epoch_metrics = {} if metric_history is not None else None
+        device = torch.device(params["device"])
+        rng_devices = ([device.index if device.index is not None else torch.cuda.current_device()]
+                       if device.type == "cuda" else [])
+        with torch.random.fork_rng(devices=rng_devices):
+            if train_epoch_metrics is not None:
+                train_epoch_accuracy, _, _ = compute_classification_accuracy(
+                    dataset=dataset, layers=layers, params=params,
+                    diagnostics=train_epoch_metrics, return_predictions=False)
+            else:
+                train_epoch_accuracy, _, _ = compute_classification_accuracy(
+                    dataset=dataset, layers=layers, params=params)
+        if train_epoch_metrics is not None:
+            append_history(metric_history, train_epoch_metrics, 'train_epoch_')
+        accs_hist_epochs[0].append(train_epoch_accuracy)
 
         count_epoch = count_epoch + 1
 

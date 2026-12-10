@@ -168,10 +168,14 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
         # More than one optimization batch, so this catches accidental M^2 evaluation.
         assert math.ceil(len(train_split) / params["batch_size"]) > 1
         result = actual(**kwargs)
-        assert len(evaluations) == 2 * params["epochs"]
-        for i in range(params["epochs"]):
-            assert evaluations[2*i] is train_split
-            assert evaluations[2*i+1] is validation_split
+        expected = []
+        for epoch in range(1, params["epochs"] + 1):
+            interval = params["train_eval_interval"]
+            if interval and (epoch % interval == 0 or epoch == params["epochs"]):
+                expected.append(train_split)
+            expected.append(validation_split)
+        assert len(evaluations) == len(expected)
+        assert all(actual is wanted for actual, wanted in zip(evaluations, expected))
         return result
 
     monkeypatch.setattr(pipeline, "build_and_train", observed_training)
@@ -192,6 +196,7 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                     overrides={"epochs": 2, "max_time": 8, "selected_channels": [0],
                                "batch_size": 5, "cuda": False, "letters": ["G", "H", "I"],
                                "evaluation_metric": evaluation_metric,
+                               "train_eval_interval": 0 if eprop_mode == "bellec" else (1 if evaluation_metric == "legacy_accuracy" else 5),
                                "eprop": eprop_mode is not None, "eprop_mode": eprop_mode or "frenkel",
                                "linear_decay": eprop_mode is None, "synapse": False,
                                "quantize_weights": quantize_weights},
@@ -207,16 +212,23 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                 assert len(result_files) == 2
                 for file, repetition in zip(result_files, summary["repetitions"]):
                     with np.load(file, allow_pickle=False) as metrics:
-                        assert metrics["metrics_schema_version"] == 3
-                        assert metrics["training_accuracy_aggregation"] == "full_training_set_at_epoch_end"
+                        assert metrics["metrics_schema_version"] == 4
+                        assert metrics["training_accuracy_aggregation"] == "online_sample_mean_expected_accuracy"
                         assert metrics["train_epoch_accuracy_expected"].shape == (2,)
                         assert metrics["train_epoch_class_sample_count"].shape == (2, 3)
-                        np.testing.assert_array_equal(metrics["train_online_class_sample_count"],
-                                                      metrics["train_epoch_class_sample_count"])
-                        if evaluation_metric == "expected_accuracy":
-                            np.testing.assert_allclose(metrics["acc_train"], metrics["train_epoch_accuracy_expected"])
-                        else:
-                            np.testing.assert_allclose(metrics["acc_train"], metrics["train_epoch_accuracy_discrete"])
+                        mask = metrics["train_epoch_evaluated"]
+                        assert mask.tolist() == ([False, False] if eprop_mode == "bellec" else ([True, True] if evaluation_metric == "legacy_accuracy" else [False, True]))
+                        np.testing.assert_array_equal(metrics["train_online_class_sample_count"][mask],
+                                                      metrics["train_epoch_class_sample_count"][mask])
+                        assert np.isnan(metrics["train_epoch_accuracy"][~mask]).all()
+                        np.testing.assert_allclose(metrics["acc_train"], metrics["train_online_accuracy_expected"])
+                        journal = file.parent / f"epoch_metrics_rep_{int(metrics[\x22repetition\x22]):03d}.jsonl"
+                        rows = [json.loads(line) for line in journal.read_text().splitlines()]
+                        assert [row["epoch"] for row in rows] == [1, 2]
+                        assert rows[0]["train_epoch_evaluated"] == bool(mask[0])
+                        assert rows[0]["acc_train"] == pytest.approx(metrics["acc_train"][0])
+                        assert rows[0]["acc_validation"] == pytest.approx(metrics["acc_validation"][0])
+                        assert "test_accuracy" not in rows[0]
                         assert metrics["class_labels"].tolist() == ["G", "H", "I"]
                         assert metrics["validation_accuracy_expected_per_class"].shape == (2, 3)
                         assert metrics["train_online_margin_mean_per_class"].shape == (2, 3)

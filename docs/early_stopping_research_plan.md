@@ -33,7 +33,7 @@ Update this table on every substantive research commit. Mark a milestone Done on
 | ES3 | Initial implementation; verification pending | Research-only policies P0–P5, explicit state and decisions, bounded parameter grid, no imports from live training. |
 | ES4 | Initial 10 tests passed locally; broader coverage pending | Synthetic regression tests including delayed learning, multiclass imbalance, missing values, nonfinite metrics, independent state and prefix invariance. Run CPU tests and record results. |
 | ES5 | Reconstructed historical replay complete; stress-test evidence | Historical tvm4lyk7 replay; request final export; distinguish noise and old objective; stress test, not primary calibration. |
-| ES6 | Pilot partial: 2/9 conditions, 6/27 repetitions | Six-class pilot replay, characterize learning and late recovery, quantify savings/regret/false stops, class and seed effects, threshold sensitivity. |
+| ES6 | Pilot partial: paired 12-repetition replay (6 conditions, 2 seeds); separate 6-repetition export overlaps | Six-class pilot replay, characterize learning and late recovery, quantify savings/regret/false stops, class and seed effects, threshold sensitivity. |
 | ES7 | Not started | Freeze one candidate and thresholds after pilot screening; document alternatives and tradeoffs. |
 | ES8 | Waiting for future data/approval | Independent full-budget validation on new seeds/conditions; BPTT, Frenkel/Bellec e-prop, quantized/unquantized; consider longer horizons. |
 | ES9 | BLOCKED: explicit approval | Implement approved opt-in policy in shared loop; validation only, independent checkpoint selection, repetition-level stops, metadata, unchanged disabled path. |
@@ -150,3 +150,50 @@ Multiclass snapshot includes fixed_002 (LR 0.00191660247, L2 0.001) and fixed_00
 Concrete late recovery: fixed_004 seed42 patience and dual 25/5 stop at epoch27 (79.1667%), best at epoch28 (81.5278%), regret 2.3611 pp. At epoch27 normalized NLL median-window improvement is -0.05046 (worsening), but mean margin median-window gain is +0.10833 native score units; margin safeguard continues. Conversely fixed_002 seed42 has best accuracy at epoch15 but NLL falls 5.3411 to 2.5625 from epoch20 to30; dual prevents a stop without additional accuracy maximum. This may still be scientifically meaningful discrimination progress. fixed_002 seed44 exceeds uniform accuracy first at epoch14 and best occurs epoch28; fixed cutoff20 misses 12.5 pp, including 40 pp for class L at selected checkpoints. All six have zero silent-output fraction by epoch30. No evidence yet about persistent uniform failure in remaining seven conditions.
 
 No policy frozen, no runtime changes. These are exploratory results on only two nonrandomly completed conditions, not independent validation. Top-k/rank correlations are uninformative for two conditions. Per-class outcomes, confidence/late-learning definitions, sensitivity and timing remain follow-up tasks. Next: use remaining full-budget histories to evaluate unchanged candidate grid and distinguish retained accuracy from later loss/margin improvement. Do not select thresholds on this partial snapshot. Request final controlled export (same exporter, fresh output directory). No test outcomes used.
+
+## Expanded paired pilot evidence (2026-12-10, monitor export 13:16)
+
+Source: user-provided `rsnn_analysis_20261210_131654(1).zip`; independently read epochs.csv, conditions.csv, repetitions.csv, paired_l2_comparisons.csv and summary.json. Cross-checked the updated [diagnostics plan](https://github.com/event-driven-robotics/tactile_braille_reading/blob/feature/rsnn-metric-diagnostics/docs/rsnn_metric_diagnostics_plan.md). This earlier-time export contains 422 rows, of which 360 exact NPZ epochs are 12 full-budget repetitions (first six conditions, paired seeds 42/43); the other 62 are rounded log-only epochs from incomplete seed-44 repetitions. No read issues; validation has 20 examples per class, 120 total; exact expected accuracy agrees with acc_validation; loss decomposition max residual 1.42e-14. Highest LR still absent. The previously examined six-repetition export overlaps; do not concatenate or treat these as independent. The monitor subset is not a complete three-seed condition-level HPO evaluation. All findings exploratory.
+
+### Recomputed prefix replay (unchanged b72b38e policy semantics)
+
+Accuracy delta 0, adjacent windows 3, normalized NLL absolute improvement threshold 0.01, native mean-margin threshold 0, patience accumulates during warm-up, uniform guard 25. Existing pure policy logic independently reproduced in offline analysis; repository CLI currently does not directly consume monitor ZIPs. Fixed 10/15 added here only as descriptive comparators.
+
+| Policy (warm-up/patience) | Epochs saved / 360 | Mean regret (pp) | Max regret (pp) | Early stopped | Missed gain |
+|---|---:|---:|---:|---:|---:|---:|
+| Fixed 10 | 240 | 24.2072 | 41.3889 | 12 | 12 |
+| Fixed 15 | 180 | 16.2384 | 34.7222 | 12 | 10 |
+| Fixed 20 | 120 | 4.6238 | 12.7778 | 12 | 9 |
+| Fixed 24 | 72 | 2.4306 | 7.0833 | 12 | 7 |
+| Fixed 25 | 60 | 1.8519 | 6.9444 | 12 | 6 |
+| Patience 10/10 or 15/10 | 14 | 0 | 0 | 3 | 0 |
+| Dual 10/10 or 15/10 | 3 | 0 | 0 | 2 | 0 |
+| Margin 10/10 or 15/10 | 0 | 0 | 0 | 0 | 0 |
+| Patience 20/8 | 20 | 0 | 0 | 3 | 0 |
+| Dual 20/8 | 3 | 0 | 0 | 2 | 0 |
+| Margin 20/8 | 0 | 0 | 0 | 0 | 0 |
+| Patience 25/5 | 32 | 1.4931 | 6.9444 | 9 | 4 |
+| Dual 25/5 | 13 | 1.2847 | 6.9444 | 5 | 3 |
+| Margin 25/5 | 7 | 1.0880 | 6.9444 | 2 | 2 |
+| Uniform | 0 | 0 | 0 | 0 | 0 |
+
+First-best oracle 69/360 = 19.17%; 25% zero-regret savings impossible on this subset. The target is a research aspiration, not a requirement to stop learning. No policy frozen. Zero observed regret among three early stops is weak evidence, and zero stops provide no safety evidence.
+
+### Hyperparameter-specific late recovery and fairness
+
+At LR 0.01 all six runs improve after epoch 15. Strong normalized L2=0.01 (fixed_006, GPU 0) reaches best at epoch 30 for both seeds; L2=0.001 (fixed_005, same GPU) reaches best at epochs 30/24. Mean missed gains at fixed epoch 25 for LR 0.01: 2.78/1.25/6.53 pp for L2=0/0.001/0.01. No monotone relation established; comparisons vs unregularized are GPU-confounded. Under patience 25/5 mean regret at LR 0.01 is 1.18/1.25/6.53 pp respectively; all 20 epochs saved by zero-regret patience 20/8 come from low-LR conditions fixed_001/002. Report per-LR, L2, seed, device and their paired contrasts rather than only pooled regret. Do not privilege specific hyperparameters using this pilot.
+
+Critical regression cases: fixed_006 seed42 margin 25/5 stops at 25, prefix best 70.8333% (epoch20), full best 77.7778% (epoch30), regret 6.9444 pp. Adjacent three-epoch median normalized NLL improvement ~0.00498 (below 0.01), margin change -0.01667, online training NLL median change -0.12485 (improving). Seed43 stops at 28, prefix best 67.9167% (epoch21), full best 74.0278% (epoch30), regret 6.1111 pp; validation NLL median change +0.05429 and margin -0.90833, online NLL median change +0.06857. Both would be false stops even with existing margin safeguard. Class J at selected checkpoints improves 20%->52.5% and 0%->19.1667%, respectively. Neither has silent outputs during these plateaus. This is a counterexample to treating local stagnation as irreversible or assuming low activity is failure, not proof L2 causally delays learning.
+
+At LR 0.01, moderate L2 is associated with 1.32 pp higher paired mean best accuracy and 13.5% lower final hidden activity versus zero; strong L2 with 5.21 pp lower best accuracy and 49.2% lower activity. GPU assignment confounds those comparisons. Weighted L2 accounts for 74.3%/91.8% of final mean total loss at moderate/strong L2; loss magnitude does not establish gradient dominance. Raw margins may contract as both correct and competitor activity decline, even if accuracy improves. Never use absolute low activity or total training loss alone as a stop signal.
+
+### Extend retrospective evaluation before policy selection
+
+- Preserve original strict full-three-seed NPZ adapter. Add separate monitor ZIP/CSV adapter for exact full-budget repetitions, with explicit paired/common-seed subset semantics, provenance, deduplication by experiment/condition/seed and no mixing rounded or incomplete trajectories. Do not report partial-condition rankings as final HPO rankings.
+- Add best validation NLL opportunity missed: min(prefix NLL) - min(full NLL); best mean margin opportunity missed: max(full margin) - max(prefix margin). Keep these separate from accuracy-selected checkpoint differences (NLL/margins at selected checkpoints), and do not imply the NLL and margin optima occur at the same epoch. Include per-class accuracy/margin changes and sustained-progress outcomes. Patience 20/8 has zero accuracy regret but mean NLL opportunity 0.12734 and mean margin opportunity 0.31319 native score units across all 12; all three stopped runs later improve their best NLL and margin.
+- Assess threshold sensitivity, multiple-window or consecutive stagnation confirmation, and optional online training classification NLL trend as a finite delayed-learning safeguard, not an unconditional veto for overfitting. Do not tune a rescue threshold to these two failures; freeze candidates before independent evaluation. Explicitly distinguish relative score separation, absolute activity and classification performance. P5 must require evidence of uniform/non-discriminative output plus persistence, not low hidden spikes; physical output silence applies only to BPTT. A stronger guard can reduce savings to zero; report that transparently.
+- Future HPO default train_eval_interval=0. New P2–P5 use validation diagnostics, no fixed-weight train requirement. Any training trend uses train_online_* or clearly defined separated optimization loss; no exact generalization-gap claim from online accuracy. Historical P1 comparator remains isolated. Test cadence invariance and missing fixed-weight metrics.
+- Timing provenance: 348/360 exact rows have log_interval estimates (first epoch missing in each repetition); none are measured schema-v4 times. Total known worker-epoch interval seconds 33676.685 (epochs 2–30). Patience 20/8 skips 1762.265 estimated seconds (~29.37 min, 5.23% of observed interval time); dual 20/8 skips 258.790 sec; margin 25/5 skips 739.454 sec with regret. Do not report these as measured GPU savings, full budget time or experiment makespan. For schema v4 prefer measured epoch times; report timing source and missingness, measured/estimated separately; account for concurrency, devices and cadence. Same-configuration prospective comparison needed for actual wall-clock benefits.
+- Add synthetic/real-trajectory regression coverage for recovery after local NLL and margin stagnation, class-specific late recovery, regularization-driven activity contraction, no fixed-weight training observations, and timing gaps. Continue validation-only stopping and no test metrics, no runtime integration until explicit approval.
+
+Next: implement monitor adapter and richer outcome reporting, then apply fixed policy grid to complete 27-repetition experiment export. No new export request now for this 13:16 snapshot (received); final export still needed. Independent full-budget experiments remain necessary, including e-prop, unquantized networks and possibly longer budgets. This update changes research design and records offline findings only; no policy thresholds, training code, running experiment or workstation checkout changed. 

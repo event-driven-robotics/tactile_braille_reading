@@ -109,14 +109,15 @@ def test_strict_evaluation_does_not_hide_nonfinite_outputs(monkeypatch):
         validation.compute_classification_accuracy(dataset, [], params)
 
 
-def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch):
+@pytest.mark.parametrize("evaluation_metric", ["legacy_accuracy", "expected_accuracy"])
+def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evaluation_metric):
     """Run two tiny actual CPU trials to check repeatability across LRs."""
     from utils import nni_braille_reading_rsnn as pipeline
     from utils import train_snn as training
     from utils import validate_snn as validation
 
     data = tmp_path / "encoded.pkl"
-    labels = ["G"] * 10 + ["H"] * 10
+    labels = ["G"] * 10 + ["H"] * 10 + ["I"] * 10
     payload = {
         "letter": labels,
         "taxel_data": [np.zeros((1, 1)) for _ in labels],
@@ -164,7 +165,8 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch):
                     learning_rate=lr, encoded_data=data, repo_root=tmp_path,
                     group="actual", trial_id=trial, seeds=(42, 43), split_seed=42,
                     overrides={"epochs": 1, "max_time": 8, "selected_channels": [0],
-                               "batch_size": 16, "cuda": False},
+                               "batch_size": 16, "cuda": False, "letters": ["G", "H", "I"],
+                               "evaluation_metric": evaluation_metric},
                 )
                 summary = json.loads((tmp_path / "results/actual" / trial /
                                       "hpo_summary.json").read_text())
@@ -172,6 +174,25 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch):
                 assert result["default"] == pytest.approx(
                     np.mean([r["validation_accuracy"] for r in summary["repetitions"]]))
                 assert "test_accuracy" not in result
+                assert summary["evaluation_metric"] == evaluation_metric
+                result_files = sorted((tmp_path / "results/actual" / trial).glob("braille_reading_rsnn_*_rep_*.npz"))
+                assert len(result_files) == 2
+                for file, repetition in zip(result_files, summary["repetitions"]):
+                    with np.load(file, allow_pickle=False) as metrics:
+                        assert metrics["metrics_schema_version"] == 2
+                        assert metrics["class_labels"].tolist() == ["G", "H", "I"]
+                        assert metrics["validation_accuracy_expected_per_class"].shape == (1, 3)
+                        assert metrics["train_online_margin_mean_per_class"].shape == (1, 3)
+                        np.testing.assert_allclose(metrics["loss_train"], (
+                            metrics["loss_train_classification"] + metrics["loss_train_reg_spikes"]
+                            + metrics["loss_train_reg_neurons"]), rtol=1e-6, atol=1e-8)
+                        assert metrics["loss_validation_classification"].shape == (1,)
+                        assert metrics["best_epoch"] == 1
+                        assert repetition["validation_accuracy"] == pytest.approx(metrics["acc_validation"].max())
+                        if evaluation_metric == "expected_accuracy":
+                            np.testing.assert_allclose(metrics["acc_validation"], metrics["validation_accuracy_expected"])
+                        assert "test_accuracy_discrete" in metrics
+                        assert "diagnostics_at_best_epoch" in repetition
     finally:
         torch.set_default_dtype(old_dtype)
         torch.set_num_threads(old_threads)

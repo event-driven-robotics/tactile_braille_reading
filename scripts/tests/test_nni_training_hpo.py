@@ -109,8 +109,14 @@ def test_strict_evaluation_does_not_hide_nonfinite_outputs(monkeypatch):
         validation.compute_classification_accuracy(dataset, [], params)
 
 
-@pytest.mark.parametrize("evaluation_metric", ["legacy_accuracy", "expected_accuracy"])
-def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evaluation_metric):
+@pytest.mark.parametrize("evaluation_metric,eprop_mode,quantize_weights", [
+    ("legacy_accuracy", None, None),
+    ("expected_accuracy", None, 8),
+    ("expected_accuracy", "frenkel", 8),
+    ("expected_accuracy", "bellec", None),
+])
+def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evaluation_metric,
+                                                  eprop_mode, quantize_weights):
     """Run two tiny actual CPU trials to check repeatability across LRs."""
     from utils import nni_braille_reading_rsnn as pipeline
     from utils import train_snn as training
@@ -121,9 +127,9 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
     payload = {
         "letter": labels,
         "taxel_data": [np.zeros((1, 1)) for _ in labels],
-        "fa_spikes": [np.array([[0.001, 1], [0.003, 1]]) if label == "G"
+        "fa_spikes": [np.array([[0.001, 1], [0.003, 1]]) if label in {"G", "I"}
                       else np.empty((0, 2)) for label in labels],
-        "sa_spikes": [np.array([[0.002, 1], [0.004, 1]]) if label == "H"
+        "sa_spikes": [np.array([[0.002, 1], [0.004, 1]]) if label in {"H", "I"}
                       else np.empty((0, 2)) for label in labels],
     }
     with data.open("wb") as handle:
@@ -166,7 +172,10 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                     group="actual", trial_id=trial, seeds=(42, 43), split_seed=42,
                     overrides={"epochs": 1, "max_time": 8, "selected_channels": [0],
                                "batch_size": 16, "cuda": False, "letters": ["G", "H", "I"],
-                               "evaluation_metric": evaluation_metric},
+                               "evaluation_metric": evaluation_metric,
+                               "eprop": eprop_mode is not None, "eprop_mode": eprop_mode or "frenkel",
+                               "linear_decay": eprop_mode is None, "synapse": False,
+                               "quantize_weights": quantize_weights},
                 )
                 summary = json.loads((tmp_path / "results/actual" / trial /
                                       "hpo_summary.json").read_text())
@@ -187,6 +196,14 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                             metrics["loss_train_classification"] + metrics["loss_train_reg_spikes"]
                             + metrics["loss_train_reg_neurons"]), rtol=1e-6, atol=1e-8)
                         assert metrics["loss_validation_classification"].shape == (1,)
+                        if eprop_mode is not None:
+                            assert np.all(metrics["loss_train_reg_spikes"] == 0)
+                            assert np.all(metrics["loss_train_reg_neurons"] == 0)
+                            assert np.isnan(metrics["reg_train_spikes_raw"]).all()
+                            assert np.isnan(metrics["validation_output_silent_fraction"]).all()
+                            assert metrics["score_type"] == "summed_membrane_softmax"
+                        else:
+                            assert metrics["score_type"] == "output_spike_count"
                         assert metrics["best_epoch"] == 1
                         assert repetition["validation_accuracy"] == pytest.approx(metrics["acc_validation"].max())
                         if evaluation_metric == "expected_accuracy":

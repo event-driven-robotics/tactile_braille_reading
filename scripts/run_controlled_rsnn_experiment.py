@@ -244,11 +244,12 @@ def schedule(plan, output):
                 device, row = free.pop(0), pending.pop(0)
                 trial = row["trial_id"]
                 row.update(status="RUNNING", device=device,
+                           started_at=datetime.now().astimezone().isoformat(),
                            log=f"worker_logs/{trial}.log")
                 try:
                     process = launch_condition(plan_path, row, device, threads)
                 except OSError as exc:
-                    row.update(status="FAILED", error=str(exc))
+                    row.update(status="FAILED", error=str(exc), finished_at=datetime.now().astimezone().isoformat())
                     free.append(device)
                 else:
                     active[trial] = (process, row, time.monotonic())
@@ -259,7 +260,8 @@ def schedule(plan, output):
                 code = process.poll()
                 if code is None:
                     continue
-                row.update(exit_code=code, duration_seconds=time.monotonic() - started)
+                row.update(exit_code=code, duration_seconds=time.monotonic() - started,
+                           finished_at=datetime.now().astimezone().isoformat())
                 if code != 0:
                     row.update(status="FAILED", error=f"Worker exit code {code}; see {row['log']}")
                 else:
@@ -277,7 +279,8 @@ def schedule(plan, output):
     except BaseException:
         terminate_workers(active)
         for _, row, started in active.values():
-            row.update(status="CANCELED", duration_seconds=time.monotonic() - started)
+            row.update(status="CANCELED", duration_seconds=time.monotonic() - started,
+                       finished_at=datetime.now().astimezone().isoformat())
         for row in outcomes:
             if row["status"] in {"QUEUED", "RUNNING"}:
                 row["status"] = "CANCELED"

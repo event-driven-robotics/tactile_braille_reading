@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 import itertools
 import json
 import math
@@ -312,10 +313,21 @@ def main(argv=None):
         raise SystemExit(128 + signum)
 
     previous = signal.signal(signal.SIGTERM, interrupted)
+    started = time.monotonic()
+    timing = {"started_at": datetime.now().astimezone().isoformat(),
+              "status": "RUNNING"}
+    write_json(output / "scheduler_timing.json", timing)
     try:
         schedule(plan, output)
+        timing["status"] = "SUCCEEDED"
+    except BaseException:
+        timing["status"] = "INCOMPLETE"
+        raise
     finally:
         signal.signal(signal.SIGTERM, previous)
+        timing.update(finished_at=datetime.now().astimezone().isoformat(),
+                      wall_seconds=time.monotonic() - started)
+        write_json(output / "scheduler_timing.json", timing)
 
 
 if __name__ == "__main__":

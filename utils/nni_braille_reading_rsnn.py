@@ -59,6 +59,7 @@ import json
 import logging
 import math
 import os
+import time
 import random
 import sys
 from datetime import datetime
@@ -77,6 +78,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from utils.data_loader import load_and_extract
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
 from utils.run_ids import create_run_directories
+from utils.research_provenance import capture_runtime_provenance, utc_now, write_repetition_timing
 from utils.classification_metrics import history_metadata, repetition_metric_summary, epoch_jsonl_writer
 from utils.train_snn import (
     _validate_eprop_decay_mode,
@@ -982,6 +984,9 @@ def run_training(
     else:
         logger.info("Shuffle data randomly")
 
+    # Capture the revision that actually executes training, not the exporter.
+    capture_runtime_provenance(params)
+    params['run_id'] = run_id
     # Save experiment parameters to JSON for reproducibility
     params_to_save = params.copy()
     # Convert non-serializable objects to string representations
@@ -1322,8 +1327,12 @@ def run_training(
                 raise RuntimeError("Resume loading failed; see the preceding error message.")
 
     for repetition in range(params['repetitions']):
+        repetition_started = time.perf_counter()
+        repetition_started_at = utc_now()
+        params['repetition_seed'] = None
         if repetition_seeds is not None:
             rep_seed = seeds[repetition]
+            params['repetition_seed'] = rep_seed
             random.seed(rep_seed)
             np.random.seed(rep_seed)
             torch.manual_seed(rep_seed)
@@ -1442,6 +1451,7 @@ def run_training(
         loss_hist_epochs = []
         metric_history = {}
         accs_hist = [[], []]
+        training_started = time.perf_counter()
         initial_weights: dict[str, np.ndarray] | None = None
 
         if params.get('inference_only', False):
@@ -1483,6 +1493,7 @@ def run_training(
         # MODEL EVALUATION
         ##########################################################################
 
+        evaluation_started = time.perf_counter()
         # Validation selects epochs; without validation retain the final epoch.
         # Test is used only for evaluation of the selected model.
         with torch.random.fork_rng(devices=[]):
@@ -1507,6 +1518,7 @@ def run_training(
             diagnostics=test_diagnostics)
         train_acc = float(train_acc)
         test_acc = float(test_acc)
+        finalization_started = time.perf_counter()
         if validation_acc is None:
             # For artifact selection across repetitions, use training accuracy
             # of the final-epoch model, never test accuracy.
@@ -1694,6 +1706,14 @@ def run_training(
         torch.cuda.empty_cache()
 
         logger.info(f"\n{'='*60}")
+        try:
+            write_repetition_timing(
+                results_dir, repetition+1, repetition_started_at, repetition_started,
+                training_started-repetition_started, evaluation_started-training_started,
+                finalization_started-evaluation_started, finalization_started,
+                seed=params.get("repetition_seed"))
+        except OSError as exc:
+            logger.warning("Could not save repetition timing: %s", exc)
         logger.info(
             f"Repetition {repetition + 1}/{params['repetitions']} complete! Results saved to {results_file}")
         logger.info(f"{'='*60}")

@@ -1481,9 +1481,8 @@ def run_training(
         # MODEL EVALUATION
         ##########################################################################
 
-        # Validation selects the model; test evaluates the selected model.
-        # Without validation, test is also the epoch-selection holdout, so its
-        # result is useful but is not an unbiased final-test estimate.
+        # Validation selects epochs; without validation retain the final epoch.
+        # Test is used only for evaluation of the selected model.
         with torch.random.fork_rng(devices=[]):
             train_acc, _, _ = compute_classification_accuracy(
                 dataset=ds_train, layers=best_layers, params=params)
@@ -1498,18 +1497,16 @@ def run_training(
             selection_split = "validation"
         else:
             validation_acc = None
-            selection_split = "test"
+            selection_split = "training_final"
 
         test_acc, trues, preds = compute_classification_accuracy(
             dataset=ds_test, layers=best_layers, params=params)
         train_acc = float(train_acc)
         test_acc = float(test_acc)
         if validation_acc is None:
-            selection_acc = (
-                test_acc
-                if params.get('inference_only', False)
-                else float(np.max(accs_hist[1]))
-            )
+            # For artifact selection across repetitions, use training accuracy
+            # of the final-epoch model, never test accuracy.
+            selection_acc = train_acc
 
         if repetition_seeds is not None:
             if not loss_hist_epochs or not np.isfinite(loss_hist_epochs).all():
@@ -1519,7 +1516,7 @@ def run_training(
             make_accuracy_metrics(validation_accuracy=selection_acc, training_accuracy=train_acc)
             if not math.isfinite(test_acc) or not 0 <= test_acc <= 1:
                 raise RuntimeError('Invalid test accuracy in HPO repetition.')
-        if repetition_result_callback is not None:
+        if repetition_result_callback is not None and params["validation"]:
             repetition_result_callback({
                 'validation_accuracy': float(selection_acc),
                 'training_accuracy': train_acc,
@@ -1542,7 +1539,7 @@ def run_training(
         else:
             logger.info(
                 "Repetition %d selected-model metrics - training: %.2f%%, "
-                "test/selection holdout: %.2f%% (not an unbiased final test)",
+                "test (final evaluation, no validation split): %.2f%%",
                 repetition + 1,
                 train_acc * 100,
                 test_acc * 100,
@@ -1605,7 +1602,7 @@ def run_training(
                 acc_train=np.array(accs_hist[0]),
                 acc_test=np.array(accs_hist[1]),
                 loss_train=np.array(loss_hist_epochs),
-                evaluation_label="Validation" if params["validation"] else "Test/holdout")
+                evaluation_label="Validation" if params["validation"] else "No validation")
 
         # Generate confusion matrix showing classification performance per letter
         plot_confusion_matrix(
@@ -1633,7 +1630,7 @@ def run_training(
                                 acc_train=accs_hist[0],
                                 acc_selection=accs_hist[1],
                                 acc_validation=accs_hist[1] if params["validation"] else np.array([]),
-                                acc_test=accs_hist[1] if not params["validation"] else np.array([]),
+                                acc_test=np.array([]),
                                 loss_train=loss_hist_epochs,
                                 validation_accuracy=(
                                     float(validation_acc)
@@ -1733,7 +1730,7 @@ def run_training(
                 acc_train=np.array(accs_hist_repetition)[:, 0],
                 acc_test=np.array(accs_hist_repetition)[:, 1],
                 loss_train=np.array(loss_hist_repetition),
-                evaluation_label="Validation" if params["validation"] else "Test/holdout")
+                evaluation_label="Validation" if params["validation"] else "No validation")
 
     ##########################################################################
     # FINAL PERFORMANCE REPORT
@@ -1777,11 +1774,11 @@ def run_training(
                 f"{np.std(selected_test)*100:.2f}%")
         else:
             logger.info(
-                f"  Test/selection holdout: {np.mean(selected_test)*100:.2f}% ± "
+                f"  Test (final evaluation): {np.mean(selected_test)*100:.2f}% ± "
                 f"{np.std(selected_test)*100:.2f}%")
             logger.warning(
-                "  No validation split: test selected the epoch, so this is not "
-                "an unbiased final-test estimate.")
+                "  No validation split: final completed epoch retained; training "
+                "accuracy selects artifacts across repetitions.")
         if loss_hist_repetition:
             final_losses = np.asarray(loss_hist_repetition)[:, -1]
             logger.info(

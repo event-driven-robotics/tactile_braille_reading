@@ -131,6 +131,8 @@ def main():
     parser.add_argument("--quantize-weights", type=int, required=True)
     parser.add_argument("--evaluation-metric", choices=["legacy_accuracy", "expected_accuracy"], default="legacy_accuracy")
     parser.add_argument("--save-artifacts-for", choices=["none", "best", "all"], default="none")
+    parser.add_argument("--weight-telemetry", action="store_true",
+                        help="Opt-in epoch master/effective weight-change diagnostics")
     parser.add_argument("--train-eval-interval", type=int, default=0,
                         help="Full training-set evaluation every N epochs; default 0 disables it during HPO")
     parser.add_argument("--cpu", action="store_true")
@@ -150,7 +152,7 @@ def main():
                    "nb_hidden": args.nb_hidden, "batch_size": args.batch_size,
                    "quantize_weights": args.quantize_weights, "cuda": not args.cpu,
                    "save_artifacts_for": args.save_artifacts_for,
-                   "evaluation_metric": args.evaluation_metric, "train_eval_interval": args.train_eval_interval},
+                   "evaluation_metric": args.evaluation_metric, "train_eval_interval": args.train_eval_interval, "weight_telemetry": args.weight_telemetry},
         report_intermediate_result=nni.report_intermediate_result,
     )
     nni.report_final_result(metrics)

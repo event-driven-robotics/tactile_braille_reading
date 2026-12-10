@@ -3,7 +3,7 @@
 **Updated:** 2026-12-10  
 **Branch:** `feature/rsnn-early-stopping`  
 **Starting revision:** `7d5af29b814c49e1ca14168156220e1c0796e394` (schema v3; [passing Health Check](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/48523888672))  
-**Status:** ES0–ES1 approved and initialized; ES2–ES4 approved for offline-only implementation. No active stopping policy approved.
+**Status:** ES0–ES1 approved and initialized; ES2–ES4 initial offline implementation committed; verification pending. No active stopping policy approved.
 
 ## Purpose and scope
 
@@ -29,9 +29,9 @@ Update this table on every substantive research commit. Mark a milestone Done on
 |---|---|---|
 | ES0 | Done | Reviewed handover, diagnostics schema and repository state; selected verified CI baseline. |
 | ES1 | Done | Isolated branch from passing revision; this living tracker and decisions recorded. |
-| ES2 | Approved / not started | Read-only adapters for historical exports and schema-v3/v4 histories; strict completeness, provenance, metric semantics, no test-data inputs; causal replay engine. |
-| ES3 | Approved / not started | Research-only policies P0–P5, explicit state and decisions, bounded parameter grid, no imports from live training. |
-| ES4 | Approved / not started | Synthetic regression tests including delayed learning, multiclass imbalance, missing values, nonfinite metrics, independent state and prefix invariance. Run CPU tests and record results. |
+| ES2 | Initial implementation; verification pending | Read-only adapters for historical exports and schema-v3/v4 histories; strict completeness, provenance, metric semantics, no test-data inputs; causal replay engine. |
+| ES3 | Initial implementation; verification pending | Research-only policies P0–P5, explicit state and decisions, bounded parameter grid, no imports from live training. |
+| ES4 | Initial tests added; verification pending | Synthetic regression tests including delayed learning, multiclass imbalance, missing values, nonfinite metrics, independent state and prefix invariance. Run CPU tests and record results. |
 | ES5 | Partial evidence | Historical tvm4lyk7 replay; request final export; distinguish noise and old objective; stress test, not primary calibration. |
 | ES6 | Waiting for data | Six-class pilot replay, characterize learning and late recovery, quantify savings/regret/false stops, class and seed effects, threshold sensitivity. |
 | ES7 | Not started | Freeze one candidate and thresholds after pilot screening; document alternatives and tradeoffs. |
@@ -120,3 +120,7 @@ If the local branch already exists use `git worktree add ../tactile_braille_read
 ## Next actionable task
 
 Implement ES2: define validated, versioned observation/trajectory records and a causal replay interface, then test against synthetic complete/incomplete histories before implementing the candidate policy family. Obtain final historical export and completed six-class per-epoch validation diagnostics via read-only export when available. Do not wait for GPU experiments to develop the offline framework.
+
+## Initial offline implementation (2026-12-10)
+
+Added the pure prefix decision engine, historical ZIP and controlled NPZ adapters, prespecified small policy grid, JSON replay reports, and synthetic regression tests. No training imports or changes. P5 tests persistent uniform output with a conservative guard; it is not a proof of irreversible inactivity. Missing diagnostics protect against stopping; the legacy comparator is only eligible for legacy accuracy. No active runtime policy approved. Initial implementation deliberately does not yet include CSV monitor adapters, full per-class/seed uncertainty summaries, held-out calibration, or plots. These remain follow-up work. Run `python -m pytest scripts/tests/test_early_stopping.py scripts/tests/test_analyze_early_stopping.py -q` and `python scripts/analyze_early_stopping.py --historical /path/to/snapshot.zip --output /tmp/es_replay` from the isolated worktree. Tests/CI not yet verified at commit time.

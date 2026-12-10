@@ -19,6 +19,7 @@ from statistics import median, mean
 BATCH = re.compile(r"Epoch (\d+)/(\d+), batch (\d+)/(\d+)")
 EPOCH = re.compile(r"Epoch (\d+)/(\d+) complete - (?:Online train|Train) ([\d.]+)%, Validation ([\d.]+)%, Mean loss: (\S+)")
 SEED = re.compile(r"Repetition training seed: (\d+)")
+REPETITION = re.compile(r"Starting repetition (\d+) of (\d+)")
 CLASSIFICATION_FIELDS = {
     "accuracy_expected", "accuracy_expected_macro", "accuracy_expected_per_class",
     "accuracy_discrete", "class_sample_count", "margin_mean", "margin_median",
@@ -71,16 +72,25 @@ def read_log(path, seeds):
                 raise ValueError(f"Unknown training seed {seed}")
             rep = seeds.index(seed) + 1
             last_batch = last_epoch = None
+        elif match := REPETITION.search(line):
+            rep = int(match[1])
+            if not 1 <= rep <= len(seeds):
+                raise ValueError(f"Unknown repetition {rep}")
+            last_batch = last_epoch = None
         elif rep and (match := BATCH.search(line)):
             epoch, _, batch, _ = map(int, match.groups())
             t = timestamp(line)
             if last_batch and (epoch, batch) == (last_batch[0], last_batch[1]+1):
-                batch_seconds.append((t-last_batch[2]).total_seconds())
+                elapsed = (t-last_batch[2]).total_seconds()
+                if elapsed >= 0:
+                    batch_seconds.append(elapsed)
             last_batch = (epoch, batch, t)
         elif rep and (match := EPOCH.search(line)):
             epoch = int(match[1])
             t = timestamp(line)
             duration = (t-last_epoch).total_seconds() if last_epoch else None
+            if duration is not None and duration < 0:
+                duration = None
             if duration is not None:
                 epoch_seconds.append(duration)
             last_epoch = t
@@ -146,6 +156,10 @@ def read_npz(path, seeds):
         if not 1 <= rep <= len(seeds):
             raise ValueError(f"Invalid repetition in {path}")
         n = len(data["loss_train"])
+        recorded_seed = int(data["repetition_seed"]) if "repetition_seed" in data else seeds[rep-1]
+        if seeds[rep-1] is not None and recorded_seed != seeds[rep-1]:
+            raise ValueError(f"NPZ seed mismatch in {path}")
+        metadata = {k: clean(data[k].tolist()) for k in PROVENANCE_FIELDS if k in data}
         arrays = {}
         for key in data.files:
             if is_metric(key):
@@ -153,10 +167,9 @@ def read_npz(path, seeds):
                 if a.ndim in (1, 2) and len(a) == n:
                     arrays[key] = clean(a.tolist())
         return {(rep, i+1): {
-            "repetition": rep, "seed": seeds[rep-1], "epoch": i+1,
+            "repetition": rep, "seed": recorded_seed, "epoch": i+1,
             "source": "npz",
-            **({"seed": int(data["repetition_seed"])} if "repetition_seed" in data else {}),
-            **{k: clean(data[k].tolist()) for k in PROVENANCE_FIELDS if k in data},
+            **metadata,
             **({"timing_source": "measured_epoch"} if "timing_epoch_seconds" in arrays else {}),
             **{k: values[i] for k, values in arrays.items()},
         } for i in range(n)}
@@ -177,6 +190,9 @@ def merge_epoch(previous, current, issues, identity):
             if left is not None and right is not None and left != right:
                 issues.append(f"{identity}: conflicting exact {key} ({previous['source']} vs {current['source']})")
                 result["exact_conflict"] = True
+    if previous.get("source") == current.get("source") and current.get("source") in exact:
+        issues.append(f"{identity}: duplicate {current['source']} epoch")
+        result["exact_conflict"] = True
     for key, value in current.items():
         if key == "timing_source":
             continue
@@ -206,7 +222,11 @@ def collect(run):
     for condition in plan["conditions"]:
         trial = condition["trial_id"]
         state = by_id.get(trial, {"status": "QUEUED"})
-        rows, bt, et = read_log(logs / trial / f"training_log_{trial}.txt", seeds)
+        try:
+            rows, bt, et = read_log(logs / trial / f"training_log_{trial}.txt", seeds)
+        except (OSError,ValueError) as exc:
+            issues.append(f"{trial}: log read error: {exc}")
+            rows, bt, et = {}, [], []
         for pattern, reader in (("epoch_metrics_rep_*.jsonl", read_journal),
                                 ("braille_reading_rsnn_*_rep_*.npz", read_npz)):
             for path in sorted((run / trial).glob(pattern)):
@@ -323,7 +343,11 @@ def read_parameters(folder):
     path = folder / "experiment_parameters.json"
     if not path.exists():
         return {}
-    return {k: clean(v) for k, v in json.loads(path.read_text()).items() if k in PARAM_FIELDS}
+    raw = json.loads(path.read_text())
+    result = {k: clean(v) for k, v in raw.items() if k in PARAM_FIELDS}
+    quantization = raw.get("weight_quantization")
+    result["weight_quantization"] = {k:v for k,v in quantization.items() if k in {"scheme","bits","nominal_levels","range","nominal_step","rounding","includes_zero"}} if isinstance(quantization,dict) else None
+    return result
 
 
 def discover_non_grid(run):
@@ -357,7 +381,13 @@ def discover_non_grid(run):
                 n = max([int(params.get("repetitions") or 0), *rep_numbers, 0])
                 # Ordinary runs may seed once for all repetitions. Do not invent independent seeds.
                 seeds = [None] * n
-            records = {}
+            log_root = run.parents[1] / "logs" / run.name
+            log_folder = log_root if folder == run else log_root / trial
+            try:
+                records, _, _ = read_log(log_folder / f"training_log_{trial}.txt", seeds)
+            except (OSError,ValueError) as exc:
+                issues.append(f"{trial}: log read error: {exc}")
+                records = {}
             for files, reader in ((journals, read_journal), (npzs, read_npz)):
                 for p in files:
                     try:
@@ -369,7 +399,7 @@ def discover_non_grid(run):
             for row in records.values():
                 row.update(trial_id=trial, gpu=None, learning_rate=params.get("learning_rate"), reg_neurons=params.get("reg_neurons"))
             rows.extend(records.values())
-            conditions.append({"trial_id":trial, "status":"UNKNOWN", "planned_epochs":budget*len(seeds) if budget is not None and seeds else None,
+            conditions.append({"trial_id":trial, "status":"FINAL_SUMMARY_PRESENT" if summary else "UNKNOWN", "planned_epochs":budget*len(seeds) if budget is not None and seeds else None,
                                "completed_epochs":len(records), "seeds":seeds, "parameters":params,
                                "split_seed":summary.get("split_seed",params.get("split_seed"))})
         except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -437,6 +467,12 @@ def export_research(run, output):
         conditions, rows, issues = discover_non_grid(run)
         safe_plan = {}
         kind = "ordinary_or_grouped_hpo"
+    safe_condition_fields = {"trial_id","learning_rate","reg_neurons","status","gpu",
+        "completed_epochs","planned_epochs","seed","latest_validation","latest_loss",
+        "latest_margin","latest_tie","seconds_per_batch","seconds_per_epoch",
+        "epoch_timing_source","batch_timing_source","remaining_hours_at_current_rate",
+        "started_at","finished_at","duration_seconds","parameters","seeds","split_seed"}
+    conditions = [{k:v for k,v in c.items() if k in safe_condition_fields} for c in conditions]
     by_trial = {c["trial_id"]:c for c in conditions}
     for row in rows:
         identity = [run.name,row["trial_id"],row["repetition"]]

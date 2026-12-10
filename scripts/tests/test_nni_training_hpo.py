@@ -244,6 +244,19 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                         journal = file.parent / f"epoch_metrics_rep_{int(metrics['repetition']):03d}.jsonl"
                         rows = [json.loads(line) for line in journal.read_text().splitlines()]
                         assert [row["epoch"] for row in rows] == [1, 2]
+                        assert metrics["split_fingerprint"].item() == rows[0]["split_fingerprint"]
+                        assert int(metrics["repetition_seed"]) == rows[0]["seed"]
+                        for timing_key in ("timing_epoch_seconds","timing_optimization_seconds","timing_batch_mean_seconds","timing_batch_median_seconds","timing_batch_count","timing_train_evaluation_seconds","timing_validation_seconds"):
+                            values = metrics[timing_key]
+                            assert values.shape == (2,) and np.isfinite(values).all() and (values >= 0).all()
+                            np.testing.assert_array_equal(values,[r[timing_key] for r in rows])
+                        assert metrics["timing_epoch_seconds"][0] > 0
+                        timing_path = file.parent / f"repetition_timing_{int(metrics['repetition']):03d}.json"
+                        timing = json.loads(timing_path.read_text())
+                        assert timing["timing_source"] == "measured_repetition"
+                        assert timing["duration_seconds"] == pytest.approx(sum(timing[k] for k in ("setup_seconds","training_call_seconds","selected_model_evaluation_seconds","finalization_seconds")))
+                        assert timing["training_call_seconds"] >= sum(metrics["timing_epoch_seconds"])
+                        assert timing["seed"] == rows[0]["seed"]
                         assert rows[0]["train_epoch_evaluated"] == bool(mask[0])
                         assert rows[0]["acc_train"] == pytest.approx(metrics["acc_train"][0])
                         assert rows[0]["acc_validation"] == pytest.approx(metrics["acc_validation"][0])

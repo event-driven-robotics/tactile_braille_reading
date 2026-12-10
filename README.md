@@ -591,3 +591,25 @@ training can be rerun with the chosen learning rate for model export.
 Use `--save-artifacts-for best` or `all` if you want checkpoint and trace
 exports during the search itself (larger disk and runtime cost).
 The NNI dashboard defaults to port 8081.
+
+
+### Offline training-HPO diagnostics
+
+Analyze completed full-budget training trials without starting NNI or using a GPU:
+
+```bash
+python scripts/analyze_training_hpo.py --experiment-id YOUR_NNI_ID
+python scripts/analyze_training_hpo.py --snapshot PATH_TO_SNAPSHOT.zip
+```
+
+The script reads the NNI 3.0 SQLite database in read-only mode and loads
+completed per-repetition NPZ histories and trial summaries under results/.
+It checks full epoch coverage, seeds, finite values and agreement with
+the saved HPO objective. Outputs under results/analysis/ include a JSON
+summary, trial/repetition/epoch CSVs, diagnostic plots and a ZIP archive.
+Use --validation-size N to additionally compute the expected best-of-epochs
+accuracy under independent uniform guesses (an illustrative null, not
+a significance test). Use --no-plots for numerical output only.
+The analysis does not read test metrics or run training. Ties, output
+silence, gradient flow and loss decomposition cannot be established from
+the saved accuracy and total loss histories alone.

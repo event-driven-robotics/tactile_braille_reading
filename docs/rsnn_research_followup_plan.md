@@ -111,3 +111,10 @@ python scripts/run_rsnn_benchmarks.py /tmp/rsnn_benchmark_plan.json \
 ```
 
 Run in a dedicated tmux session. Leave concurrency tests until cadence/telemetry output has been reviewed. The worktree contains benchmark artifacts under ignored results/logs directories; do not remove it before preserving required artifacts. Send benchmark_report.zip for analysis. Tests added for no-launch preview, dataset substitution, pilot completion, arm mismatch, rounds, partial-report preservation. Actual GPU execution remains unverified. Fresh CI must be checked before launching.
+
+
+### Legacy pilot preflight correction — 2026-12-10
+
+The user's completed schema-v3 pilot reported 810/810 epochs and all nine conditions SUCCEEDED at 15:31:41. Its original scheduler revision `7d5af29b814c49e1ca14168156220e1c0796e394` predates scheduler_timing.json, as verified in the historical runner source. The first benchmark preview on `19f784ea` stopped before launching anything because the preflight required that newer file.
+
+The preflight now accepts a missing scheduler timing file only for schema v3, with all planned condition statuses SUCCEEDED, a matching final validation ranking, all planned exact full-budget histories and seeds, no monitor issues, and recomputed per-condition validation objectives agreeing with scheduler results. A present timing file must still say SUCCEEDED; missing timing for schema v4 is rejected. No synthetic timing or modification of pilot artifacts. Regression tests cover the legacy success case and seven rejection cases. The benchmark worktree must be advanced to the corrected, CI-verified revision before retrying preview. Actual GPU execution has not yet started.

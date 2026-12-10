@@ -12,11 +12,16 @@ def classification_window(activity, delayed_output):
 
 @torch.no_grad()
 def expected_correctness(scores, targets):
-    """Uniform probability of selecting the true class among exact maximum ties."""
+    """Uniform probability of selecting the true class among exact maximum ties.
+
+    Non-finite score rows return NaN so the evaluation accumulator can reject
+    them without an additional per-batch device synchronization.
+    """
     if scores.ndim != 2 or scores.shape[1] < 2 or targets.shape != scores.shape[:1]:
         raise ValueError("Expected scores [sample, class>=2] and targets [sample].")
     winners = scores == scores.amax(dim=1, keepdim=True)
-    return winners.gather(1, targets[:, None]).squeeze(1).to(torch.float64) / winners.sum(1)
+    correctness = winners.gather(1, targets[:, None]).squeeze(1).to(torch.float64) / winners.sum(1)
+    return torch.where(torch.isfinite(scores).all(dim=1), correctness, torch.nan)
 
 
 class ClassificationMetrics:
@@ -35,7 +40,11 @@ class ClassificationMetrics:
     @torch.no_grad()
     def update(self, scores, targets, hidden_spikes):
         scores = scores.detach()
+        if not scores.is_floating_point():
+            scores = scores.to(torch.float64)
         targets = targets.detach()
+        if hidden_spikes.ndim != 3 or hidden_spikes.shape[0] != scores.shape[0]:
+            raise ValueError("Expected hidden spikes [sample, timestep, neuron].")
         if scores.ndim != 2 or scores.shape[1] < 2 or targets.shape != scores.shape[:1]:
             raise ValueError("Invalid classification scores or target shape.")
         c = scores.shape[1]
@@ -49,9 +58,10 @@ class ClassificationMetrics:
         tie = (scores == scores.amax(1, keepdim=True)).sum(1) > 1
         expected = expected_correctness(scores, targets)
         log_probs = F.log_softmax(scores, dim=1)
-        entropy = -(log_probs.exp() * log_probs).sum(1) / math.log(c)
+        probabilities = log_probs.exp()
+        entropy = -(probabilities * log_probs).sum(1) / math.log(c)
         nll = -log_probs.gather(1, targets[:, None]).squeeze(1)
-        hidden = hidden_spikes.detach().sum(1).mean(1)
+        hidden = hidden_spikes.detach().sum(1).to(torch.float64).mean(1)
         silent = (scores == 0).all(1)
         self.batches.append(torch.stack([
             correct, incorrect_max, margin, tie, expected, hidden, silent,
@@ -107,6 +117,13 @@ def history_metadata(params, history, selection_history):
         "score_type": "summed_membrane_softmax" if params.get("eprop") else "output_spike_count",
         "evaluation_metric": params.get("evaluation_metric", "legacy_accuracy"),
         "random_tie_breaking": params.get("random_tie_breaking", False),
+        "class_labels": list(params.get("letters", [])),
+        "classification_window_steps": int(params.get("delayed_output") or 0),
+        "training_loss_aggregation": "mean_of_batch_means",
+        "training_accuracy_aggregation": "mean_of_full_training_evaluations_after_updates",
+        "validation_loss_aggregation": "sample_mean",
+        "reg_spikes_coefficient": float(params.get("reg_spikes", 0.0)),
+        "reg_neurons_coefficient": float(params.get("reg_neurons", 0.0)),
         "epochs_completed": n,
         "first_best_epoch": int(best[0] + 1) if len(best) else 0,
         "best_epoch": int(best[-1] + 1) if len(best) else n,
@@ -118,7 +135,7 @@ def append_history(history, values, prefix=""):
         history.setdefault(prefix + key, []).append(value)
 
 
-def repetition_metric_summary(params, history, selection_history):
+def repetition_metric_summary(params, history, selection_history, loss_history=None):
     """JSON-ready selected/final diagnostics; unavailable quantities become null."""
     metadata = history_metadata(params, history, selection_history)
     def clean(value):
@@ -129,13 +146,16 @@ def repetition_metric_summary(params, history, selection_history):
         return value
 
     best = metadata["best_epoch"]
+    histories = dict(history)
+    if loss_history is not None:
+        histories["loss_train"] = loss_history
     return {
         **metadata,
         "diagnostics_at_best_epoch": {
             name: clean(values[best - 1])
-            for name, values in history.items() if best and len(values) >= best
+            for name, values in histories.items() if best and len(values) >= best
         },
         "diagnostics_at_final_epoch": {
-            name: clean(values[-1]) for name, values in history.items() if values
+            name: clean(values[-1]) for name, values in histories.items() if values
         },
     }

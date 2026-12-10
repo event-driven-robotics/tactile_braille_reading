@@ -222,7 +222,7 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                                                       metrics["train_epoch_class_sample_count"][mask])
                         assert np.isnan(metrics["train_epoch_accuracy"][~mask]).all()
                         np.testing.assert_allclose(metrics["acc_train"], metrics["train_online_accuracy_expected"])
-                        journal = file.parent / f"epoch_metrics_rep_{int(metrics[\x22repetition\x22]):03d}.jsonl"
+                        journal = file.parent / f"epoch_metrics_rep_{int(metrics['repetition']):03d}.jsonl"
                         rows = [json.loads(line) for line in journal.read_text().splitlines()]
                         assert [row["epoch"] for row in rows] == [1, 2]
                         assert rows[0]["train_epoch_evaluated"] == bool(mask[0])

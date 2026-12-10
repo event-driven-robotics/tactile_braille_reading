@@ -45,6 +45,7 @@ from .neuron_models import (feedforward_layer, recurrent_layer, ste_fn,
                             normalize_quantization_bits, quantize_weight)
 from .snn import compute_winning_neuron, expand_input_copies, run_snn
 from .validate_snn import compute_classification_accuracy
+from .classification_metrics import ClassificationMetrics, append_history
 
 # Get logger instance
 logger = logging.getLogger('braille_training')
@@ -256,6 +257,7 @@ def build_and_train(
     resume_weights: dict[str, np.ndarray] | None = None,
     ds_validation: TensorDataset | None = None,
     model_callback: Callable[[float, float], None] | None = None,
+    *, metric_history: dict | None = None,
 ) -> tuple:
     """
     Build and train a recurrent spiking neural network for braille letter classification.
@@ -561,6 +563,7 @@ def build_and_train(
         dataset_test=ds_test,
         dataset_validation=ds_validation,
         model_callback=model_callback,
+        metric_history=metric_history,
     )
 
     return loss_hist_epochs, accs_hist_epochs, best_layers, eprop_decays, initial_weights
@@ -570,7 +573,8 @@ def build_and_train(
 def train(params: dict, dataset: TensorDataset, layers: list,
           dataset_test: TensorDataset | None = None,
           dataset_validation: TensorDataset | None = None,
-          model_callback: Callable[[float, float], None] | None = None) -> tuple:
+          model_callback: Callable[[float, float], None] | None = None,
+          *, metric_history: dict | None = None) -> tuple:
     """
     Train a spiking neural network and evaluate on the model-selection split.
 
@@ -771,6 +775,8 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                            shuffle=True, num_workers=4)
 
     # The optimization loop
+    if params.get("evaluation_metric") == "expected_accuracy" and dataset_validation is None:
+        raise ValueError("Expected-accuracy training requires a validation split.")
     loss_hist_epochs = []
     accs_hist_epochs = [[], []]
     best_selection_acc_per_epoch = float("-inf")
@@ -789,6 +795,8 @@ def train(params: dict, dataset: TensorDataset, layers: list,
         # if e > nb_epochs/2:
         #     lr = lr * 0.9
         loss_hist_batches = []
+        loss_components = []
+        online_metrics = ClassificationMetrics(eprop=params['eprop']) if metric_history is not None else None
         # accs: mean training accuracies for each batch
         accs_hist_batches = []
         pbar_batches = tqdm(generator, position=2,
@@ -875,7 +883,11 @@ def train(params: dict, dataset: TensorDataset, layers: list,
 
                 # Compute loss for tracking purposes (not used for gradients in e-prop)
                 log_p_y = log_softmax_fn(summed_scores)
-                loss_val = loss_fn(log_p_y, y_local)
+                classification_loss = loss_fn(log_p_y, y_local)
+                loss_val = classification_loss
+                if online_metrics is not None:
+                    spike_regularization_loss = neuron_regularization_loss = loss_val.new_zeros(())
+                    spike_count_l1 = mean_neuron_spike_count_l2 = loss_val.new_full((), float('nan'))
             else:
                 # Use all timesteps for BPTT predictions
                 if params["delayed_output"] is not None and params["delayed_output"] > 0:
@@ -900,6 +912,16 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 loss_val = classification_loss + reg_loss
                 # BPTT: standard backpropagation
                 loss_val.backward()
+
+            if online_metrics is not None:
+                online_metrics.update(debug_scores, y_local, spk_rec_hidden)
+                loss_components.append(torch.stack([
+                    classification_loss.detach(),
+                    spike_regularization_loss.detach(),
+                    neuron_regularization_loss.detach(),
+                    spike_count_l1.detach(),
+                    mean_neuron_spike_count_l2.detach(),
+                ]).to(torch.float64))
 
             if params.get('strict_training', False):
                 if not torch.isfinite(loss_val).all() or any(
@@ -1040,6 +1062,13 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             # del log_p_y, reg_loss
         mean_loss_per_epoch = np.mean(loss_hist_batches)
         loss_hist_epochs.append(mean_loss_per_epoch)
+        if online_metrics is not None:
+            components = torch.stack(loss_components).mean(0).cpu().tolist()
+            append_history(metric_history, dict(zip([
+                'loss_train_classification', 'loss_train_reg_spikes',
+                'loss_train_reg_neurons', 'reg_train_spikes_raw', 'reg_train_neurons_raw',
+            ], components)))
+            append_history(metric_history, online_metrics.summarize(), 'train_online_')
 
         # mean_accs: mean training accuracy of current epoch (average over all batches)
         mean_accs_per_epoch = np.mean(accs_hist_batches)
@@ -1048,8 +1077,19 @@ def train(params: dict, dataset: TensorDataset, layers: list,
         count_epoch = count_epoch + 1
 
         if dataset_validation is not None:
-            selection_acc_per_epoch, _, _ = compute_classification_accuracy(
-                dataset=dataset_validation, layers=layers, params=params)
+            validation_metrics = {} if metric_history is not None else None
+            if validation_metrics is not None or params.get("evaluation_metric") == "expected_accuracy":
+                selection_acc_per_epoch, _, _ = compute_classification_accuracy(
+                    dataset=dataset_validation, layers=layers, params=params,
+                    diagnostics=validation_metrics, return_predictions=False)
+            else:
+                selection_acc_per_epoch, _, _ = compute_classification_accuracy(
+                    dataset=dataset_validation, layers=layers, params=params)
+            if validation_metrics is not None:
+                append_history(metric_history, {
+                    'loss_validation_classification': validation_metrics.pop('loss_classification')
+                })
+                append_history(metric_history, validation_metrics, 'validation_')
         else:
             selection_acc_per_epoch, _, _ = compute_classification_accuracy(
                 dataset=dataset_test, layers=layers, params=params)

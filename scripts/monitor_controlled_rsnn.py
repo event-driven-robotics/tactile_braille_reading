@@ -173,58 +173,6 @@ def throughput(rows, minutes):
     return {gpu: count/minutes for gpu, count in sorted(counts.items())}
 
 
-def shadow_stop(rows, classes, min_epochs=15, patience=8):
-    """Conservative candidate, offline only; never stops a training process.
-
-    Require full diagnostics, persistent near-uniform validation NLL and
-    chance-level expected accuracy, plus no meaningful margin/accuracy gain.
-    Thresholds are hypotheses to validate on complete curves, not guarantees.
-    """
-    needed = ("loss_validation_classification", "validation_accuracy_expected",
-              "validation_margin_mean")
-    for end in range(min_epochs, len(rows)+1):
-        window = rows[end-patience:end]
-        if len(window) < patience or any(
-            row.get(k) is None for row in window for k in needed):
-            continue
-        if [r["epoch"] for r in window] != list(range(window[-1]["epoch"]-patience+1, window[-1]["epoch"]+1)):
-            continue
-        acc = [r[needed[1]] for r in window]
-        nll = [r[needed[0]] for r in window]
-        margin = [r[needed[2]] for r in window]
-        if (max(acc) <= 1/classes+.02 and min(nll) >= math.log(classes)-.02
-                and max(acc[1:])-acc[0] <= .01 and nll[0]-min(nll[1:]) <= .02
-                and max(margin[1:])-margin[0] <= .1):
-            return window[-1]["epoch"]
-    return None
-
-
-def replay(rows, plan, min_epochs=15, patience=8):
-    """Report hypothetical savings and missed later gains only on full repetitions."""
-    groups = {}
-    for row in rows:
-        groups.setdefault((row["trial_id"],row["repetition"]), []).append(row)
-    result = []
-    budget = plan["fixed_parameters"]["epochs"]
-    classes = len(plan["fixed_parameters"]["letters"])
-    for (trial, rep), curve in sorted(groups.items()):
-        curve.sort(key=lambda r:r["epoch"])
-        if [r["epoch"] for r in curve] != list(range(1,budget+1)):
-            continue
-        if any(r.get("validation_accuracy_expected") is None or
-               r.get("loss_validation_classification") is None or
-               r.get("validation_margin_mean") is None for r in curve):
-            continue
-        stop = shadow_stop(curve, classes, min_epochs=min_epochs, patience=patience)
-        acc = [r["validation_accuracy_expected"] for r in curve]
-        result.append({"trial_id":trial,"repetition":rep,"hypothetical_stop_epoch":stop,
-                       "epochs_saved":budget-stop if stop else 0,
-                       "best_accuracy_full":max(acc),
-                       "best_accuracy_if_stopped":max(acc[:stop]) if stop else max(acc),
-                       "missed_gain":max(acc)-max(acc[:stop]) if stop else 0.})
-    return result
-
-
 def write_csv(path, rows):
     fields = list(dict.fromkeys(k for row in rows for k in row))
     with path.open("w", newline="") as handle:
@@ -283,13 +231,9 @@ def main(argv=None):
     parser.add_argument("--window-minutes",type=float,default=10)
     parser.add_argument("--output",type=Path,help="New analysis directory; never modifies run files.")
     parser.add_argument("--plots",action="store_true")
-    parser.add_argument("--shadow-min-epochs",type=int,default=15)
-    parser.add_argument("--shadow-patience",type=int,default=8)
     args = parser.parse_args(argv)
     if args.window_minutes <= 0 or not math.isfinite(args.window_minutes):
         parser.error("Window must be finite and positive.")
-    if not 2 <= args.shadow_patience <= args.shadow_min_epochs:
-        parser.error("Require 2 <= shadow patience <= minimum epochs.")
     if args.plots and not args.output:
         parser.error("--plots requires --output")
     run = args.run.resolve()
@@ -317,18 +261,11 @@ def main(argv=None):
     if args.output:
         output = args.output.resolve()
         output.mkdir(parents=True,exist_ok=False)
-        shadow = replay(rows,plan,args.shadow_min_epochs,args.shadow_patience)
-        shadow_summary = {"minimum_epochs":args.shadow_min_epochs,"patience":args.shadow_patience,
-                          "complete_repetitions_with_diagnostics":len(shadow),
-                          "would_stop":sum(r["hypothetical_stop_epoch"] is not None for r in shadow),
-                          "would_miss_later_gain":sum(r["missed_gain"] > 1e-12 for r in shadow),
-                          "epochs_saved":sum(r["epochs_saved"] for r in shadow),
-                          "largest_missed_gain":max((r["missed_gain"] for r in shadow),default=None)}
         write_csv(output/"epochs.csv", rows)
         write_csv(output/"conditions.csv",conditions)
         (output/"summary.json").write_text(json.dumps({"conditions":conditions,"observed_epochs_per_minute":rates,
             "scheduler_timing":timing,"full_grid_epochs_per_minute":full_grid_rate,
-            "issues":issues,"shadow_early_stopping":shadow,"shadow_summary":shadow_summary,"planned_epochs":plan["planned_epochs"],
+            "issues":issues,"planned_epochs":plan["planned_epochs"],
             "completed_epochs":len(rows),"classes":plan["fixed_parameters"]["letters"]},indent=2,allow_nan=False)+"\n")
         if args.plots:
             plots(output,rows,len(plan["fixed_parameters"]["letters"]))

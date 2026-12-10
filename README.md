@@ -602,6 +602,13 @@ JSON and diagnostic plots. NPZ values take precedence over JSONL, which
 takes precedence over rounded log values. Missing diagnostics from older
 incomplete repetitions remain missing. Each export needs a new directory.
 
+The monitor also exports `repetitions.csv` (best and latest epoch diagnostics,
+with explicit full-budget and exact-source flags) and `paired_l2_comparisons.csv`
+(within-LR contrasts versus L2=0, matched by seed, using only exact full-budget
+histories). GPU mismatches are reported, not silently treated as controlled.
+Per-epoch timing from journals/NPZ is preferred to log timestamp differences.
+Batch timing includes host and data loading overhead, not isolated CUDA kernels.
+
 For concurrency benchmarking after the current grid, hold model, data,
 seeds, conditions, evaluation interval and epoch budget constant. Run a
 small complete grid under slot configurations 0:2 1:1, 0:2 1:2, and 0:4 1:2;

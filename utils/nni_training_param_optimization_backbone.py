@@ -105,7 +105,8 @@ def train_and_evaluate(*, learning_rate, encoded_data, repo_root, group, trial_i
         "learning_rate": lr, "split_seed": split_seed, "seeds": list(seeds),
         "evaluation_metric": params.get("evaluation_metric", "legacy_accuracy"),
         "loss_objective_version": "eprop_monitoring" if params.get("eprop") else "bptt_batch_mean_l2_v2",
-        "metrics_schema_version": 2,
+        "metrics_schema_version": 3,
+        "training_accuracy_aggregation": "full_training_set_at_epoch_end",
         "objective": final, "test_diagnostics_only": diagnostics,
         "repetitions": completed,
     }

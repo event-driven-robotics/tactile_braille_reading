@@ -3,6 +3,9 @@ import json
 import logging
 import pickle
 import random
+import shlex
+import sys
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -31,6 +34,50 @@ def test_default_config_and_gpu_slots():
     assert args.letters == ["G", "H"] and args.seeds == [42, 43, 44]
 
 
+def test_joint_search_space_and_trial_command():
+    args = launcher.parse_arguments(["--nb-hidden-choices", "3", "4", "5"])
+    spec = launcher.build_spec(args, "group")
+    assert spec["search_space"] == {
+        "learning_rate": {"_type": "loguniform", "_value": [0.001, 1.0]},
+        "nb_hidden": {"_type": "choice", "_value": [3, 4, 5]},
+    }
+    command = shlex.split(spec["trial_command"])
+    assert "--nb-hidden" not in command
+    i = command.index("--nb-hidden-choices")
+    assert command[i+1:i+4] == ["3", "4", "5"]
+    fixed = launcher.build_spec(launcher.parse_arguments(["--nb-hidden", "5"]), "group")
+    assert "nb_hidden" not in fixed["search_space"]
+    command = shlex.split(fixed["trial_command"])
+    assert command[command.index("--nb-hidden")+1] == "5"
+
+
+@pytest.mark.parametrize("size", [3, 4, 5])
+def test_trial_cli_passes_sampled_hidden_count(size, tmp_path, monkeypatch):
+    nni = SimpleNamespace(get_next_parameter=lambda: {"learning_rate": 0.1, "nb_hidden": size},
+                          get_trial_id=lambda: "trial", report_intermediate_result=Mock(),
+                          report_final_result=Mock())
+    monkeypatch.setitem(sys.modules, "nni", nni)
+    args = launcher.parse_arguments(["--cpu", "--nb-hidden-choices", "3", "4", "5",
+                                     "--encoded-data", str(tmp_path / "data.pkl")])
+    command = shlex.split(launcher.build_spec(args, "group")["trial_command"])
+    monkeypatch.setattr(sys, "argv", command[2:])
+    with patch.object(backbone, "train_and_evaluate", return_value={"default": 0.7}) as train:
+        backbone.main()
+    assert train.call_args.kwargs["overrides"]["nb_hidden"] == size
+    nni.report_final_result.assert_called_once_with({"default": 0.7})
+
+
+@pytest.mark.parametrize("sampled", [{}, {"nb_hidden": 2}, {"nb_hidden": 6},
+                                    {"nb_hidden": 4.0}, {"nb_hidden": True}])
+def test_invalid_sampled_hidden_count(sampled):
+    with pytest.raises(ValueError):
+        backbone.resolve_hidden_count(sampled, None, [3, 4, 5])
+
+
+def test_fixed_hidden_count():
+    assert backbone.resolve_hidden_count({"learning_rate": 0.1}, 4, None) == 4
+
+
 def test_quick_config():
     args = launcher.parse_arguments(["--quick"])
     assert (args.max_trials, args.epochs, args.seeds, args.concurrency) == (2, 2, [42], 2)
@@ -39,6 +86,9 @@ def test_quick_config():
 @pytest.mark.parametrize("argv", [
     ["--min-lr", "0"], ["--max-lr", "0.0001"],
     ["--gpu-indices", "0"], ["--seeds", "42", "42"],
+    ["--nb-hidden-choices", "3"], ["--nb-hidden-choices", "3", "3"],
+    ["--nb-hidden-choices", "0", "4"], ["--nb-hidden-choices", "-1", "3"],
+    ["--nb-hidden", "3", "--nb-hidden-choices", "4", "5"],
 ])
 def test_invalid_config(argv):
     with pytest.raises(SystemExit):
@@ -72,6 +122,7 @@ def test_trial_reuses_pipeline_and_reports_aggregate(tmp_path):
         assert kwargs["repetition_seeds"] == (42, 43, 44)
         assert kwargs["parameter_overrides"]["letters"] == ["G", "H"]
         assert kwargs["parameter_overrides"]["learning_rate"] == 0.1
+        assert kwargs["parameter_overrides"]["nb_hidden"] == 4
         assert kwargs["parameter_overrides"]["validation"] is True
         assert kwargs["parameter_overrides"]["early_stop_epochs"] == 0
         for score in [0.9, 0.5, 0.55]:
@@ -83,12 +134,14 @@ def test_trial_reuses_pipeline_and_reports_aggregate(tmp_path):
     with patch.object(backbone, "run_training", side_effect=fake_training):
         result = backbone.train_and_evaluate(
             learning_rate=0.1, encoded_data=data, repo_root=tmp_path,
-            group="experiment", trial_id="trial", report_intermediate_result=reporter)
+            group="experiment", trial_id="trial", overrides={"nb_hidden": 4},
+            report_intermediate_result=reporter)
     assert result["default"] == pytest.approx(0.65)
     assert reporter.call_count == 3
     assert reporter.call_args.args[0]["default"] == pytest.approx(0.65)
     assert not any("test" in key for key in reporter.call_args.args[0])
-    assert (tmp_path / "results/experiment/trial/hpo_summary.json").is_file()
+    summary = json.loads((tmp_path / "results/experiment/trial/hpo_summary.json").read_text())
+    assert summary["nb_hidden"] == 4
 
 
 
@@ -138,9 +191,11 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch):
                  "plot_confusion_matrix"):
         monkeypatch.setattr(pipeline, name, Mock())
     observations = []
+    observed_sizes = []
     actual = pipeline.build_and_train
 
     def observed_training(**kwargs):
+        observed_sizes.append(kwargs["params"]["nb_hidden"])
         observations.append((
             torch.get_rng_state().clone(),
             [tuple(t.clone() for t in kwargs[key].tensors)
@@ -159,16 +214,17 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch):
     torch.set_num_threads(1)
     try:
         with torch.random.fork_rng(devices=[]):
-            for lr, trial in [(0.01, "a"), (0.1, "b")]:
+            for lr, size, trial in [(0.01, 3, "a"), (0.1, 5, "b")]:
                 result = backbone.train_and_evaluate(
                     learning_rate=lr, encoded_data=data, repo_root=tmp_path,
                     group="actual", trial_id=trial, seeds=(42, 43), split_seed=42,
-                    overrides={"epochs": 1, "max_time": 8, "selected_channels": [0],
+                    overrides={"epochs": 1, "nb_hidden": size, "max_time": 8, "selected_channels": [0],
                                "batch_size": 16, "cuda": False},
                 )
                 summary = json.loads((tmp_path / "results/actual" / trial /
                                       "hpo_summary.json").read_text())
                 assert len(summary["repetitions"]) == 2
+                assert summary["nb_hidden"] == size
                 assert result["default"] == pytest.approx(
                     np.mean([r["validation_accuracy"] for r in summary["repetitions"]]))
                 assert "test_accuracy" not in result
@@ -182,6 +238,7 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch):
                 handler.close()
         logger.handlers, logger.level, logger.propagate = old_handlers, old_level, old_propagate
     assert len(observations) == 4
+    assert observed_sizes == [3, 3, 5, 5]
     assert not torch.equal(observations[0][0], observations[1][0])
     assert torch.equal(observations[0][0], observations[2][0])
     assert torch.equal(observations[1][0], observations[3][0])

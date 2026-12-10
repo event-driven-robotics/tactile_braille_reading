@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import argparse
 import csv
-from datetime import datetime
+import hashlib
+from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
@@ -91,6 +92,8 @@ def read_log(path, seeds):
                 "training_accuracy_aggregation": ("online_sample_mean_expected_accuracy"
                     if "Online train" in line else "full_training_set_at_epoch_end"),
             }
+    for row in rows.values():
+        row["metric_sources"] = {k: ("log_rounded" if v is not None else "unavailable") for k, v in row.items() if k in METRICS}
     return rows, batch_seconds, epoch_seconds
 
 
@@ -120,12 +123,12 @@ def read_journal(path, seeds):
         rep, epoch = int(row["repetition"]), int(row["epoch"])
         if not 1 <= rep <= len(seeds) or epoch < 1:
             raise ValueError(f"Invalid journal row in {path}")
-        if row.get("seed") != seeds[rep-1]:
+        if seeds[rep-1] is not None and row.get("seed") != seeds[rep-1]:
             raise ValueError(f"Journal seed mismatch in {path}")
         if (rep, epoch) in records:
             raise ValueError(f"Duplicate journal epoch in {path}")
         records[rep, epoch] = {
-            "repetition": rep, "seed": seeds[rep-1], "epoch": epoch,
+            "repetition": rep, "seed": row.get("seed"), "epoch": epoch,
             "source": "journal",
             **{k: clean(v) for k, v in row.items() if k in PROVENANCE_FIELDS},
             "training_accuracy_aggregation": row.get("training_accuracy_aggregation", "online_sample_mean_expected_accuracy"),
@@ -160,6 +163,7 @@ def read_npz(path, seeds):
 def merge_epoch(previous, current, issues, identity):
     """Preserve usable timing fallbacks; expose conflicting exact records."""
     result = dict(previous)
+    sources = dict(previous.get("metric_sources", {}))
     exact = {"journal", "npz"}
     if previous.get("source") in exact and current.get("source") in exact:
         for key in METRICS & previous.keys() & current.keys():
@@ -174,11 +178,10 @@ def merge_epoch(previous, current, issues, identity):
             continue
         if key in TIMING_FIELDS and value is None and result.get(key) is not None:
             continue
-        # A rounded value must not masquerade as an exact diagnostic.
-        if key in METRICS and key not in TIMING_FIELDS and previous.get("source") == "log_rounded":
-            if key not in current:
-                continue
         result[key] = value
+        if key in METRICS:
+            sources[key] = current.get("source") if value is not None else "unavailable"
+    result["metric_sources"] = sources
     if current.get("timing_epoch_seconds") is not None:
         result["timing_source"] = current.get("timing_source", "measured_epoch")
     elif result.get("timing_epoch_seconds") is None:
@@ -264,7 +267,7 @@ def repetition_summary(rows, plan):
         complete = [r["epoch"] for r in curve] == list(range(1, budget+1))
         record = {k: final.get(k) for k in ("trial_id", "repetition", "seed", "gpu", "learning_rate", "reg_neurons")}
         record.update(epochs_observed=len(curve), full_budget=complete,
-                      exact_full_budget=complete and all(r["source"] in {"journal", "npz"} and not r.get("exact_conflict") and r.get("acc_validation") is not None for r in curve),
+                      exact_full_budget=complete and all(r["source"] in {"journal", "npz"} and not r.get("exact_conflict") and r.get("acc_validation") is not None and r.get("metric_sources", {}).get("acc_validation", r["source"]) in {"journal", "npz"} for r in curve),
                       best_epoch=best["epoch"], best_validation=best["acc_validation"],
                       latest_validation=final.get("acc_validation"))
         for k in ("loss_validation_classification", "validation_margin_mean",
@@ -297,6 +300,150 @@ def paired_comparisons(repetitions):
                           "mean_best_validation_delta": mean(deltas), "seed_deltas": deltas,
                           "different_gpu_seeds": [s for s in shared if treated[s]["gpu"] != baseline[s]["gpu"]]})
     return contrasts
+
+
+PARAM_FIELDS = {
+    "letters", "epochs", "nb_hidden", "batch_size", "quantize_weights", "reg_spikes",
+    "reg_neurons", "evaluation_metric", "random_tie_breaking", "early_stop_epochs",
+    "validation", "eprop", "eprop_mode", "linear_decay", "lower_bound", "cuda",
+    "train_eval_interval", "learning_rate", "seed", "split_seed", "repetitions",
+    "encoding_type", "delayed_output", "data_steps", "time_step", "dtype", "device",
+    "repository_commit", "repository_dirty", "gpu_model", "split_fingerprint",
+    "dataset_identifier", "run_id", "timestamp",
+}
+
+
+def read_parameters(folder):
+    path = folder / "experiment_parameters.json"
+    if not path.exists():
+        return {}
+    return {k: clean(v) for k, v in json.loads(path.read_text()).items() if k in PARAM_FIELDS}
+
+
+def discover_non_grid(run):
+    """Discover ordinary and grouped HPO results without reading NNI test outcomes."""
+    folders = [run] if (run / "experiment_parameters.json").is_file() or any(run.glob("braille_reading_rsnn_*_rep_*.npz")) else sorted(p for p in run.iterdir() if p.is_dir() and ((p / "experiment_parameters.json").is_file() or any(p.glob("braille_reading_rsnn_*_rep_*.npz"))))
+    conditions, rows, issues = [], [], []
+    for folder in folders:
+        trial = folder.name
+        try:
+            params = read_parameters(folder)
+            summary_path = folder / "hpo_summary.json"
+            summary = json.loads(summary_path.read_text()) if summary_path.exists() else {}
+            npzs = sorted(folder.glob("braille_reading_rsnn_*_rep_*.npz"))
+            journals = sorted(folder.glob("epoch_metrics_rep_*.jsonl"))
+            import numpy as np
+            rep_numbers = []
+            for p in npzs:
+                try:
+                    with np.load(p, allow_pickle=False) as d:
+                        rep_numbers.append(int(d["repetition"]))
+                        if "nb_epochs" in d and "epochs" not in params:
+                            params["epochs"] = int(d["nb_epochs"])
+                except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as exc:
+                    issues.append(f"{trial}/{p.name}: {exc}")
+            for p in journals:
+                match = re.fullmatch(r"epoch_metrics_rep_(\d+)\.jsonl", p.name)
+                if match:
+                    rep_numbers.append(int(match[1]))
+            seeds = summary.get("seeds")
+            if not isinstance(seeds, list):
+                n = max([int(params.get("repetitions") or 0), *rep_numbers, 0])
+                # Ordinary runs may seed once for all repetitions. Do not invent independent seeds.
+                seeds = [None] * n
+            records = {}
+            for files, reader in ((journals, read_journal), (npzs, read_npz)):
+                for p in files:
+                    try:
+                        for key, record in reader(p, seeds).items():
+                            records[key] = merge_epoch(records.get(key, {}), record, issues, f"{trial}/{key[0]}/{key[1]}")
+                    except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as exc:
+                        issues.append(f"{trial}/{p.name}: {exc}")
+            budget = params.get("epochs")
+            for row in records.values():
+                row.update(trial_id=trial, gpu=None, learning_rate=params.get("learning_rate"), reg_neurons=params.get("reg_neurons"))
+            rows.extend(records.values())
+            conditions.append({"trial_id":trial, "status":"UNKNOWN", "planned_epochs":budget*len(seeds) if budget is not None and seeds else None,
+                               "completed_epochs":len(records), "seeds":seeds, "parameters":params,
+                               "split_seed":summary.get("split_seed",params.get("split_seed"))})
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            issues.append(f"{trial}: {exc}")
+    if not conditions:
+        issues.append("No supported result folders found.")
+    return conditions, rows, issues
+
+
+def export_research(run, output):
+    """Versioned validation-only archive; never copy raw artifacts or write in source."""
+    run, output = run.resolve(), output.resolve()
+    if output == run or run in output.parents:
+        raise ValueError("Export must be outside source experiment directory.")
+    if output.exists():
+        raise FileExistsError(output)
+    if (run / "experiment_plan.json").exists():
+        plan, conditions, rows, issues = collect(run)
+        safe_plan = {
+            "fixed_parameters": {k:v for k,v in plan["fixed_parameters"].items() if k in PARAM_FIELDS},
+            "seeds": plan["seeds"], "split_seed": plan.get("split_seed"),
+            "planned_epochs":plan.get("planned_epochs"), "planned_repetitions":plan.get("planned_repetitions"),
+            "metrics_schema_version":plan.get("metrics_schema_version"),
+            "loss_objective_version":plan.get("loss_objective_version"),
+            "scheduler":{k:v for k,v in plan.get("scheduler",{}).items() if k in {"device_slots","threads_per_job","max_concurrent_conditions"}},
+        }
+        for condition in conditions:
+            condition["parameters"] = {**safe_plan["fixed_parameters"], **read_parameters(run/condition["trial_id"])}
+            condition["seeds"] = plan["seeds"]
+            condition["split_seed"] = plan.get("split_seed")
+        timing_path = run / "scheduler_timing.json"
+        scheduler = json.loads(timing_path.read_text()) if timing_path.exists() else {}
+        safe_plan["scheduler_timing"] = {k:v for k,v in scheduler.items() if k in {"status","started_at","finished_at","wall_seconds"}}
+        kind = "controlled"
+    else:
+        conditions, rows, issues = discover_non_grid(run)
+        safe_plan = {}
+        kind = "ordinary_or_grouped_hpo"
+    by_trial = {c["trial_id"]:c for c in conditions}
+    for row in rows:
+        identity = [run.name,row["trial_id"],row["repetition"]]
+        row["repetition_id"] = json.dumps(identity,separators=(",",":"))
+        row["experiment_id"] = run.name
+        row["epoch_id"] = json.dumps([*identity,row["epoch"]],separators=(",",":"))
+        row.setdefault("timing_source","unavailable")
+    rows.sort(key=lambda r:(r["trial_id"],r["repetition"],r["epoch"]))
+    groups = {}
+    for row in rows:
+        groups.setdefault(row["repetition_id"],[]).append(row)
+    repetitions = []
+    for rid, curve in groups.items():
+        first = curve[0]
+        condition = by_trial[first["trial_id"]]
+        budget = condition.get("parameters",{}).get("epochs")
+        full = isinstance(budget,int) and [r["epoch"] for r in curve] == list(range(1,budget+1))
+        exact = full and all(r.get("source") in {"journal","npz"} and not r.get("exact_conflict") and r.get("acc_validation") is not None and r.get("metric_sources",{}).get("acc_validation",r.get("source")) in {"journal","npz"} for r in curve)
+        repetitions.append({"repetition_id":rid,"trial_id":first["trial_id"],"repetition":first["repetition"],
+                            "seed":first.get("seed"),"planned_epochs":budget,"observed_epochs":len(curve),
+                            "full_budget":full,"exact_full_budget":exact,"condition_status":condition["status"],
+                            "repetition_status":"ARTIFACT_PRESENT" if any(r["source"]=="npz" for r in curve) else "UNKNOWN",
+                            "provenance":{k:first.get(k) for k in sorted(PROVENANCE_FIELDS)},
+                            "missing_metrics": sorted(k for k in METRICS if not any(r.get(k) is not None for r in curve))})
+    manifest = {"export_schema_version":1,"experiment_id":run.name,"kind":kind,
+                "exported_at":datetime.now(timezone.utc).isoformat(),"observed_epochs":len(rows),
+                "observed_repetitions":len(repetitions),"condition_count":len(conditions),
+                "identity_scope":"source experiment directory name + trial + repetition + epoch; preserve original run name",
+                "notes":["Unknown historical provenance is null or absent; no test metrics or raw data.",
+                         "Log values are rounded; exact conflicts invalidate exact-full-budget eligibility.",
+                         "Condition status may be unknown for non-controlled runs."]}
+    def encode(v):
+        return json.dumps(clean(v),allow_nan=False,indent=2,sort_keys=True)+"\n"
+    payloads = {"experiment_plan.json":encode(safe_plan), "conditions.json":encode(conditions),
+                "repetitions.json":encode(repetitions), "issues.json":encode(issues),
+                "epochs.jsonl":"".join(json.dumps(clean(r),allow_nan=False,sort_keys=True)+"\n" for r in rows)}
+    manifest["sha256"] = {k:hashlib.sha256(v.encode()).hexdigest() for k,v in payloads.items()}
+    with zipfile.ZipFile(output,"x",compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("manifest.json",encode(manifest))
+        for name, value in payloads.items():
+            z.writestr(name,value)
+    return manifest
 
 
 def write_csv(path, rows):
@@ -359,12 +506,16 @@ def main(argv=None):
     parser.add_argument("--window-minutes",type=float,default=10)
     parser.add_argument("--output",type=Path,help="New analysis directory; never modifies run files.")
     parser.add_argument("--plots",action="store_true")
+    parser.add_argument("--research-zip",type=Path,help="Write versioned validation-only ZIP outside the source directory; exit.")
     args = parser.parse_args(argv)
     if args.window_minutes <= 0 or not math.isfinite(args.window_minutes):
         parser.error("Window must be finite and positive.")
     if args.plots and not args.output:
         parser.error("--plots requires --output")
     run = args.run.resolve()
+    if args.research_zip:
+        print(json.dumps(export_research(run,args.research_zip),indent=2))
+        return
     plan, conditions, rows, issues = collect(run)
     print(f"{'Trial':<12} {'GPU':<4} {'Status':<10} {'Epochs':<9} {'s/batch':>8} {'s/epoch':>8} {'Val %':>8} {'ETA h':>8}")
     def fmt(x):

@@ -4,6 +4,7 @@ import logging
 import math
 import pickle
 import random
+import shlex
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -30,6 +31,22 @@ def test_default_config_and_gpu_slots():
     assert spec["gpu_indices"] == [0, 1]
     assert spec["max_trial_number_per_gpu"] == 2
     assert args.letters == ["G", "H"] and args.seeds == [42, 43, 44]
+    assert args.train_eval_interval == 0
+    command = shlex.split(spec["trial_command"])
+    assert command[command.index("--train-eval-interval") + 1] == "0"
+
+
+@pytest.mark.parametrize("interval", [0, 1, 5, 10])
+def test_hpo_train_evaluation_interval_override(interval):
+    args = launcher.parse_arguments(["--train-eval-interval", str(interval)])
+    command = shlex.split(launcher.build_spec(args, "group")["trial_command"])
+    assert command[command.index("--train-eval-interval") + 1] == str(interval)
+
+
+def test_encoding_hpo_disables_fixed_weight_training_evaluation():
+    from utils.nni_encoding_param_optimization_backbone import FIXED_TRAINING_PARAMS
+    assert FIXED_TRAINING_PARAMS["train_eval_interval"] == 0
+    assert FIXED_TRAINING_PARAMS["validation"] is True
 
 
 def test_quick_config():
@@ -38,7 +55,7 @@ def test_quick_config():
 
 
 @pytest.mark.parametrize("argv", [
-    ["--min-lr", "0"], ["--max-lr", "0.0001"],
+    ["--min-lr", "0"], ["--max-lr", "0.0001"], ["--train-eval-interval", "-1"],
     ["--gpu-indices", "0"], ["--seeds", "42", "42"],
 ])
 def test_invalid_config(argv):
@@ -75,6 +92,7 @@ def test_trial_reuses_pipeline_and_reports_aggregate(tmp_path):
         assert kwargs["parameter_overrides"]["learning_rate"] == 0.1
         assert kwargs["parameter_overrides"]["validation"] is True
         assert kwargs["parameter_overrides"]["early_stop_epochs"] == 0
+        assert kwargs["parameter_overrides"]["train_eval_interval"] == 0
         for score in [0.9, 0.5, 0.55]:
             kwargs["intermediate_result_callback"](
                 {"validation_accuracy": score, "training_accuracy": 0.9})
@@ -89,7 +107,8 @@ def test_trial_reuses_pipeline_and_reports_aggregate(tmp_path):
     assert reporter.call_count == 3
     assert reporter.call_args.args[0]["default"] == pytest.approx(0.65)
     assert not any("test" in key for key in reporter.call_args.args[0])
-    assert (tmp_path / "results/experiment/trial/hpo_summary.json").is_file()
+    summary_path = tmp_path / "results/experiment/trial/hpo_summary.json"
+    assert json.loads(summary_path.read_text())["train_eval_interval"] == 0
 
 
 

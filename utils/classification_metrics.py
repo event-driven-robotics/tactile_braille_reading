@@ -80,15 +80,26 @@ class ClassificationMetrics:
         counts = np.bincount(target.astype(int), minlength=c)
         per_class_accuracy = np.full(c, np.nan)
         per_class_margin = np.full(c, np.nan)
+        per_class_nll = np.full(c, np.nan)
+        per_class_median_margin = np.full(c, np.nan)
+        per_class_positive_margin = np.full(c, np.nan)
         for label in np.flatnonzero(counts):
             mask = target == label
             per_class_accuracy[label] = expected[mask].mean()
             per_class_margin[label] = margin[mask].mean()
+            per_class_nll[label] = nll[mask].mean()
+            per_class_median_margin[label] = np.median(margin[mask])
+            per_class_positive_margin[label] = (margin[mask] > 0).mean()
         return {
             "accuracy_expected": float(expected.mean()),
             "accuracy_expected_macro": float(np.nanmean(per_class_accuracy)),
             "accuracy_expected_per_class": per_class_accuracy.tolist(),
             "margin_mean_per_class": per_class_margin.tolist(),
+            "loss_classification_per_class": per_class_nll.tolist(),
+            "margin_median_per_class": per_class_median_margin.tolist(),
+            "margin_positive_fraction_per_class": per_class_positive_margin.tolist(),
+            "margin_p10": float(np.percentile(margin, 10)),
+            "margin_p25": float(np.percentile(margin, 25)),
             "class_sample_count": counts.tolist(),
             "margin_mean": float(margin.mean()),
             "margin_median": float(np.median(margin)),

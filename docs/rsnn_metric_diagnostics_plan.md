@@ -144,3 +144,7 @@ Schema v4: acc_train is sample-weighted online expected accuracy. Fixed-weight t
 Current run must finish on its original revision (scheduler baseline `7d5af29b814c49e1ca14168156220e1c0796e394`, Health Check succeeded). New monitor can read its logs and completed NPZs without changing that revision. Full diagnostic values for old incomplete repetitions cannot be reconstructed. Benchmark current versus future cadence only on matched configurations. All new code remains in PR #12; actual follow-up CI and workstation benchmarking still to verify.
 
 Early stopping is deliberately deferred. See [handover](early_stopping_handover.md) for a separate-agent task.
+
+### Monitoring export refinement
+
+The monitor now distinguishes schema-v3 fixed-weight and schema-v4 online training accuracy in exports. It prefers measured epoch/batch timing where available, with log intervals as a fallback for older runs. Exports include per-repetition best/latest diagnostic summaries and within-LR paired L2 contrasts versus zero, restricted to shared seeds with exact full-budget histories; cross-GPU comparisons are flagged. The current grid can be monitored using an isolated copy of the monitor script without altering the active checkout. Early-stopping replay/policy development is explicitly deferred to the separate handover. New regression tests cover timing-source precedence and paired comparison eligibility. New CI verification pending; no workstation benchmark launched.

@@ -34,6 +34,7 @@ def parse_arguments(argv=None):
     parser.add_argument("--gpu-indices", nargs="+", type=int, default=[0, 1])
     parser.add_argument("--trials-per-gpu", type=int, default=2)
     parser.add_argument("--port", type=int, default=8081)
+    parser.add_argument("--evaluation-metric", choices=["legacy_accuracy", "expected_accuracy"], default="legacy_accuracy")
     parser.add_argument("--save-artifacts-for", choices=["none", "best", "all"], default="none")
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--quick", action="store_true",
@@ -76,6 +77,7 @@ def build_spec(args, group):
         "--nb-hidden", str(args.nb_hidden), "--batch-size", str(args.batch_size),
         "--quantize-weights", str(args.quantize_weights),
         "--save-artifacts-for", args.save_artifacts_for,
+        "--evaluation-metric", args.evaluation_metric,
     ]
     if args.cpu:
         command.append("--cpu")

@@ -209,13 +209,14 @@ def plot_training_performance(
     ax = fig.add_subplot(2, 1, 1)
     # Plot training and test accuracy
     ax.plot(range(1, len(acc_train)+1),
-            100*np.array(acc_train), color='blue')
-    ax.plot(range(1, len(acc_test)+1), 100 *
-            np.array(acc_test), color='orangered')
+            100*np.array(acc_train), color='blue', label="Training")
+    if np.isfinite(acc_test).any():
+        ax.plot(range(1, len(acc_test)+1), 100 *
+                np.array(acc_test), color='orangered', label=evaluation_label)
     ax.set_ylabel("Accuracy (%)")
     ax.set_ylim((0, 105))
     ax.set_title("Accuracy")
-    ax.legend(["Training", evaluation_label], loc='lower right')
+    ax.legend(loc='lower right')
 
     ax = fig.add_subplot(2, 1, 2)
     ax.plot(range(1, len(loss_train)+1),
@@ -229,6 +230,17 @@ def plot_training_performance(
     fig.tight_layout()
     fig.savefig(f"{path}.pdf")
     plt.close(fig)
+
+
+def _pad_epoch_histories(histories):
+    """Pad only for cross-repetition plotting; never pad persisted histories."""
+    rows = list(histories)
+    if rows and np.isscalar(rows[0]):
+        rows = [rows]
+    result = np.full((len(rows), max((len(row) for row in rows), default=0)), np.nan)
+    for i, row in enumerate(rows):
+        result[i, :len(row)] = row
+    return result
 
 
 def plot_training_performance_repetitive_runs(
@@ -317,66 +329,44 @@ def plot_training_performance_repetitive_runs(
     plot_training_performance : For single training run
     train : Function that generates the training history data
     """
-    # Ensure inputs are 2D arrays
-    if acc_train.ndim == 1:
-        acc_train = acc_train.reshape(1, -1)
-    if acc_test.ndim == 1:
-        acc_test = acc_test.reshape(1, -1)
-    if loss_train.ndim == 1:
-        loss_train = loss_train.reshape(1, -1)
-
-    # calc mean and std
-    acc_mean_train, acc_std_train = np.mean(
-        acc_train, axis=0), np.std(acc_train, axis=0)
-    acc_mean_test, acc_std_test = np.mean(
-        acc_test, axis=0), np.std(acc_test, axis=0)
-
-    # Find best trial (highest final test accuracy)
-    best_trial = np.argmax(np.max(acc_test, axis=1))
-
-    loss_train_mean, loss_train_std = np.mean(
-        loss_train, axis=0), np.std(loss_train, axis=0)
+    acc_train = _pad_epoch_histories(acc_train)
+    acc_test = _pad_epoch_histories(acc_test)
+    loss_train = _pad_epoch_histories(loss_train)
+    has_selection = np.isfinite(acc_test).any()
+    best_trial = None
+    if has_selection:
+        maxima = np.where(np.isfinite(acc_test), acc_test, -np.inf).max(axis=1)
+        best_trial = int(np.argmax(maxima))
 
     fig = plt.figure(figsize=(8, 12))
     ax = fig.add_subplot(2, 1, 1)
-    ax.fill_between(range(1, len(acc_mean_train)+1), 100*(acc_mean_train+acc_std_train), 100*(
-        acc_mean_train-acc_std_train), color='cornflowerblue')
-    ax.fill_between(range(1, len(acc_mean_test)+1), 100*(
-        acc_mean_test+acc_std_test), 100*(acc_mean_test-acc_std_test), color='sandybrown')
-    # plot mean and std
-    ax.plot(range(1, len(acc_mean_train)+1),
-            100*np.array(acc_mean_train), color='blue', linestyle='dashed')
-    ax.plot(range(1, len(acc_mean_test)+1), 100 *
-            np.array(acc_mean_test), color='orangered', linestyle='dashed')
-    # highlight best trial
-    ax.plot(range(1, len(acc_train[best_trial])+1), 100*np.array(
-        acc_train[best_trial]), color='blue')
-    ax.plot(range(1, len(acc_test[best_trial])+1), 100*np.array(
-        acc_test[best_trial]), color='orangered')
-    # ax.set_xlabel("Epoch")
+
+    def plot_band(ax, values, label, color, scale=1):
+        mean = np.nanmean(values, axis=0)
+        std = np.nanstd(values, axis=0)
+        epochs = np.arange(1, len(mean) + 1)
+        ax.fill_between(epochs, scale * (mean - std), scale * (mean + std),
+                        color=color, alpha=.2, label=f"{label} std")
+        ax.plot(epochs, scale * mean, color=color, linestyle="dashed", label=f"{label} mean")
+        if best_trial is not None:
+            ax.plot(epochs, scale * values[best_trial], color=color,
+                    label=f"{label} at best {evaluation_label.lower()}")
+
+    plot_band(ax, acc_train, "Training", "blue", scale=100)
+    if has_selection:
+        plot_band(ax, acc_test, evaluation_label, "orangered", scale=100)
     ax.set_ylabel("Accuracy (%)")
     ax.set_ylim((0, 105))
     ax.set_title("Accuracy")
-    evaluation_lower = evaluation_label.lower()
-    ax.legend(["Training std", f"{evaluation_label} std", r"$\overline{\mathrm{Training}}$",
-              rf"$\overline{{\mathrm{{{evaluation_label}}}}}$",
-              f"Training @ best {evaluation_lower}", f"Best {evaluation_lower}"],
-              loc='lower right')
+    ax.legend(loc="lower right")
 
     ax = fig.add_subplot(2, 1, 2)
-    ax.fill_between(range(1, len(loss_train_mean)+1), loss_train_mean +
-                    loss_train_std, loss_train_mean-loss_train_std, color='cornflowerblue')
-    ax.plot(range(1, len(loss_train_mean)+1),
-            loss_train_mean, color='blue', linestyle='dashed')
-    ax.plot(range(1, len(loss_train[best_trial])+1),
-            loss_train[best_trial], color='blue')
+    plot_band(ax, loss_train, "Training loss", "blue")
     ax.set_xlabel("Epoch")
     ax.set_ylabel("Loss")
     ax.set_ylim(bottom=0)
-    ax.legend(
-        ["Training std", r"$\overline{\mathrm{Training}}$",
-         f"Training loss @ best {evaluation_lower}"])
     ax.set_title("Training loss")
+    ax.legend()
     fig.align_ylabels()
     fig.tight_layout()
     fig.savefig(f"{path}.pdf")

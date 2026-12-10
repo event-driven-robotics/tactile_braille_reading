@@ -473,7 +473,7 @@ tie expectation from discrete predictions. Predictions, labels and
 The trace `.npz` files include `record_mode` metadata and spike/membrane traces
 for later analysis.
 
-### Multiclass training diagnostics (schema v3)
+### Multiclass training diagnostics (schema v4)
 
 Loss histories: `loss_train` (total), `loss_train_classification` (NLL),
 `loss_train_reg_spikes` and `loss_train_reg_neurons` (weighted terms),
@@ -497,16 +497,20 @@ ambiguity diagnostic, not a calibrated probability estimate. Per-class
 arrays have shape [epochs_completed, num_classes] and follow `class_labels`.
 Absent classes and nonapplicable e-prop output silence/raw regularization are
 NaN in NPZ and null in JSON. Diagnostic collection reuses the optimization
-and evaluation forward passes. There is exactly one full training-set
-accuracy evaluation per epoch, not one after every optimizer step.
-Batch progress uses sample-weighted online expected accuracy regardless of
-selection mode. `acc_train` now means full-training-set accuracy at epoch end
-using the configured evaluation metric, not the historical mean of repeated
-post-update evaluations. Training evaluation RNG is isolated, and loss
-computation does not draw random winners. These changes can alter seeded
-training trajectories relative to historical runs. The legacy early-stop
-threshold, if enabled in legacy mode, now consumes epoch-end training
-accuracy; the threshold policy itself has not been redesigned.
+and evaluation forward passes. `--train-eval-interval N` controls full
+training-set evaluation: 1 evaluates every epoch, 5 (default) evaluates
+every fifth epoch and the last scheduled epoch, and 0 disables it during
+optimization. Validation remains every epoch; selected-model evaluation is
+unchanged. `acc_train` always means sample-weighted online expected
+accuracy. The separate `train_epoch_accuracy` history uses the configured
+evaluation metric and `train_epoch_evaluated` flags measured epochs.
+Skipped fixed-weight diagnostics are epoch-aligned NaNs (JSON null).
+Training-evaluation RNG is isolated. The legacy early-stop rule requires
+interval 1; keep early stopping disabled in the expected-accuracy mode.
+Each repetition also writes `epoch_metrics_rep_NNN.jsonl`, one record
+per epoch, with all diagnostics, loss decomposition and wall-clock timings.
+The intermediate HPO training accuracy is online expected accuracy;
+the final HPO training accuracy remains selected-model evaluation.
 
 Scores are output spike counts for BPTT and summed membrane-softmax
 probabilities for e-prop, using the configured classification window.
@@ -528,7 +532,9 @@ saved even with `--save_artifacts_for none`. Historical artifacts without
 these fields must not be interpreted as using the normalized L2 objective.
 Schema v2 results used the normalized L2 objective but the old training
 accuracy aggregation; schema v3 records `full_training_set_at_epoch_end`.
-Compare training accuracy curves only when aggregation semantics match.
+Schema v4 records `online_sample_mean_expected_accuracy` and the separate
+fixed-weight evaluation cadence. Compare training accuracy curves only
+when aggregation semantics match.
 
 ## Controlled multiclass experiment
 
@@ -569,10 +575,41 @@ repetition on the same GPU.
 
 The new `results/controlled_rsnn_*/` directory contains the experiment
 plan, per-condition status and validation-only ranking, plus existing
-per-repetition schema-v3 NPZ and JSON summaries. Test metrics are retained
+per-repetition schema-v4 NPZ, JSONL and JSON summaries. Test metrics are retained
 for diagnostics but excluded from the ranking. Compare learning trajectories,
 class separation, tie and silence fractions, and loss decomposition before
 choosing another HPO or changing the loss/early-stop policy.
+
+### Live monitoring and offline analysis
+
+The read-only monitor supports older schema-v3 logs and completed NPZs as
+well as schema-v4 epoch journals. It does not import PyTorch or read test
+metrics. Run from a second terminal. **If a scheduler is still running
+(including queued conditions), do not update its source checkout.** Instead
+fetch the new revision and use a separate detached Git worktree for analysis.
+
+```bash
+RUN="$(realpath results/controlled_rsnn_<your_run_id>)"
+git fetch origin
+git worktree add --detach /tmp/rsnn-monitor origin/feature/rsnn-metric-diagnostics
+watch -n 10 python /tmp/rsnn-monitor/scripts/monitor_controlled_rsnn.py "$RUN"
+python /tmp/rsnn-monitor/scripts/monitor_controlled_rsnn.py "$RUN" --output /tmp/rsnn_analysis_01 --plots
+```
+
+The output includes per-condition progress, median recent batch and epoch
+durations, observed rolling epochs/minute by GPU, CSV histories, summary
+JSON and diagnostic plots. NPZ values take precedence over JSONL, which
+takes precedence over rounded log values. Missing diagnostics from older
+incomplete repetitions remain missing. Each export needs a new directory.
+
+For concurrency benchmarking after the current grid, hold model, data,
+seeds, conditions, evaluation interval and epoch budget constant. Run a
+small complete grid under slot configurations 0:2 1:1, 0:2 1:2, and 0:4 1:2;
+compare complete-grid epochs/minute and temperatures. The scheduler records
+wall time in `scheduler_timing.json`. Do not launch competing benchmark
+runs while the primary grid is active. More slots do not necessarily
+increase throughput, and GPU architecture/thermal differences matter.
+Early-stopping research is deferred to a separate workstream.
 
 ## Analysis Utilities
 

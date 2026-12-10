@@ -87,7 +87,7 @@ def train_and_evaluate(*, learning_rate, encoded_data, repo_root, group, trial_i
             })
 
     def on_repetition(metrics):
-        completed.append(dict(metrics))
+        completed.append({**metrics, "seed": seeds[len(completed)]})
         current_scores.clear()
         print(f"Repetition {len(completed)}/{len(seeds)}: {metrics}", flush=True)
 
@@ -103,11 +103,14 @@ def train_and_evaluate(*, learning_rate, encoded_data, repo_root, group, trial_i
         raise RuntimeError("Returned best validation score disagrees with repetition metrics.")
     summary = {
         "learning_rate": lr, "split_seed": split_seed, "seeds": list(seeds),
+        "evaluation_metric": params.get("evaluation_metric", "legacy_accuracy"),
+        "loss_objective_version": "eprop_monitoring" if params.get("eprop") else "bptt_batch_mean_l2_v2",
+        "metrics_schema_version": 2,
         "objective": final, "test_diagnostics_only": diagnostics,
         "repetitions": completed,
     }
-    (result_dir / "hpo_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-    print(json.dumps(summary, indent=2), flush=True)
+    (result_dir / "hpo_summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n")
+    print(json.dumps(summary, indent=2, allow_nan=False), flush=True)
     return final
 
 
@@ -123,6 +126,7 @@ def main():
     parser.add_argument("--nb-hidden", type=int, required=True)
     parser.add_argument("--batch-size", type=int, required=True)
     parser.add_argument("--quantize-weights", type=int, required=True)
+    parser.add_argument("--evaluation-metric", choices=["legacy_accuracy", "expected_accuracy"], default="legacy_accuracy")
     parser.add_argument("--save-artifacts-for", choices=["none", "best", "all"], default="none")
     parser.add_argument("--cpu", action="store_true")
     args = parser.parse_args()
@@ -140,7 +144,8 @@ def main():
         overrides={"letters": args.letters, "epochs": args.epochs,
                    "nb_hidden": args.nb_hidden, "batch_size": args.batch_size,
                    "quantize_weights": args.quantize_weights, "cuda": not args.cpu,
-                   "save_artifacts_for": args.save_artifacts_for},
+                   "save_artifacts_for": args.save_artifacts_for,
+                   "evaluation_metric": args.evaluation_metric},
         report_intermediate_result=nni.report_intermediate_result,
     )
     nni.report_final_result(metrics)

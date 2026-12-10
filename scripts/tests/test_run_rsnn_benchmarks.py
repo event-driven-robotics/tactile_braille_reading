@@ -124,3 +124,65 @@ def test_stop_after_failure_and_preserve_partial_report(setup,tmp_path,monkeypat
     assert called==["interval_0"]
     assert orchestration.read(out/"benchmark_summary.json")["status"]=="INCOMPLETE"
     assert (out/"benchmark_report.zip").is_file()
+
+
+@pytest.fixture
+def legacy_pilot(setup):
+    import numpy as np
+    pilot,data,plan,_=setup
+    plan["metrics_schema_version"]=3
+    orchestration.write(pilot/"experiment_plan.json",plan)
+    (pilot/"scheduler_timing.json").unlink()
+    status=[{**c,"status":"SUCCEEDED","validation_objective":{"default":.5},
+             "exit_code":0} for c in plan["conditions"]]
+    orchestration.write(pilot/"condition_results.json",status)
+    orchestration.write(pilot/"validation_ranking.json",status)
+    for condition in status:
+        folder=pilot/condition["trial_id"]
+        folder.mkdir()
+        for rep in range(1,len(plan["seeds"])+1):
+            n=plan["fixed_parameters"]["epochs"]
+            np.savez(folder/f"braille_reading_rsnn_12_rep_{rep}.npz",
+                     repetition=rep,loss_train=np.ones(n),acc_validation=np.full(n,.5))
+    return pilot,data,plan,status
+
+
+def test_completed_legacy_pilot_without_scheduler_timing(legacy_pilot,capsys):
+    pilot,data,plan,_=legacy_pilot
+    assert orchestration.pilot_dataset(pilot)==(data,plan)
+    assert "scheduler wall timing unavailable" in capsys.readouterr().out
+    assert not (pilot/"scheduler_timing.json").exists()
+
+
+@pytest.mark.parametrize("failure,pattern",[
+    ("missing_ranking","no final validation ranking"),
+    ("incomplete_history","incomplete or conflicting exact histories"),
+    ("wrong_objective","objective disagrees"),
+    ("wrong_ranking","ranking disagrees"),
+    ("running","not successfully finished"),
+    ("modern","non-legacy"),
+    ("explicit_incomplete","not successfully finished"),
+])
+def test_legacy_guard_rejects_unverified_runs(legacy_pilot,failure,pattern):
+    pilot,_,plan,status=legacy_pilot
+    if failure=="missing_ranking":
+        (pilot/"validation_ranking.json").unlink()
+    elif failure=="incomplete_history":
+        next(pilot.glob("*/braille_reading_rsnn_*.npz")).unlink()
+    elif failure=="wrong_objective":
+        for row in status:
+            row["validation_objective"]["default"]=.6
+        orchestration.write(pilot/"condition_results.json",status)
+        orchestration.write(pilot/"validation_ranking.json",status)
+    elif failure=="wrong_ranking":
+        orchestration.write(pilot/"validation_ranking.json",status[:-1])
+    elif failure=="running":
+        status[0]["status"]="RUNNING"
+        orchestration.write(pilot/"condition_results.json",status)
+    elif failure=="modern":
+        plan["metrics_schema_version"]=4
+        orchestration.write(pilot/"experiment_plan.json",plan)
+    elif failure=="explicit_incomplete":
+        orchestration.write(pilot/"scheduler_timing.json",{"status":"INCOMPLETE"})
+    with pytest.raises(ValueError,match=pattern):
+        orchestration.pilot_dataset(pilot)

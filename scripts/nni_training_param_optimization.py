@@ -1,4 +1,4 @@
-"""Launch the G/H learning-rate HPO experiment using NNI's local service."""
+"""Launch G/H learning-rate and optional hidden-neuron HPO using NNI's local service."""
 
 from __future__ import annotations
 
@@ -20,7 +20,10 @@ def parse_arguments(argv=None):
                         default=REPO_ROOT / "data/100Hz/mechanoreceptor_encoded.pkl")
     parser.add_argument("--letters", nargs="+", default=["G", "H"])
     parser.add_argument("--epochs", type=int, default=30)
-    parser.add_argument("--nb-hidden", type=int, default=3)
+    hidden = parser.add_mutually_exclusive_group()
+    hidden.add_argument("--nb-hidden", type=int, default=3, help="Fixed hidden-neuron count (default: 3).")
+    hidden.add_argument("--nb-hidden-choices", nargs="+", type=int,
+                        help="Search over distinct positive hidden-neuron counts.")
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--quantize-weights", type=int, default=8)
     parser.add_argument("--seeds", nargs="+", type=int, default=[42, 43, 44])
@@ -51,6 +54,10 @@ def parse_arguments(argv=None):
     if min(args.epochs, args.nb_hidden, args.batch_size, args.max_trials,
            args.startup_trials, args.concurrency, args.trials_per_gpu) < 1:
         parser.error("Training and scheduling counts must be positive.")
+    if args.nb_hidden_choices is not None and (
+            len(args.nb_hidden_choices) < 2 or min(args.nb_hidden_choices) < 1
+            or len(set(args.nb_hidden_choices)) != len(args.nb_hidden_choices)):
+        parser.error("Provide at least two distinct positive hidden-neuron choices.")
     if not 1 <= args.quantize_weights <= 64:
         parser.error("Quantization must be 1-64 bits.")
     if len(set(args.letters)) < 2 or len(set(args.letters)) != len(args.letters):
@@ -73,17 +80,23 @@ def build_spec(args, group):
         "--repo-root", str(REPO_ROOT), "--group", group,
         "--seeds", *map(str, args.seeds), "--split-seed", str(args.split_seed),
         "--letters", *args.letters, "--epochs", str(args.epochs),
-        "--nb-hidden", str(args.nb_hidden), "--batch-size", str(args.batch_size),
+        "--batch-size", str(args.batch_size),
         "--quantize-weights", str(args.quantize_weights),
         "--save-artifacts-for", args.save_artifacts_for,
     ]
+    search_space = {"learning_rate": {
+        "_type": "loguniform", "_value": [args.min_lr, args.max_lr]}}
+    if args.nb_hidden_choices is None:
+        command.extend(["--nb-hidden", str(args.nb_hidden)])
+    else:
+        search_space["nb_hidden"] = {"_type": "choice", "_value": args.nb_hidden_choices}
+        command.extend(["--nb-hidden-choices", *map(str, args.nb_hidden_choices)])
     if args.cpu:
         command.append("--cpu")
     return {
         "trial_command": shlex.join(command),
         "trial_code_directory": str(REPO_ROOT),
-        "search_space": {"learning_rate": {
-            "_type": "loguniform", "_value": [args.min_lr, args.max_lr]}},
+        "search_space": search_space,
         "tuner_name": "TPE",
         "tuner_args": {"optimize_mode": "maximize", "seed": args.tuner_seed,
                        "tpe_args": {"n_startup_jobs": args.startup_trials,
@@ -98,7 +111,8 @@ def build_spec(args, group):
 
 def main():
     args = parse_arguments()
-    group = "hpo_lr_" + generate_run_id()
+    prefix = "hpo_lr_" if args.nb_hidden_choices is None else "hpo_lr_hidden_"
+    group = prefix + generate_run_id()
     spec = build_spec(args, group)
     print(json.dumps(spec, indent=2))
     if args.dry_run:

@@ -553,7 +553,7 @@ The current implementation supports two e-prop modes, `frenkel` and `bellec`.
   DOI: 10.1109/ISSCC42614.2022.9731734
 
 
-### Learning-rate HPO (NNI)
+### Training-parameter HPO (NNI)
 
 Training-parameter HPO is separate from encoding HPO. Install NNI only in
 an environment used for optimization (NNI 3.0 requires setuptools <81 for
@@ -575,6 +575,25 @@ at most two trials per GPU. Adjust `--gpu-indices`, `--concurrency` and
 `--encoded-data` overrides the default data/100Hz/mechanoreceptor_encoded.pkl.
 `--quick` runs two trials for two epochs with one repetition.
 
+To jointly optimize learning rate and hidden-neuron count, opt in with
+`--nb-hidden-choices` (at least two distinct positive integers). For example:
+
+```bash
+python scripts/nni_training_param_optimization.py --nb-hidden-choices 3 4 5 \
+    --max-trials 150 --startup-trials 24 --concurrency 8 --trials-per-gpu 4 \
+    --dry-run
+```
+
+Remove `--dry-run` to launch when GPU resources are available. The fixed-size
+mode remains the default; `--nb-hidden N` selects a fixed count and cannot be
+combined with `--nb-hidden-choices`. The sampled size is shared across all
+repetitions of a trial and recorded in `hpo_summary.json`. Joint searches
+use `results/hpo_lr_hidden_<run_id>/<trial_id>/` and matching artifact roots.
+TPE may sample the sizes unequally. The larger startup budget in the example
+is optional and does not guarantee balanced coverage. Use separate checkouts
+and available GPU resources if another experiment is still running; do not
+modify the source used by an active experiment.
+
 All learning rates use the same stratified 70/20/10 partition (split seed
 42), with training seeds 42, 43, 44 independently reset per repetition.
 The final NNI objective is the mean of the three best epoch validation
@@ -587,7 +606,8 @@ hyperparameter selection. GPU execution and asynchronous TPE are not
 guaranteed bitwise reproducible. Artifacts are grouped under
 `results/hpo_lr_<run_id>/<trial_id>/` (and corresponding other roots).
 The HPO defaults omit heavyweight checkpoints and traces; normal
-training can be rerun with the chosen learning rate for model export.
+training can be rerun with the chosen learning rate and hidden-neuron count
+for model export.
 Use `--save-artifacts-for best` or `all` if you want checkpoint and trace
 exports during the search itself (larger disk and runtime cost).
 The NNI dashboard defaults to port 8081.

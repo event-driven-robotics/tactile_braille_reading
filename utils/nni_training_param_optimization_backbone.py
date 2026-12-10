@@ -1,4 +1,4 @@
-"""NNI learning-rate trials using the shared training pipeline (no re-encoding)."""
+"""NNI training-parameter trials using the shared training pipeline (no re-encoding)."""
 
 from __future__ import annotations
 
@@ -61,6 +61,8 @@ def train_and_evaluate(*, learning_rate, encoded_data, repo_root, group, trial_i
         raise ValueError("Group and trial ID must be single path components.")
     params = dict(BASELINE)
     params.update(overrides or {})
+    if type(params["nb_hidden"]) is not int or params["nb_hidden"] < 1:
+        raise ValueError("Hidden-neuron count must be a positive integer.")
     params.update(learning_rate=lr, repetitions=len(seeds), seed=seeds[0],
                   validation=True, early_stop_epochs=0)
     for param, folder in (("results_path", "results"), ("model_path", "models"),
@@ -102,13 +104,27 @@ def train_and_evaluate(*, learning_rate, encoded_data, repo_root, group, trial_i
                         rel_tol=0, abs_tol=1e-12):
         raise RuntimeError("Returned best validation score disagrees with repetition metrics.")
     summary = {
-        "learning_rate": lr, "split_seed": split_seed, "seeds": list(seeds),
+        "learning_rate": lr, "nb_hidden": params["nb_hidden"],
+        "split_seed": split_seed, "seeds": list(seeds),
         "objective": final, "test_diagnostics_only": diagnostics,
         "repetitions": completed,
     }
     (result_dir / "hpo_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary, indent=2), flush=True)
     return final
+
+
+def resolve_hidden_count(sampled, fixed, choices):
+    """Require the sampled architecture in joint HPO; retain fixed-size mode."""
+    if choices is None:
+        value = fixed
+    else:
+        value = sampled.get("nb_hidden")
+        if type(value) is not int or value not in choices:
+            raise ValueError(f"Invalid sampled hidden-neuron count: {value!r}; expected {choices}.")
+    if type(value) is not int or value < 1:
+        raise ValueError("Hidden-neuron count must be a positive integer.")
+    return value
 
 
 def main():
@@ -120,7 +136,9 @@ def main():
     parser.add_argument("--split-seed", type=int, required=True)
     parser.add_argument("--letters", nargs="+", required=True)
     parser.add_argument("--epochs", type=int, required=True)
-    parser.add_argument("--nb-hidden", type=int, required=True)
+    hidden = parser.add_mutually_exclusive_group(required=True)
+    hidden.add_argument("--nb-hidden", type=int)
+    hidden.add_argument("--nb-hidden-choices", nargs="+", type=int)
     parser.add_argument("--batch-size", type=int, required=True)
     parser.add_argument("--quantize-weights", type=int, required=True)
     parser.add_argument("--save-artifacts-for", choices=["none", "best", "all"], default="none")
@@ -133,12 +151,13 @@ def main():
         raise RuntimeError("Expected exactly one GPU visible to this NNI trial.")
     print(f"Trial CUDA_VISIBLE_DEVICES: {os.environ.get('CUDA_VISIBLE_DEVICES')}", flush=True)
     sampled = nni.get_next_parameter()
+    nb_hidden = resolve_hidden_count(sampled, args.nb_hidden, args.nb_hidden_choices)
     metrics = train_and_evaluate(
         learning_rate=sampled["learning_rate"], encoded_data=args.encoded_data,
         repo_root=args.repo_root, group=args.group, trial_id=nni.get_trial_id(),
         seeds=args.seeds, split_seed=args.split_seed,
         overrides={"letters": args.letters, "epochs": args.epochs,
-                   "nb_hidden": args.nb_hidden, "batch_size": args.batch_size,
+                   "nb_hidden": nb_hidden, "batch_size": args.batch_size,
                    "quantize_weights": args.quantize_weights, "cuda": not args.cpu,
                    "save_artifacts_for": args.save_artifacts_for},
         report_intermediate_result=nni.report_intermediate_result,

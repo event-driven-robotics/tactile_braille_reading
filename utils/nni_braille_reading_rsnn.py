@@ -1499,8 +1499,10 @@ def run_training(
             validation_acc = None
             selection_split = "training_final"
 
+        test_diagnostics = {}
         test_acc, trues, preds = compute_classification_accuracy(
-            dataset=ds_test, layers=best_layers, params=params)
+            dataset=ds_test, layers=best_layers, params=params,
+            diagnostics=test_diagnostics)
         train_acc = float(train_acc)
         test_acc = float(test_acc)
         if validation_acc is None:
@@ -1522,7 +1524,9 @@ def run_training(
                 'training_accuracy': train_acc,
                 'test_accuracy': test_acc,
                 'training_loss': float(loss_hist_epochs[-1]),
-                **repetition_metric_summary(params, metric_history, accs_hist[1]),
+                **repetition_metric_summary(params, metric_history, accs_hist[1], loss_hist_epochs),
+                'test_accuracy_expected': test_diagnostics["accuracy_expected"],
+                'test_accuracy_discrete': test_diagnostics["accuracy_discrete"],
             })
         selection_acc_repetition.append(selection_acc)
         train_acc_repetition.append(train_acc)
@@ -1628,7 +1632,7 @@ def run_training(
                                 **history_metadata(params, metric_history, accs_hist[1]),
                                 **metric_history,
                                 acc_train=accs_hist[0],
-                                acc_selection=accs_hist[1],
+                                acc_selection=accs_hist[1] if params["validation"] else np.array([]),
                                 acc_validation=accs_hist[1] if params["validation"] else np.array([]),
                                 acc_test=np.array([]),
                                 loss_train=loss_hist_epochs,
@@ -1638,6 +1642,8 @@ def run_training(
                                 ),
                                 test_acc=test_acc,
                                 test_accuracy=test_acc,
+                                test_accuracy_expected=test_diagnostics["accuracy_expected"],
+                                test_accuracy_discrete=test_diagnostics["accuracy_discrete"],
                                 selection_accuracy=selection_acc,
                                 selection_split=selection_split,
                                 val_acc=(

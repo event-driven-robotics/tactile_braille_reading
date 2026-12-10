@@ -64,15 +64,47 @@ def verify_checkout(expected):
     require(not git("status","--porcelain","--untracked-files=normal"), "Worktree must be clean")
 
 
+def verify_legacy_pilot(pilot, plan, status):
+    """Schema v3 predates scheduler timing; final ranking proves scheduler completion."""
+    require(plan.get("metrics_schema_version")==3,
+            "Missing scheduler timing for a non-legacy pilot")
+    ranking_path=pilot/"validation_ranking.json"
+    require(ranking_path.is_file(), "Legacy pilot has no final validation ranking")
+    ranking=read(ranking_path)
+    require(ranking==sorted(status,key=lambda r:-r["validation_objective"]["default"]),
+            "Legacy final ranking disagrees with condition results")
+    _,conditions,rows,issues=monitor.collect(pilot)
+    reps=monitor.repetition_summary(rows,plan)
+    expected={(c["trial_id"],s) for c in plan["conditions"] for s in plan["seeds"]}
+    require(not issues and len(rows)==plan["planned_epochs"] and
+            len(reps)==plan["planned_repetitions"] and
+            {(r["trial_id"],r["seed"]) for r in reps}==expected and
+            all(r["exact_full_budget"] for r in reps),
+            "Legacy pilot has incomplete or conflicting exact histories")
+    require(all(math.isfinite(r["acc_validation"]) and 0<=r["acc_validation"]<=1 for r in rows),
+            "Invalid legacy validation history")
+    for condition in status:
+        scores=[r["best_validation"] for r in reps if r["trial_id"]==condition["trial_id"]]
+        objective=condition["validation_objective"]["default"]
+        require(math.isclose(sum(scores)/len(scores),objective,rel_tol=0,abs_tol=1e-12),
+                "Legacy validation objective disagrees with exact histories")
+    print("Verified completed schema-v3 pilot using final ranking and exact histories; "
+          "scheduler wall timing unavailable.",flush=True)
+
+
 def pilot_dataset(pilot):
     plan = read(pilot/"experiment_plan.json")
     status = read(pilot/"condition_results.json")
-    timing = read(pilot/"scheduler_timing.json")
-    require(timing["status"] == "SUCCEEDED" and status and
-            len(status)==len(plan["conditions"]) and
+    require(status and len(status)==len(plan["conditions"]) and
             {r["trial_id"] for r in status} == {r["trial_id"] for r in plan["conditions"]} and
             all(r["status"] == "SUCCEEDED" for r in status),
             "Pilot has not successfully finished; refusing benchmark launch")
+    timing_path=pilot/"scheduler_timing.json"
+    if timing_path.exists():
+        require(read(timing_path)["status"]=="SUCCEEDED",
+                "Pilot has not successfully finished; refusing benchmark launch")
+    else:
+        verify_legacy_pilot(pilot,plan,status)
     dataset = Path(plan["encoded_data"]).expanduser().resolve()
     require(dataset.is_file(), f"Original encoded dataset missing: {dataset}")
     return dataset, plan

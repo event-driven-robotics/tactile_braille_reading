@@ -463,12 +463,58 @@ Important files include:
 - `figures/<run_id>/*network_activity*.pdf`
 
 The metrics `.npz` files keep epoch-selection history separate from final
-evaluation: `acc_validation` is populated for train/validation/test runs,
-`acc_test` is populated as a per-epoch holdout curve only for train/test runs,
-and `test_accuracy` is the selected model's test result. Predictions, labels,
-and `network_input` all refer to that same test split.
+evaluation: `acc_validation` is populated for train/validation/test runs;
+`acc_test` is empty for new runs because test is not evaluated per epoch.
+`test_accuracy` is the configured evaluation metric of the selected model;
+`test_accuracy_expected` and `test_accuracy_discrete` distinguish uniform
+tie expectation from discrete predictions. Predictions, labels and
+`network_input` refer to the test split.
+
 The trace `.npz` files include `record_mode` metadata and spike/membrane traces
 for later analysis.
+
+### Multiclass training diagnostics (schema v2)
+
+Loss histories: `loss_train` (total), `loss_train_classification` (NLL),
+`loss_train_reg_spikes` and `loss_train_reg_neurons` (weighted terms),
+`reg_train_spikes_raw` and `reg_train_neurons_raw` (unweighted terms), and
+`loss_validation_classification`. Training optimization losses retain the
+mean of batch means; validation is sample-weighted. E-prop reports its
+existing monitoring NLL, not its manual gradient objective; weighted
+regularization terms are zero and unweighted terms are not applicable.
+
+The `train_online_` and `validation_` history prefixes distinguish
+pre-update optimization batches from end-of-epoch validation. Each prefix
+records expected accuracy (micro, macro, per class), class sample counts,
+mean and median true-class margin, mean per-class margin, positive/zero/negative
+margin fractions, mean correct and strongest incorrect scores, mean and
+total incorrect scores, tie fraction, output-silent fraction, hidden spikes
+per sample per neuron, and normalized entropy of softmax(scores).
+Online classification NLL is additionally sample-weighted; validation NLL
+is saved as `loss_validation_classification`. Entropy is a score-based
+ambiguity diagnostic, not a calibrated probability estimate. Per-class
+arrays have shape [epochs_completed, num_classes] and follow `class_labels`.
+Absent classes and nonapplicable e-prop output silence/raw regularization are
+NaN in NPZ and null in JSON. No extra network forward passes are used.
+
+Scores are output spike counts for BPTT and summed membrane-softmax
+probabilities for e-prop, using the configured classification window.
+Expected accuracy assigns 1/k when the true class is one of k exact maximum
+ties, otherwise 0; a unique correct winner gets 1. It is independent of
+discrete prediction sampling for fixed scores. Macro accuracy weights classes
+present in the split equally. Expected-accuracy selection skips tie draws
+and isolates evaluation RNG; discrete exported predictions still follow
+`random_tie_breaking`. Confusion matrices show discrete prediction accuracy.
+Use `--validation --evaluation-metric expected_accuracy` for ordinary
+training or `--evaluation-metric expected_accuracy` for learning-rate HPO.
+Keep legacy early stopping disabled in this mode pending its redesign.
+
+Metadata records the evaluation mode, loss-objective version, score type,
+class order, coefficients, aggregation rules, completed epoch count, and
+first/best epoch. Equal validation maxima select the last epoch. HPO JSON
+summaries retain selected- and final-epoch diagnostics; full histories are
+saved even with `--save_artifacts_for none`. Historical artifacts without
+these fields must not be interpreted as using the normalized L2 objective.
 
 ## Analysis Utilities
 

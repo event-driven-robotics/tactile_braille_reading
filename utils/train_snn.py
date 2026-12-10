@@ -669,7 +669,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             [[train_accuracies], [selection_accuracies]] per epoch
             train_accuracies: list of float, length: epochs (range [0.0, 1.0])
             selection_accuracies: validation accuracies when validation data is
-            supplied, otherwise test/holdout accuracies.
+            supplied, otherwise NaN (no selection accuracy).
         - best_acc_layers : list
             [recurrent_layer, feedforward_layer] copied layer objects
             Contains weights from the epoch with highest validation accuracy
@@ -710,7 +710,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     **Performance Tracking:**
     - Training accuracy computed on full training set after each batch
     - Validation accuracy is computed after each epoch when available
-    - Without validation, test/holdout accuracy is computed after each epoch
+    - Without validation, the final completed epoch is retained without evaluating test
       and therefore is not an unbiased final-test estimate
     - Best model saved based on validation accuracy when validation is supplied
     - Progress displayed via nested tqdm bars (epochs and batches)
@@ -775,8 +775,11 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                            shuffle=True, num_workers=4)
 
     # The optimization loop
-    if params.get("evaluation_metric") == "expected_accuracy" and dataset_validation is None:
-        raise ValueError("Expected-accuracy training requires a validation split.")
+    if params.get("evaluation_metric") == "expected_accuracy":
+        if dataset_validation is None:
+            raise ValueError("Expected-accuracy training requires a validation split.")
+        if params.get("early_stop_epochs", 0) > 0:
+            raise ValueError("Disable legacy early stopping for expected-accuracy training until its policy is reviewed.")
     loss_hist_epochs = []
     accs_hist_epochs = [[], []]
     best_selection_acc_per_epoch = float("-inf")

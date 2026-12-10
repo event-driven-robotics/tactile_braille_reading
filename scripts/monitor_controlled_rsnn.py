@@ -12,6 +12,7 @@ import json
 import math
 from pathlib import Path
 import re
+import zipfile
 from statistics import median, mean
 
 BATCH = re.compile(r"Epoch (\d+)/(\d+), batch (\d+)/(\d+)")
@@ -30,7 +31,9 @@ def read_log(path, seeds):
     rep, last_batch, last_epoch = 0, None, None
     if not path.exists():
         return rows, batch_seconds, epoch_seconds
-    for line in path.read_text(errors="replace").splitlines():
+    for line in path.read_text(errors="replace").splitlines(keepends=True):
+        if not line.endswith("\n"):
+            continue
         if match := SEED.search(line):
             seed = int(match[1])
             if seed not in seeds:
@@ -132,7 +135,7 @@ def collect(run):
                 try:
                     for key, record in reader(path, seeds).items():
                         rows[key] = {**rows.get(key, {}), **record}
-                except (OSError, ValueError, KeyError, EOFError) as exc:
+                except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as exc:
                     issues.append(f"{path.name}: {exc}")
         valid = []
         for (rep, epoch), row in sorted(rows.items()):
@@ -196,7 +199,7 @@ def shadow_stop(rows, classes, min_epochs=15, patience=8):
     return None
 
 
-def replay(rows, plan):
+def replay(rows, plan, min_epochs=15, patience=8):
     """Report hypothetical savings and missed later gains only on full repetitions."""
     groups = {}
     for row in rows:
@@ -212,7 +215,7 @@ def replay(rows, plan):
                r.get("loss_validation_classification") is None or
                r.get("validation_margin_mean") is None for r in curve):
             continue
-        stop = shadow_stop(curve, classes)
+        stop = shadow_stop(curve, classes, min_epochs=min_epochs, patience=patience)
         acc = [r["validation_accuracy_expected"] for r in curve]
         result.append({"trial_id":trial,"repetition":rep,"hypothetical_stop_epoch":stop,
                        "epochs_saved":budget-stop if stop else 0,
@@ -236,14 +239,21 @@ def plots(output, rows, classes):
     import matplotlib.pyplot as plt
     metrics = [
         ("acc_validation", "Validation expected accuracy"),
+        ("train_online_accuracy_expected", "Online training expected accuracy"),
+        ("train_epoch_accuracy_expected", "Fixed-weight training expected accuracy"),
         ("loss_train", "Total training loss"),
         ("loss_train_classification", "Classification NLL"),
         ("loss_train_reg_spikes", "Weighted L1"),
         ("loss_train_reg_neurons", "Weighted L2"),
+        ("loss_validation_classification", "Validation classification NLL"),
         ("validation_margin_mean", "Validation true-class margin"),
+        ("validation_accuracy_expected_macro", "Macro expected validation accuracy"),
         ("validation_tie_fraction", "Validation tie fraction"),
         ("validation_output_silent_fraction", "Output silence fraction"),
         ("validation_hidden_spikes_mean", "Hidden spikes/sample/neuron"),
+        ("timing_epoch_seconds", "Epoch wall-clock seconds"),
+        ("timing_train_evaluation_seconds", "Training evaluation seconds"),
+        ("timing_validation_seconds", "Validation evaluation seconds"),
     ]
     groups = {}
     for r in rows:
@@ -257,7 +267,7 @@ def plots(output, rows, classes):
             if points:
                 x,y = zip(*points)
                 ax.plot(x,y,label=f"{trial}/{seed}",alpha=.7)
-        if key == "acc_validation":
+        if key in {"acc_validation", "train_online_accuracy_expected", "train_epoch_accuracy_expected", "validation_accuracy_expected_macro"}:
             ax.axhline(1/classes,linestyle="--",color="gray",label="Uniform chance")
         ax.set(xlabel="Epoch within repetition",ylabel=label,title=label)
         if len(groups) <= 12:
@@ -273,9 +283,13 @@ def main(argv=None):
     parser.add_argument("--window-minutes",type=float,default=10)
     parser.add_argument("--output",type=Path,help="New analysis directory; never modifies run files.")
     parser.add_argument("--plots",action="store_true")
+    parser.add_argument("--shadow-min-epochs",type=int,default=15)
+    parser.add_argument("--shadow-patience",type=int,default=8)
     args = parser.parse_args(argv)
     if args.window_minutes <= 0 or not math.isfinite(args.window_minutes):
         parser.error("Window must be finite and positive.")
+    if not 2 <= args.shadow_patience <= args.shadow_min_epochs:
+        parser.error("Require 2 <= shadow patience <= minimum epochs.")
     if args.plots and not args.output:
         parser.error("--plots requires --output")
     run = args.run.resolve()
@@ -297,11 +311,17 @@ def main(argv=None):
     if args.output:
         output = args.output.resolve()
         output.mkdir(parents=True,exist_ok=False)
-        shadow = replay(rows,plan)
+        shadow = replay(rows,plan,args.shadow_min_epochs,args.shadow_patience)
+        shadow_summary = {"minimum_epochs":args.shadow_min_epochs,"patience":args.shadow_patience,
+                          "complete_repetitions_with_diagnostics":len(shadow),
+                          "would_stop":sum(r["hypothetical_stop_epoch"] is not None for r in shadow),
+                          "would_miss_later_gain":sum(r["missed_gain"] > 1e-12 for r in shadow),
+                          "epochs_saved":sum(r["epochs_saved"] for r in shadow),
+                          "largest_missed_gain":max((r["missed_gain"] for r in shadow),default=None)}
         write_csv(output/"epochs.csv", rows)
         write_csv(output/"conditions.csv",conditions)
         (output/"summary.json").write_text(json.dumps({"conditions":conditions,"observed_epochs_per_minute":rates,
-            "issues":issues,"shadow_early_stopping":shadow,"planned_epochs":plan["planned_epochs"],
+            "issues":issues,"shadow_early_stopping":shadow,"shadow_summary":shadow_summary,"planned_epochs":plan["planned_epochs"],
             "completed_epochs":len(rows),"classes":plan["fixed_parameters"]["letters"]},indent=2,allow_nan=False)+"\n")
         if args.plots:
             plots(output,rows,len(plan["fixed_parameters"]["letters"]))

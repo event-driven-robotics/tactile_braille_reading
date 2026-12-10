@@ -1223,17 +1223,13 @@ def run_training(
                 syn_rec_hidden_test=syn_rec_hidden_test,
                 syn_rec_readout_test=syn_rec_readout_test,
                 acc_train=acc_train_hist_local if acc_train_hist_local is not None else np.array([]),
-                acc_selection=acc_selection_hist_local if acc_selection_hist_local is not None else np.array([]),
+                acc_selection=acc_selection_hist_local if params["validation"] and acc_selection_hist_local is not None else np.array([]),
                 acc_validation=(
                     acc_selection_hist_local
                     if params["validation"] and acc_selection_hist_local is not None
                     else np.array([])
                 ),
-                acc_test=(
-                    acc_selection_hist_local
-                    if not params["validation"] and acc_selection_hist_local is not None
-                    else np.array([])
-                ),
+                acc_test=np.array([]),
                 loss_train=loss_train_hist_local if loss_train_hist_local is not None else np.array([]),
             )
 

@@ -25,9 +25,9 @@ The previous NNI experiment `tvm4lyk7` is stopped (user confirmation). Its compl
 | D5 | P1 | Done (baseline CI passed) | Expected accuracy and RNG isolation | Sample-weighted exact ties, no draw for selection; discrete predictions separately; deterministic tests for fixed scores |
 | D6 | P1 | Done (baseline CI passed) | Validation-only selection and HPO integration | Best validation epoch and mean-of-repetition maxima; final epoch without validation; no test access during selection; consistent NNI reports |
 | D7 | P1 | Done (baseline CI passed) | Persist metric schema and update offline analysis | Per-repetition NPZ/JSON, variable-length histories, score/metric/objective metadata, lightweight artifact modes; historical input identified |
-| D8 | P2 | Implemented; new CI pending | Review training accuracy cost and API naming | Prefer online pre-update statistics and end-of-epoch evaluation when justified; no full-dataset evaluation per update in new workflow; isolate RNG effects and document changes |
-| D9 | P1 | Baseline CI passed; new CI pending | Full regression and documentation | CPU suite, BPTT/e-prop/STE, numerical validity, RNG, model selection, persistence, offline analysis; review PR |
-| D10 | P2 | Runner prepared; experiment not launched | Controlled full-budget follow-up | Agree settings after D2 and D9; investigate regularization coefficient calibration, margins, tie noise, delayed learning |
+| D8 | P2 | Baseline CI passed; cadence follow-up D11 | Review training accuracy cost and API naming | Prefer online pre-update statistics and end-of-epoch evaluation when justified; no full-dataset evaluation per update in new workflow; isolate RNG effects and document changes |
+| D9 | P1 | Scheduler baseline CI passed; follow-up CI pending | Full regression and documentation | CPU suite, BPTT/e-prop/STE, numerical validity, RNG, model selection, persistence, offline analysis; review PR |
+| D10 | P2 | Six-class grid running | Controlled full-budget follow-up | Agree settings after D2 and D9; investigate regularization coefficient calibration, margins, tie noise, delayed learning |
 
 Update status to Done only when implementation and evidence satisfy acceptance criteria. Record commit hashes and test commands/results below.
 
@@ -125,3 +125,22 @@ No new workstation experiment has been launched in this session. Final export of
 ## D10 scheduling update — 2026-12-10
 
 The workstation reports RTX A6000 (48 GiB nominal) and Quadro RTX 6000 (24 GiB nominal), 24 physical CPU cores / 48 logical CPUs, and 487 GiB available RAM. Isaac Sim is active on GPU 0; leave headroom and do not interrupt it. Added independent subprocess scheduling: `--gpu-indices 0 1 --trials-per-gpu 2` or `--gpu-slots 0:4 1:2`, with default two CPU numerical threads per job. Each condition retains all paired seeds and a single GPU assignment. Slots are dynamically refilled; device, PID, duration, status and worker logs are recorded. An incomplete grid exits nonzero and does not produce a final ranking. Start with four concurrent conditions, then benchmark six (4+2) and optionally eight (5+3) if GPU memory, throughput, and simulator performance permit. VRAM headroom is not proof of compute headroom. The scheduler does not automatically benchmark or reserve VRAM. GPU-model effects can confound cross-condition comparisons; retain assignment metadata and rerun matched conditions on the same hardware if necessary. New scheduling tests added; workstation benchmark and CI verification pending. No experiments launched remotely.
+
+
+## Monitoring and performance follow-up — 2026-12-10
+
+Primary six-class grid launched by user: `controlled_rsnn_20261210_112212_827979_545064` (schema v3, 4+2 GPU slots, 810 epochs). At 11:34:49, 44/810 epochs completed. Both GPUs reported 100% utilization; workers used approximately 1.24 GiB VRAM each. A6000 at 84 C target, Quadro at 74 C; 11:36:01 snapshot showed no active power/thermal slowdown. Counters are cumulative. Keep the active grid unchanged, including queued jobs: updating the source checkout would cause queued workers to use different code. Use a detached analysis worktree.
+
+| ID | Priority | Status | Work item |
+|---|---|---|---|
+| D11 | P1 | Implemented; CI pending | Configurable fixed-weight training evaluation, default every 5 epochs; online expected accuracy every epoch |
+| D12 | P0 | Implemented; CI pending | Incremental per-epoch JSONL, loss/accuracy/activity/timing histories |
+| D13 | P0 | Implemented; CI pending | Read-only live monitor, CSV/JSON export, diagnostic plots for old and new artifacts |
+| D14 | P2 | Instrumentation implemented; benchmark pending | Full-grid wall time and rolling GPU throughput; compare matched concurrency after active grid |
+| D15 | P1 | Deferred to separate agent | Early-stopping redesign; no new stop rule or replay policy in this PR |
+
+Schema v4: acc_train is sample-weighted online expected accuracy. Fixed-weight train_epoch_accuracy and train_epoch_* are separate, with train_epoch_evaluated and NaN/null for skipped epochs. Positive interval evaluates at its multiples and final scheduled epoch; interval 0 disables full-training evaluation during optimization. Final selected-model evaluation unchanged. Legacy early stopping requires interval 1; keep disabled for expected-accuracy training. Validation cadence and objective unchanged. Epoch journals flush each record and contain no test metrics. Timing includes optimization/batch/validation/training-evaluation wall-clock durations, not isolated GPU kernel times.
+
+Current run must finish on its original revision (scheduler baseline `7d5af29b814c49e1ca14168156220e1c0796e394`, Health Check succeeded). New monitor can read its logs and completed NPZs without changing that revision. Full diagnostic values for old incomplete repetitions cannot be reconstructed. Benchmark current versus future cadence only on matched configurations. All new code remains in PR #12; actual follow-up CI and workstation benchmarking still to verify.
+
+Early stopping is deliberately deferred. See [handover](early_stopping_handover.md) for a separate-agent task.

@@ -811,6 +811,9 @@ def train(params: dict, dataset: TensorDataset, layers: list,
         online_metrics = ClassificationMetrics(eprop=params['eprop']) if metric_history is not None else None
         # Sample-weighted online expected accuracy, without extra inference.
         online_correctness_sum = 0.0
+        batch_seconds = []
+        previous_batch_end = time.perf_counter()
+        optimization_started = previous_batch_end
         pbar_batches = tqdm(generator, position=2,
                             total=len(generator), leave=False)
         for batch_index, (x_local, y_local) in enumerate(pbar_batches, start=1):
@@ -1054,11 +1057,15 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 batch_status,
                 batch_loss,
             )
+            batch_end = time.perf_counter()
+            batch_seconds.append(batch_end - previous_batch_end)
+            previous_batch_end = batch_end
 
             # Free up memory by deleting large intermediate tensors
             # del spk_rec_readout, recs, spk_rec_hidden, m, am
             # if not params["eprop"]:
             # del log_p_y, reg_loss
+        optimization_seconds = time.perf_counter() - optimization_started
         mean_loss_per_epoch = np.mean(loss_hist_batches)
         loss_hist_epochs.append(mean_loss_per_epoch)
         online_accuracy = online_correctness_sum / epoch_samples
@@ -1148,6 +1155,10 @@ def train(params: dict, dataset: TensorDataset, layers: list,
         if metric_history is not None:
             append_history(metric_history, {
                 "timing_epoch_seconds": time.perf_counter() - epoch_started,
+                "timing_optimization_seconds": optimization_seconds,
+                "timing_batch_mean_seconds": float(np.mean(batch_seconds)),
+                "timing_batch_median_seconds": float(np.median(batch_seconds)),
+                "timing_batch_count": len(batch_seconds),
                 "timing_train_evaluation_seconds": train_eval_seconds,
                 "timing_validation_seconds": validation_seconds,
             })

@@ -262,6 +262,8 @@ def parse_arguments(argv=None):
                         help='Symmetric weight quantization (1-64 bits; 1 is binary). '
                              'Default: None (disabled); bare flag means 8. '
                              'Use None to disable when resuming.')
+    parser.add_argument('--weight-telemetry', action='store_true', default=False,
+                        help='Opt-in epoch master/effective weight-change diagnostics')
     parser.add_argument('--train-eval-interval', '--train_eval_interval', dest='train_eval_interval',
                         type=int, default=5, help='Full training-set evaluation every N epochs; 0 disables it')
     parser.add_argument('--evaluation-metric', '--evaluation_metric', dest='evaluation_metric',

@@ -194,3 +194,40 @@ def test_selects_earlier_best_validation_epoch(cpu_loaders, monkeypatch):
     for name, value in training.save_weights(best).items():
         np.testing.assert_array_equal(value, snapshots[0][name])
     assert not np.array_equal(snapshots[0]["out_weights"], snapshots[-1]["out_weights"])
+
+
+def test_expected_accuracy_train_evaluation_cadence_preserves_optimization(cpu_loaders, monkeypatch):
+    """Skipping training inference must not alter seeded CPU optimization or validation."""
+    train_set, val_set, test_set = _dataset(), _dataset(), _dataset()
+    actual_accuracy = training.compute_classification_accuracy
+    counts = {"train": 0, "validation": 0}
+
+    def observe_accuracy(dataset, layers, params, **kwargs):
+        assert dataset is not test_set
+        counts["train" if dataset is train_set else "validation"] += 1
+        return actual_accuracy(dataset, layers, params, **kwargs)
+
+    monkeypatch.setattr(training, "compute_classification_accuracy", observe_accuracy)
+    results = []
+    for interval, expected_train_calls in [(0, 0), (1, 3), (5, 1)]:
+        params = _params("bptt", 4)
+        params.update(epochs=3, train_eval_interval=interval,
+                      evaluation_metric="expected_accuracy", random_tie_breaking=True)
+        counts.update(train=0, validation=0)
+        history = {}
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(7)
+            losses, accuracy, best, _, _ = training.build_and_train(
+                params, train_set, test_set, resume_weights=_weights(),
+                ds_validation=val_set, metric_history=history,
+            )
+        assert counts == {"train": expected_train_calls, "validation": 3}
+        mask = np.asarray(history["train_epoch_evaluated"], dtype=bool)
+        assert int(mask.sum()) == expected_train_calls
+        assert np.isnan(np.asarray(history["train_epoch_accuracy"])[~mask]).all()
+        results.append((losses, accuracy, training.save_weights(best)))
+    for losses, accuracy, weights in results[1:]:
+        np.testing.assert_array_equal(losses, results[0][0])
+        np.testing.assert_array_equal(accuracy, results[0][1])
+        for name, value in weights.items():
+            np.testing.assert_array_equal(value, results[0][2][name])

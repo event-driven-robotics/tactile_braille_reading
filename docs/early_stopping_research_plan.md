@@ -3,7 +3,7 @@
 **Updated:** 2026-12-10  
 **Branch:** `feature/rsnn-early-stopping`  
 **Starting revision:** `7d5af29b814c49e1ca14168156220e1c0796e394` (schema v3; [passing Health Check](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/48523888672))  
-**Status:** ES0–ES1 approved and initialized; ES2–ES4 initial offline implementation committed; verification pending. No active stopping policy approved.
+**Status:** ES0–ES1 approved and initialized; ES2–ES4 initial offline implementation committed; 10 targeted tests passed locally; data validation pending. No active stopping policy approved.
 
 ## Purpose and scope
 
@@ -31,7 +31,7 @@ Update this table on every substantive research commit. Mark a milestone Done on
 | ES1 | Done | Isolated branch from passing revision; this living tracker and decisions recorded. |
 | ES2 | Initial implementation; verification pending | Read-only adapters for historical exports and schema-v3/v4 histories; strict completeness, provenance, metric semantics, no test-data inputs; causal replay engine. |
 | ES3 | Initial implementation; verification pending | Research-only policies P0–P5, explicit state and decisions, bounded parameter grid, no imports from live training. |
-| ES4 | Initial tests added; verification pending | Synthetic regression tests including delayed learning, multiclass imbalance, missing values, nonfinite metrics, independent state and prefix invariance. Run CPU tests and record results. |
+| ES4 | Initial 10 tests passed locally; broader coverage pending | Synthetic regression tests including delayed learning, multiclass imbalance, missing values, nonfinite metrics, independent state and prefix invariance. Run CPU tests and record results. |
 | ES5 | Partial evidence | Historical tvm4lyk7 replay; request final export; distinguish noise and old objective; stress test, not primary calibration. |
 | ES6 | Waiting for data | Six-class pilot replay, characterize learning and late recovery, quantify savings/regret/false stops, class and seed effects, threshold sensitivity. |
 | ES7 | Not started | Freeze one candidate and thresholds after pilot screening; document alternatives and tradeoffs. |
@@ -124,3 +124,7 @@ Implement ES2: define validated, versioned observation/trajectory records and a 
 ## Initial offline implementation (2026-12-10)
 
 Added the pure prefix decision engine, historical ZIP and controlled NPZ adapters, prespecified small policy grid, JSON replay reports, and synthetic regression tests. No training imports or changes. P5 tests persistent uniform output with a conservative guard; it is not a proof of irreversible inactivity. Missing diagnostics protect against stopping; the legacy comparator is only eligible for legacy accuracy. No active runtime policy approved. Initial implementation deliberately does not yet include CSV monitor adapters, full per-class/seed uncertainty summaries, held-out calibration, or plots. These remain follow-up work. Run `python -m pytest scripts/tests/test_early_stopping.py scripts/tests/test_analyze_early_stopping.py -q` and `python scripts/analyze_early_stopping.py --historical /path/to/snapshot.zip --output /tmp/es_replay` from the isolated worktree. Tests/CI not yet verified at commit time.
+
+## Local verification (2026-12-10)
+
+User reported `python -m pytest scripts/tests/test_early_stopping.py scripts/tests/test_analyze_early_stopping.py -v` on the isolated workstation worktree: **10 passed, 1 warning in 0.22 s** (Python 3.12.3, pytest 9.2.0). Warning is a typeguard `ast.Str` deprecation, not a stopping-policy failure. This verifies initial synthetic tests, not empirical reliability, all planned tests, or full CI. User deleted the previous export ZIPs; recreate a validation/training-only snapshot using `read_nni_database` and `read_local` from `scripts/analyze_training_hpo.py`, pointing to the original results directory and read-only NNI SQLite DB. Controlled replay can read successful conditions directly from the original results directory without modifying it; write reports elsewhere. No active stopping approved.

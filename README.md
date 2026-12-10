@@ -550,9 +550,22 @@ expected validation accuracy, no early stopping and the same paired seeds.
 This makes 9 conditions, 27 repetitions and 810 planned epochs.
 The L2=0 arm still includes the fixed L1 penalty. Adjust grid arguments,
 class order, hidden size, epochs, quantization or seeds as needed; use
-`--help` for options. Runs execute sequentially on the selected GPU (or
-`--cpu`). Dry runs print the plan without launching training or writing
-results.
+`--help` for options. By default, one condition runs on one visible GPU (or `--cpu`). Dry runs
+print the plan without launching training or writing results. For multiple GPUs,
+use `--gpu-indices 0 1 --trials-per-gpu 2` (four concurrent conditions), or
+`--gpu-slots 0:4 1:2` (six concurrent conditions, asymmetric capacity).
+`--threads-per-job 2` limits numerical-library/PyTorch CPU threads per worker;
+`--cpu --cpu-jobs 2` enables CPU-only parallel execution. GPU indices refer
+to PCI bus ordering by default; an inherited `CUDA_VISIBLE_DEVICES` mask is
+respected. Each condition, including its paired seeds, runs in a fresh process
+with one visible GPU. The scheduler records device assignment, worker PID,
+status, elapsed time and separate worker logs. Failed conditions do not enter
+a final ranking; other conditions may finish and an incomplete grid exits
+nonzero. Ctrl-C/SIGTERM cleans up owned process groups. Benchmark memory and
+throughput before increasing concurrency; capacity is a user-provided limit,
+not an automatic memory reservation. Different GPU models can affect timings
+and numerical reproducibility, so hardware-sensitive comparisons may require
+repetition on the same GPU.
 
 The new `results/controlled_rsnn_*/` directory contains the experiment
 plan, per-condition status and validation-only ranking, plus existing

@@ -16,7 +16,7 @@ BASELINE = {
     "batch_size": 128, "quantize_weights": 8, "lower_bound": -1.0,
     "linear_decay": True, "eprop": False, "random_tie_breaking": True,
     "encoding_type": "mechanoreceptor", "validation": True,
-    "early_stop_epochs": 0, "train_eval_interval": 5, "save_artifacts_for": "none", "cuda": True,
+    "early_stop_epochs": 0, "train_eval_interval": 0, "save_artifacts_for": "none", "cuda": True,
 }
 
 
@@ -108,7 +108,7 @@ def train_and_evaluate(*, learning_rate, encoded_data, repo_root, group, trial_i
         "loss_objective_version": "eprop_monitoring" if params.get("eprop") else "bptt_batch_mean_l2_v2",
         "metrics_schema_version": 4,
         "training_accuracy_aggregation": "online_sample_mean_expected_accuracy",
-        "train_eval_interval": params.get("train_eval_interval", 5),
+        "train_eval_interval": params["train_eval_interval"],
         "objective": final, "test_diagnostics_only": diagnostics,
         "repetitions": completed,
     }
@@ -131,8 +131,8 @@ def main():
     parser.add_argument("--quantize-weights", type=int, required=True)
     parser.add_argument("--evaluation-metric", choices=["legacy_accuracy", "expected_accuracy"], default="legacy_accuracy")
     parser.add_argument("--save-artifacts-for", choices=["none", "best", "all"], default="none")
-    parser.add_argument("--train-eval-interval", type=int, default=5,
-                        help="Full training-set evaluation every N epochs; 0 disables it")
+    parser.add_argument("--train-eval-interval", type=int, default=0,
+                        help="Full training-set evaluation every N epochs; default 0 disables it during HPO")
     parser.add_argument("--cpu", action="store_true")
     args = parser.parse_args()
     import nni

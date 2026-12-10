@@ -113,7 +113,7 @@ def history_metadata(params, history, selection_history):
     valid_selection = params.get("validation", False) and len(selection_history) > 0
     best = np.flatnonzero(np.asarray(selection_history) == np.max(selection_history)) if valid_selection else []
     return {
-        "metrics_schema_version": 3,
+        "metrics_schema_version": 4,
         "loss_objective_version": "eprop_monitoring" if params.get("eprop") else "bptt_batch_mean_l2_v2",
         "score_type": "summed_membrane_softmax" if params.get("eprop") else "output_spike_count",
         "evaluation_metric": params.get("evaluation_metric", "legacy_accuracy"),
@@ -121,7 +121,8 @@ def history_metadata(params, history, selection_history):
         "class_labels": list(params.get("letters", [])),
         "classification_window_steps": int(params.get("delayed_output") or 0),
         "training_loss_aggregation": "mean_of_batch_means",
-        "training_accuracy_aggregation": "full_training_set_at_epoch_end",
+        "training_accuracy_aggregation": "online_sample_mean_expected_accuracy",
+        "train_eval_interval": int(params.get("train_eval_interval", 1)),
         "validation_loss_aggregation": "sample_mean",
         "reg_spikes_coefficient": float(params.get("reg_spikes", 0.0)),
         "reg_neurons_coefficient": float(params.get("reg_neurons", 0.0)),
@@ -160,3 +161,53 @@ def repetition_metric_summary(params, history, selection_history, loss_history=N
             name: clean(values[-1]) for name, values in histories.items() if values
         },
     }
+
+
+def json_safe(value):
+    """Convert NumPy scalars and unavailable metrics to strict JSON values."""
+    if isinstance(value, dict):
+        return {key: json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, np.ndarray)):
+        return [json_safe(item) for item in value]
+    if isinstance(value, np.generic):
+        return json_safe(value.item())
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
+def epoch_record(epoch, history, loss, online_accuracy, validation_accuracy):
+    """One epoch-aligned record, with no test data."""
+    return json_safe({
+        "epoch": epoch,
+        "loss_train": loss,
+        "acc_train": online_accuracy,
+        "acc_validation": validation_accuracy,
+        **{name: values[-1] for name, values in history.items() if values},
+    })
+
+
+def epoch_jsonl_writer(path, params, repetition, seed=None):
+    """Single-writer append-only journal; readers may ignore a partial final line."""
+    import json
+    from pathlib import Path
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    metadata = {
+        "metrics_schema_version": 4,
+        "repetition": repetition,
+        "seed": seed,
+        "class_labels": list(params.get("letters", [])),
+        "evaluation_metric": params.get("evaluation_metric", "legacy_accuracy"),
+        "train_eval_interval": params.get("train_eval_interval", 1),
+    }
+    # Never append to an older repetition from a previous run.
+    with path.open("x"):
+        pass
+
+    def append(record):
+        line = json.dumps(json_safe({**metadata, **record}), allow_nan=False)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+            handle.flush()
+    return append

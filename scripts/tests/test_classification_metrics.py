@@ -33,6 +33,13 @@ def test_multiclass_noncontiguous_ties_and_unequal_batches():
     assert result["accuracy_expected_per_class"] == pytest.approx([.5, 0., .5, .25])
     assert result["class_sample_count"] == [2, 1, 1, 1]
     assert result["margin_mean_per_class"] == pytest.approx([-1., -2., 0., 0.])
+    assert result["margin_median_per_class"] == pytest.approx([-1., -2., 0., 0.])
+    assert result["margin_positive_fraction_per_class"] == pytest.approx([.5, 0., 0., 0.])
+    margins = np.array([2., 0., -4., 0., -2.])
+    assert result["margin_p10"] == pytest.approx(np.percentile(margins,10))
+    assert result["margin_p25"] == pytest.approx(np.percentile(margins,25))
+    nll = torch.nn.functional.cross_entropy(scores, labels, reduction="none").detach().numpy()
+    assert result["loss_classification_per_class"] == pytest.approx([nll[labels.numpy()==i].mean() for i in range(4)])
     assert result["margin_mean"] == pytest.approx(-.8)
     assert result["margin_median"] == 0.
     assert result["margin_positive_fraction"] == pytest.approx(.2)
@@ -61,6 +68,10 @@ def test_uniform_scores_chance_nll_and_absent_classes(classes):
     assert result["output_silent_fraction"] == 1.
     assert result["hidden_spikes_mean"] == 0.
     assert np.isnan(result["accuracy_expected_per_class"][1:]).all()
+    assert result["loss_classification_per_class"][0] == pytest.approx(np.log(classes))
+    assert np.isnan(result["loss_classification_per_class"][1:]).all()
+    assert np.isnan(result["margin_median_per_class"][1:]).all()
+    assert np.isnan(result["margin_positive_fraction_per_class"][1:]).all()
 
 
 def test_nonfinite_and_empty_are_rejected():

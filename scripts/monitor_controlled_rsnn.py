@@ -306,6 +306,12 @@ def main(argv=None):
     print(f"Progress: {len(rows)}/{plan['planned_epochs']} epochs")
     rates = throughput(rows,args.window_minutes)
     print(f"Observed epochs/min over last {args.window_minutes:g} min: {rates}; total={sum(rates.values()):.2f}")
+    timing_path = run / "scheduler_timing.json"
+    timing = json.loads(timing_path.read_text()) if timing_path.exists() else {}
+    full_grid_rate = None
+    if timing.get("status") == "SUCCEEDED" and len(rows) == plan["planned_epochs"] and timing.get("wall_seconds", 0) > 0:
+        full_grid_rate = 60 * len(rows) / timing["wall_seconds"]
+        print(f"Complete grid throughput (including startup and artifact overhead): {full_grid_rate:.2f} epochs/min")
     for issue in issues:
         print("Read warning:",issue)
     if args.output:
@@ -321,6 +327,7 @@ def main(argv=None):
         write_csv(output/"epochs.csv", rows)
         write_csv(output/"conditions.csv",conditions)
         (output/"summary.json").write_text(json.dumps({"conditions":conditions,"observed_epochs_per_minute":rates,
+            "scheduler_timing":timing,"full_grid_epochs_per_minute":full_grid_rate,
             "issues":issues,"shadow_early_stopping":shadow,"shadow_summary":shadow_summary,"planned_epochs":plan["planned_epochs"],
             "completed_epochs":len(rows),"classes":plan["fixed_parameters"]["letters"]},indent=2,allow_nan=False)+"\n")
         if args.plots:

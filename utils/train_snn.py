@@ -159,6 +159,18 @@ def _file_only_during_training(func):
     return wrapped
 
 
+def hidden_spike_regularizers(hidden_spikes: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return L1 and squared mean-count L2 for hidden spikes [batch, time, neuron].
+
+    L1 averages spike counts across samples and neurons. L2 squares each
+    neuron's mean spike count across samples, then averages over neurons.
+    Normalizing before squaring removes the quadratic batch-size dependence.
+    Both quantities retain gradients and use the full recorded sequence.
+    """
+    spike_counts = hidden_spikes.sum(dim=1)
+    return spike_counts.mean(), spike_counts.mean(dim=0).square().mean()
+
+
 def _normalize_eprop_mode(mode: str) -> str:
     alias_map = {
         'experimental': 'frenkel',
@@ -587,7 +599,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             If False, uses BPTT (backpropagation through time)
         - 'delayed_output' : int or None
             For e-prop: number of final timesteps to use for gradient computation
-            For BPTT: ignored (uses all timesteps)
+            For BPTT: uses the final configured timesteps for classification
             If None or 0, uses all timesteps for both algorithms
         - 'gamma' : float
             Surrogate gradient scale factor (typically 15.0)
@@ -598,7 +610,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             Applied to hidden layer only: reg_spikes * mean(sum(spikes_hidden))
         - 'reg_neurons' : float
             L2 regularization coefficient for per-neuron spike activity
-            Applied to hidden layer: reg_neurons * mean(sum(sum(spikes_hidden, dim=time), dim=batch)^2)
+            Applied to hidden layer: reg_neurons * mean(mean(sum(spikes_hidden, dim=time), dim=batch)^2)
 
         Weight Quantization:
         - 'quantize_weights' : int or None
@@ -668,7 +680,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     - Spike counts summed over time, then log-softmax applied
     - NLLLoss averages over the batch; time is combined in the class scores
     - Adds L1 regularization on total spikes: reg_spikes * mean(sum(spikes))
-    - Adds L2 regularization on per-neuron spikes: reg_neurons * mean((sum_per_neuron)^2)
+    - Adds L2 regularization on per-neuron spikes: reg_neurons * mean((mean_spike_count_per_neuron)^2)
     - Standard backpropagation via loss.backward()
 
     For E-prop:
@@ -876,25 +888,16 @@ def train(params: dict, dataset: TensorDataset, layers: list,
 
                 log_p_y = log_softmax_fn(summed_spikes)
 
-                # Here we can set up our regularizer loss
-                # reg_loss = params['reg_spikes']*torch.mean(torch.sum(spks1,1)) # L1 loss on spikes per neuron (original)
-                # L1 loss on total number of spikes (hidden layer 1)
-                reg_loss = params['reg_spikes'] * \
-                    torch.mean(torch.sum(spk_rec_hidden, 1))
-                # L1 loss on total number of spikes (output layer)
-                # reg_loss += params['reg_spikes']*torch.mean(torch.sum(spk_rec_readout, 1))
-                train_logger.debug(f"L1: {reg_loss}")
-                # reg_loss += params['reg_neurons']*torch.mean(torch.sum(torch.sum(spks1,dim=0),dim=0)**2) # e.g., L2 loss on total number of spikes (original)
-                # L2 loss on spikes per neuron (hidden layer 1)
-                reg_loss += params['reg_neurons'] * \
-                    torch.mean(
-                        torch.sum(torch.sum(spk_rec_hidden, dim=0), dim=0)**2)
-                # L2 loss on spikes per neuron (output layer)
-                # reg_loss += params['reg_neurons'] * \
-                #     torch.mean(torch.sum(torch.sum(spk_rec_readout, dim=0), dim=0)**2)
-                train_logger.debug(f"L1 + L2: {reg_loss}")
-                # Here we combine supervised loss and the regularizer
-                loss_val = loss_fn(log_p_y, y_local) + reg_loss
+                # Regularize hidden spike counts over the full sequence.
+                spike_count_l1, mean_neuron_spike_count_l2 = hidden_spike_regularizers(
+                    spk_rec_hidden)
+                classification_loss = loss_fn(log_p_y, y_local)
+                spike_regularization_loss = params['reg_spikes'] * spike_count_l1
+                neuron_regularization_loss = params['reg_neurons'] * mean_neuron_spike_count_l2
+                reg_loss = spike_regularization_loss + neuron_regularization_loss
+                train_logger.debug("L1: %s; L2: %s", spike_regularization_loss,
+                                   neuron_regularization_loss)
+                loss_val = classification_loss + reg_loss
                 # BPTT: standard backpropagation
                 loss_val.backward()
 

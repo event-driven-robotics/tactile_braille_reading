@@ -1,0 +1,271 @@
+"""Validate and analyze a schema-v1 controlled RSNN research ZIP, without training.
+
+Only exact full-budget repetitions contribute to scientific comparisons.
+Partial snapshots require --allow-incomplete. No test outcomes are read.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+import csv
+import hashlib
+import itertools
+import json
+import math
+from pathlib import Path
+from statistics import mean, stdev, median
+import zipfile
+
+EXACT = {"npz", "journal"}
+MEMBERS = {"experiment_plan.json", "conditions.json", "repetitions.json", "epochs.jsonl", "issues.json"}
+SCALARS = (
+    "acc_validation", "validation_accuracy_expected_macro",
+    "loss_validation_classification", "validation_margin_mean", "validation_margin_median",
+    "validation_margin_p10", "validation_margin_p25", "validation_margin_positive_fraction",
+    "validation_tie_fraction", "validation_output_silent_fraction", "validation_hidden_spikes_mean",
+    "validation_score_correct_mean", "validation_score_incorrect_max_mean",
+    "validation_score_incorrect_mean", "validation_score_incorrect_total_mean",
+    "validation_predictive_entropy_normalized", "loss_train", "loss_train_classification",
+    "loss_train_reg_spikes", "loss_train_reg_neurons", "reg_train_spikes_raw",
+    "reg_train_neurons_raw", "train_online_accuracy_expected", "train_epoch_accuracy_expected",
+)
+CLASS_METRICS = ("validation_accuracy_expected_per_class", "validation_margin_mean_per_class",
+                 "validation_loss_classification_per_class", "validation_margin_median_per_class",
+                 "validation_margin_positive_fraction_per_class", "validation_class_sample_count")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def strict_json(data):
+    def invalid(value):
+        raise ValueError(f"Nonfinite JSON constant {value}")
+    return json.loads(data, parse_constant=invalid)
+
+
+def identity(*parts):
+    return json.dumps(list(parts), separators=(",", ":"))
+
+
+def exact_value(row, key):
+    if row.get("metric_sources", {}).get(key, row.get("source")) not in EXACT:
+        return None
+    return row.get(key)
+
+
+def number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def describe(values):
+    values = [v for v in values if number(v)]
+    return {"n": len(values), "mean": mean(values) if values else None,
+            "sd": stdev(values) if len(values) > 1 else None,
+            "min": min(values) if values else None, "max": max(values) if values else None}
+
+
+def load_archive(path):
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        require(len(names) == len(set(names)) and set(names) == MEMBERS | {"manifest.json"},
+                "Unexpected or duplicate archive members")
+        manifest = strict_json(archive.read("manifest.json"))
+        require(manifest["export_schema_version"] == 1 and manifest["kind"] == "controlled",
+                "Expected controlled research export schema v1")
+        require(set(manifest["sha256"]) == MEMBERS, "Incomplete checksum manifest")
+        payload = {}
+        for name in MEMBERS:
+            raw = archive.read(name)
+            require(hashlib.sha256(raw).hexdigest() == manifest["sha256"][name],
+                    f"Checksum mismatch: {name}")
+            payload[name] = ([strict_json(line) for line in raw.splitlines() if line.strip()]
+                             if name.endswith(".jsonl") else strict_json(raw))
+    return (manifest, payload["experiment_plan.json"], payload["conditions.json"],
+            payload["repetitions.json"], payload["epochs.jsonl"], payload["issues.json"])
+
+
+def analyze(path, allow_incomplete=False):
+    manifest, plan, conditions, repetitions, rows, issues = load_archive(path)
+    exp = manifest["experiment_id"]
+    fixed, seeds = plan["fixed_parameters"], plan["seeds"]
+    budget, labels = fixed["epochs"], fixed["letters"]
+    require(fixed["evaluation_metric"] == "expected_accuracy" and fixed["validation"]
+            and not fixed.get("early_stop_epochs"), "Expected full-budget expected-accuracy grid")
+    require(isinstance(budget, int) and budget > 0 and len(labels) >= 2
+            and len(set(labels)) == len(labels) and seeds and len(set(seeds)) == len(seeds),
+            "Invalid planned budget, classes or seeds")
+    by_trial = {c["trial_id"]: c for c in conditions}
+    require(len(by_trial) == len(conditions) == manifest["condition_count"], "Duplicate/missing conditions")
+    require(len({(c["learning_rate"], c["reg_neurons"]) for c in conditions}) == len(conditions),
+            "Duplicate factor cells")
+    require(plan["planned_epochs"] == len(conditions)*len(seeds)*budget
+            and plan["planned_repetitions"] == len(conditions)*len(seeds), "Plan totals inconsistent")
+    require(len(rows) == manifest["observed_epochs"] and len(repetitions) == manifest["observed_repetitions"],
+            "Manifest observation counts inconsistent")
+    groups, seen = defaultdict(list), set()
+    for r in rows:
+        t, rep, ep = r["trial_id"], r["repetition"], r["epoch"]
+        require(t in by_trial and isinstance(rep, int) and 1 <= rep <= len(seeds)
+                and isinstance(ep, int) and 1 <= ep <= budget, "Unknown trial/repetition/epoch")
+        rid, eid = identity(exp,t,rep), identity(exp,t,rep,ep)
+        require(r["experiment_id"] == exp and r["repetition_id"] == rid and r["epoch_id"] == eid
+                and eid not in seen and r["seed"] == seeds[rep-1], f"Identity conflict: {eid}")
+        require(r.get("learning_rate") == by_trial[t]["learning_rate"]
+                and r.get("reg_neurons") == by_trial[t]["reg_neurons"], f"Factor mismatch: {eid}")
+        seen.add(eid)
+        groups[rid].append(r)
+    declared = {r["repetition_id"]: r for r in repetitions}
+    require(len(declared) == len(repetitions) and declared.keys() == groups.keys(),
+            "Repetition index does not match epochs")
+    accepted, exclusions, per_class, curves = [], [], [], []
+    loss_residuals, gaps = [], []
+    for rid, curve in sorted(groups.items()):
+        curve.sort(key=lambda r:r["epoch"])
+        first = curve[0]
+        trial, seed = first["trial_id"], first["seed"]
+        declaration = declared[rid]
+        require(declaration["trial_id"] == trial and declaration["seed"] == seed
+                and declaration["observed_epochs"] == len(curve)
+                and declaration["planned_epochs"] == budget, f"Repetition metadata mismatch: {rid}")
+        exact = ([r["epoch"] for r in curve] == list(range(1,budget+1))
+                 and all(r.get("source") in EXACT and not r.get("exact_conflict")
+                         and number(exact_value(r,"acc_validation")) for r in curve))
+        require(bool(declaration["exact_full_budget"]) == exact, f"Completeness flag mismatch: {rid}")
+        if not exact:
+            exclusions.append({"repetition_id":rid,"reason":"incomplete or nonexact","epochs":len(curve)})
+            continue
+        for r in curve:
+            a = exact_value(r,"acc_validation")
+            expected = exact_value(r,"validation_accuracy_expected")
+            require(0 <= a <= 1 and number(expected) and math.isclose(a, expected, abs_tol=1e-12),
+                    f"Expected accuracy disagreement: {r['epoch_id']}")
+            require(r.get("class_labels") == labels and r.get("evaluation_metric") == "expected_accuracy"
+                    and r.get("loss_objective_version") == plan["loss_objective_version"],
+                    f"Metric semantics mismatch: {r['epoch_id']}")
+            loss_keys = ("loss_train","loss_train_classification","loss_train_reg_spikes","loss_train_reg_neurons")
+            terms = [exact_value(r,k) for k in loss_keys]
+            require(all(number(v) for v in terms), f"Missing loss decomposition: {r['epoch_id']}")
+            residual = abs(terms[0]-sum(terms[1:]))
+            require(math.isclose(terms[0],sum(terms[1:]),rel_tol=1e-9,abs_tol=1e-10),
+                    f"Loss decomposition mismatch: {r['epoch_id']}")
+            loss_residuals.append(residual)
+            online, frozen = (exact_value(r,k) for k in ("train_online_accuracy_expected","train_epoch_accuracy_expected"))
+            if number(online) and number(frozen):
+                gaps.append(frozen-online)
+            counts = exact_value(r,"validation_class_sample_count")
+            acc = exact_value(r,"validation_accuracy_expected_per_class")
+            require(isinstance(counts,list) and isinstance(acc,list) and len(counts)==len(acc)==len(labels)
+                    and all(isinstance(n,int) and n>=0 for n in counts) and sum(counts)>0,
+                    f"Invalid class coverage: {r['epoch_id']}")
+            require(all(number(v) and 0<=v<=1 for n,v in zip(counts,acc) if n)
+                    and math.isclose(sum(n*v for n,v in zip(counts,acc) if n)/sum(counts),a,abs_tol=1e-12),
+                    f"Class accuracy disagreement: {r['epoch_id']}")
+            curves.append({"trial_id":trial,"seed":seed,"epoch":r["epoch"],
+                           **{k:exact_value(r,k) for k in SCALARS}})
+        best = max(curve,key=lambda r:(r["acc_validation"],r["epoch"]))
+        final = curve[-1]
+        first_best = next(r["epoch"] for r in curve if r["acc_validation"]==best["acc_validation"])
+        result = {"repetition_id":rid,"trial_id":trial,"seed":seed,"gpu":by_trial[trial].get("gpu"),
+                  "learning_rate":by_trial[trial]["learning_rate"],"reg_neurons":by_trial[trial]["reg_neurons"],
+                  "first_best_epoch":first_best,"selected_epoch":best["epoch"],"budget":budget}
+        for phase,r in (("selected",best),("final",final)):
+            result.update({phase+"_"+k:exact_value(r,k) for k in SCALARS})
+            for i,label in enumerate(labels):
+                record = {"trial_id":trial,"seed":seed,"phase":phase,"label":label}
+                for key in CLASS_METRICS:
+                    values = exact_value(r,key)
+                    require(values is None or isinstance(values,list) and len(values)==len(labels),
+                            f"Class vector shape mismatch: {rid}/{key}")
+                    record[key]=values[i] if values is not None else None
+                per_class.append(record)
+        accepted.append(result)
+    by_cell = defaultdict(dict)
+    for r in accepted:
+        by_cell[r["trial_id"]][r["seed"]]=r
+    summaries, contrasts = [], []
+    for t,c in sorted(by_trial.items()):
+        reps = by_cell[t]
+        complete = set(reps)==set(seeds) and c["status"]=="SUCCEEDED"
+        summary={"trial_id":t,"learning_rate":c["learning_rate"],"reg_neurons":c["reg_neurons"],
+                 "gpu":c.get("gpu"),"condition_status":c["status"],"exact_seeds":sorted(reps),
+                 "complete_condition":complete}
+        for field in ("selected_acc_validation","final_acc_validation","selected_epoch","first_best_epoch",
+                      "selected_validation_hidden_spikes_mean","final_validation_hidden_spikes_mean",
+                      "selected_validation_margin_mean","final_validation_margin_mean",
+                      "selected_loss_validation_classification","final_loss_validation_classification",
+                      "final_loss_train_reg_neurons","final_loss_train_classification","final_loss_train_reg_spikes"):
+            stats=describe(r.get(field) for r in reps.values())
+            summary.update({field+"_"+k:v for k,v in stats.items()})
+        summary["validation_objective"]=summary["selected_acc_validation_mean"] if complete else None
+        summaries.append(summary)
+    for a,b in itertools.combinations(summaries,2):
+        same_lr=a["learning_rate"]==b["learning_rate"]
+        same_l2=a["reg_neurons"]==b["reg_neurons"]
+        if not (same_lr or same_l2):
+            continue
+        factor="reg_neurons" if same_lr else "learning_rate"
+        if a[factor]>b[factor]:
+            a,b=b,a
+        left,right=by_cell[a["trial_id"]],by_cell[b["trial_id"]]
+        shared=sorted(left.keys() & right.keys())
+        for field in ("selected_acc_validation","final_acc_validation","selected_validation_hidden_spikes_mean",
+                      "final_validation_hidden_spikes_mean","selected_validation_margin_mean","final_validation_margin_mean",
+                      "selected_loss_validation_classification","final_loss_validation_classification"):
+            pairs=[(s,left[s].get(field),right[s].get(field)) for s in shared]
+            pairs=[(s,x,y) for s,x,y in pairs if number(x) and number(y)]
+            delta=[y-x for _,x,y in pairs]
+            contrasts.append({"factor":factor,"reference":a["trial_id"],"comparison":b["trial_id"],
+                              "metric":field,"seeds":[s for s,_,_ in pairs],
+                              "seed_deltas":delta,"cross_gpu_or_unknown":[s for s,_,_ in pairs
+                              if left[s]["gpu"] is None or right[s]["gpu"] is None or left[s]["gpu"]!=right[s]["gpu"]],
+                              **describe(delta)})
+    complete = all(c["complete_condition"] for c in summaries) and not issues
+    require(allow_incomplete or complete, "Grid incomplete or export issues present; use --allow-incomplete for exploratory analysis")
+    rank=sorted((c for c in summaries if c["complete_condition"]),
+                key=lambda c:(-c["validation_objective"],c["trial_id"])) if complete else []
+    report={"experiment_id":exp,"exported_at":manifest["exported_at"],"complete_grid":complete,
+            "observed_epochs":len(rows),"planned_epochs":plan["planned_epochs"],
+            "exact_full_budget_repetitions":len(accepted),"planned_repetitions":plan["planned_repetitions"],
+            "excluded_repetitions":exclusions,"issues":issues,"max_loss_decomposition_residual":max(loss_residuals,default=None),
+            "timing_coverage":dict(Counter(r.get("timing_source","unavailable") for r in rows)),
+            "training_accuracy_gap_fixed_minus_online":describe(gaps),
+            "training_accuracy_absolute_gap":describe(abs(x) for x in gaps),
+            "conditions":summaries,"ranking":[c["trial_id"] for c in rank],
+            "limitations":["Seeds share one split; descriptive sample SD/ranges are not independent-data confidence intervals.",
+                           "Cross-GPU contrasts are confounded. Activity is not measured energy; loss share is not gradient share.",
+                           "Selected epoch is the last exact validation maximum; no test outcomes or stopping replay.",
+                           "Partial grid has no overall ranking. Missing optional diagnostics stay null."]}
+    return report,accepted,per_class,contrasts,curves
+
+
+def write_csv(path, rows):
+    fields=list(dict.fromkeys(k for row in rows for k in row))
+    with path.open("w",newline="") as f:
+        writer=csv.DictWriter(f,fieldnames=fields)
+        if fields:
+            writer.writeheader()
+            writer.writerows({k:json.dumps(v,allow_nan=False) if isinstance(v,(list,dict)) else v
+                              for k,v in row.items()} for row in rows)
+
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive",type=Path)
+    parser.add_argument("--output",type=Path,required=True)
+    parser.add_argument("--allow-incomplete",action="store_true")
+    args=parser.parse_args(argv)
+    report,reps,classes,contrasts,curves=analyze(args.archive,args.allow_incomplete)
+    args.output.mkdir(parents=True,exist_ok=False)
+    (args.output/"summary.json").write_text(json.dumps(report,indent=2,allow_nan=False)+"\n")
+    for name,rows in (("conditions",report["conditions"]),("repetitions",reps),("per_class",classes),
+                      ("paired_contrasts",contrasts),("curves",curves)):
+        write_csv(args.output/(name+".csv"),rows)
+    print(f"Exact full-budget repetitions: {len(reps)}/{report['planned_repetitions']}")
+    print(f"Complete grid: {report['complete_grid']}; ranking: {report['ranking']}")
+    print(f"Analysis: {args.output}")
+
+
+if __name__=="__main__":
+    main()

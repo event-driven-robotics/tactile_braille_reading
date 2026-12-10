@@ -74,6 +74,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from utils.data_loader import load_and_extract
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
 from utils.run_ids import create_run_directories
+from utils.classification_metrics import history_metadata
 from utils.train_snn import (
     _validate_eprop_decay_mode,
     build_and_train,
@@ -259,6 +260,9 @@ def parse_arguments(argv=None):
                         help='Symmetric weight quantization (1-64 bits; 1 is binary). '
                              'Default: None (disabled); bare flag means 8. '
                              'Use None to disable when resuming.')
+    parser.add_argument('--evaluation-metric', '--evaluation_metric', dest='evaluation_metric',
+                        choices=['legacy_accuracy', 'expected_accuracy'], default='legacy_accuracy',
+                        help='Accuracy used for evaluation and validation checkpoint selection')
     parser.add_argument('--random_tie_breaking', action='store_true', default=False,
                         help='Use random tie breaking for predictions')
     parser.add_argument('--dtype', type=str, default='float64',
@@ -1304,6 +1308,7 @@ if __name__ == '__main__':
         # Canonical LIF e-prop derives its eligibility decays directly from
         # tau_mem_rec (hidden traces) and tau_mem (readout traces).
         loss_hist_epochs = []
+        metric_history = {}
         accs_hist = [[], []]
         initial_weights: dict[str, np.ndarray] | None = None
 
@@ -1324,6 +1329,7 @@ if __name__ == '__main__':
                     ds_test=ds_test,
                     resume_weights=resume_weights,
                     ds_validation=ds_validation if params["validation"] else None,
+                    metric_history=metric_history,
                 )
             except Exception as e:
                 logger.error(
@@ -1469,6 +1475,8 @@ if __name__ == '__main__':
             network_input_labels = ds_test.tensors[1].detach().cpu().numpy()
 
             np.savez_compressed(results_file,
+                                **history_metadata(params, metric_history, accs_hist[1]),
+                                **metric_history,
                                 acc_train=accs_hist[0],
                                 acc_selection=accs_hist[1],
                                 acc_validation=accs_hist[1] if params["validation"] else np.array([]),

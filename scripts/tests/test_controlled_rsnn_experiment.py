@@ -19,6 +19,7 @@ def test_multiclass_plan_defaults():
     assert plan["fixed_parameters"]["letters"] == ["G", "H", "I", "J"]
     assert plan["fixed_parameters"]["evaluation_metric"] == "expected_accuracy"
     assert plan["fixed_parameters"]["early_stop_epochs"] == 0
+    assert plan["fixed_parameters"]["train_eval_interval"] == 5
     assert len(plan["conditions"]) == 9
     assert plan["planned_repetitions"] == 27
     assert plan["planned_epochs"] == 810

@@ -36,6 +36,8 @@ def parse_arguments(argv=None):
     parser.add_argument("--port", type=int, default=8081)
     parser.add_argument("--evaluation-metric", choices=["legacy_accuracy", "expected_accuracy"], default="legacy_accuracy")
     parser.add_argument("--save-artifacts-for", choices=["none", "best", "all"], default="none")
+    parser.add_argument("--weight-telemetry", action="store_true",
+                        help="Opt-in epoch master/effective weight-change diagnostics")
     parser.add_argument("--train-eval-interval", type=int, default=0,
                         help="Full training-set evaluation every N epochs; default 0 disables it during HPO")
     parser.add_argument("--cpu", action="store_true")
@@ -84,6 +86,8 @@ def build_spec(args, group):
         "--evaluation-metric", args.evaluation_metric,
         "--train-eval-interval", str(args.train_eval_interval),
     ]
+    if args.weight_telemetry:
+        command.append("--weight-telemetry")
     if args.cpu:
         command.append("--cpu")
     return {

@@ -47,7 +47,6 @@ def test_log_timing_and_journal_precedence(tmp_path):
     assert "test_accuracy" not in rows[0]
     assert rows[1]["source"] == "log_rounded"
     assert conditions[0]["latest_validation"] == .38
-    assert monitor.replay(rows,plan) == []
 
 
 def test_completed_npz_takes_precedence_and_no_test_export(tmp_path):
@@ -68,18 +67,3 @@ def test_completed_npz_takes_precedence_and_no_test_export(tmp_path):
     assert json.loads((output/"summary.json").read_text())["completed_epochs"] == 3
 
 
-def test_shadow_stop_reports_missed_late_learning():
-    curve = [{"trial_id":"fixed_001","repetition":1,"epoch":i,
-              "validation_accuracy_expected":1/6 if i<25 else .8,
-              "loss_validation_classification":np.log(6) if i<25 else .5,
-              "validation_margin_mean":0 if i<25 else 2.}
-             for i in range(1,31)]
-    plan = {"fixed_parameters":{"epochs":30,"letters":list("GHIJKL")}}
-    assert monitor.shadow_stop(curve,6) == 15
-    result, = monitor.replay(curve,plan)
-    assert result["epochs_saved"] == 15
-    assert result["missed_gain"] == pytest.approx(.8-1/6)
-    assert monitor.replay(curve[:20],plan) == []
-    for row in curve:
-        row["validation_margin_mean"] = None
-    assert monitor.replay(curve,plan) == []

@@ -37,3 +37,29 @@ User-provided `rsnn_research_20261210_141847.zip` (schema v1). Verified all five
 - Follow-up PR remains draft while pilot analysis, real-data export/adapter checks and benchmark design proceed.
 - Early-stopping agent should integrate main at its discretion, verify its own branch and continue independent work. Do not change that branch on its behalf.
 - Final snapshot and scientific analysis pending; actual GPU benchmarking, per-sample artifact design, and additional gradient passes need further evidence/approval.
+
+
+## Prepared analysis and benchmark planning — 2026-12-10
+
+R01: `scripts/analyze_controlled_rsnn.py` consumes one controlled research schema-v1 ZIP, verifies all payload checksums, identity and count consistency, recomputes exact full-budget eligibility, verifies expected accuracy against the per-class weighted mean and checks loss decomposition at every accepted epoch. It produces selected (last validation maximum) and final checkpoint metrics, first-best epoch, per-class tables, exact epoch curves, and within-LR L2 / within-L2 LR seed-matched differences with descriptive mean, SD and range. Cross-GPU or unknown-device pairs are flagged. No test outcomes or retrospective stopping policy. Incomplete archives require `--allow-incomplete` and never produce an overall ranking. A complete-grid objective is recomputed from per-seed validation maxima; the historical export does not independently include the scheduler objective, so the script cannot cross-check that stored value. Optional missing metrics remain unavailable.
+
+The existing 14:18 archive was independently checked against the analyzer's required fields: 20 exact full-budget repetitions, 600 epochs, all required class and loss checks satisfied, maximum loss residual 2.84e-14, mean absolute fixed-weight/online training accuracy difference 2.51 pp. This was an independent local archive check, not execution of the new repository script. The partial grid is not a basis for a final ranking.
+
+R04/R05: `scripts/plan_rsnn_benchmarks.py` generates proposed commands only; it never starts a subprocess. Cadence arms 0/1/5 and telemetry enabled use one identical condition on one GPU. Concurrency arms use the same nine-condition workload with 1+1, 2+2, 4+2 and optional 5+3 slots. Default six epochs (one seed) cover an interval-5 evaluation and the last epoch; all eight arms total 240 epochs, so stage the work rather than running everything. A short timing pilot does not establish full-length trajectory equivalence. Repeated/interleaved arms, background-load control and measured full-grid makespan are necessary. GPU benchmark execution remains unapproved.
+
+### Safe execution from the active checkout (read-only)
+
+```bash
+git fetch origin
+git show origin/feature/rsnn-research-followup:scripts/analyze_controlled_rsnn.py > /tmp/analyze_controlled_rsnn.py
+git show origin/feature/rsnn-research-followup:scripts/plan_rsnn_benchmarks.py > /tmp/plan_rsnn_benchmarks.py
+RUN=results/controlled_rsnn_20261210_112212_827979_545064
+ZIP=/tmp/rsnn_research_$(date +%Y%m%d_%H%M%S).zip
+python /tmp/monitor_controlled_rsnn.py "$RUN" --research-zip "$ZIP"
+OUT=/tmp/rsnn_final_analysis_$(date +%Y%m%d_%H%M%S)
+python /tmp/analyze_controlled_rsnn.py "$ZIP" --output "$OUT"
+zip -j "${OUT}.zip" "$OUT"/*.csv "$OUT"/summary.json
+python /tmp/plan_rsnn_benchmarks.py --output /tmp/rsnn_benchmark_plan.json
+```
+
+Keep the original ZIP as the canonical input. Use `--allow-incomplete` only for an explicitly preliminary analysis. The output folder must be new. The benchmark planner's output file must be new too. After approval, execute selected benchmark commands from a verified clean checkout of the merged/new code (not the older active experiment checkout), with identical dataset and matched environmental conditions. Tests added for checksums, duplicate identities, ties, completeness, paired contrasts and safe plan generation; fresh CI verification pending.

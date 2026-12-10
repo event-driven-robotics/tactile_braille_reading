@@ -36,8 +36,8 @@ def parse_arguments(argv=None):
     parser.add_argument("--port", type=int, default=8081)
     parser.add_argument("--evaluation-metric", choices=["legacy_accuracy", "expected_accuracy"], default="legacy_accuracy")
     parser.add_argument("--save-artifacts-for", choices=["none", "best", "all"], default="none")
-    parser.add_argument("--train-eval-interval", type=int, default=5,
-                        help="Full training-set evaluation every N epochs; 0 disables it")
+    parser.add_argument("--train-eval-interval", type=int, default=0,
+                        help="Full training-set evaluation every N epochs; default 0 disables it during HPO")
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--quick", action="store_true",
                         help="Two trials, two epochs, one seed to check the NNI runtime.")

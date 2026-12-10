@@ -20,7 +20,7 @@ Training Features:
 - Optional weight quantization via straight-through estimator
 - L1 and L2 spike regularization for controlling network activity
 - Stratified train/test splits with progress monitoring
-- Best model tracking based on test accuracy
+- Best model tracking based on validation accuracy or final epoch
 - Comprehensive logging for network diagnostics (DEBUG level)
 
 Author: Simon F. Muller-Cleve
@@ -347,7 +347,7 @@ def build_and_train(
 
     ds_validation : TensorDataset or None
         Validation dataset used exclusively to select the best epoch. When it is
-        omitted, the test dataset is used for backward compatibility.
+        omitted, the final completed epoch is retained without evaluating test.
 
     model_callback : callable or None
         Optional callback invoked whenever an epoch produces a strictly better
@@ -372,11 +372,11 @@ def build_and_train(
             Each sublist has length: epochs
             Accuracies are floats in range [0.0, 1.0]
             ``selection_accuracies`` contains validation accuracy when a
-            validation set is supplied, otherwise test/holdout accuracy.
+            validation set is supplied, otherwise NaN (no selection accuracy).
         - best_layers : list
             [recurrent_layer, feedforward_layer] objects with weights from
             the epoch with highest validation accuracy when a validation set is
-            supplied, otherwise the epoch with highest test accuracy
+            supplied, otherwise the final completed epoch
         - eprop_decays : list
             Legacy return field containing [beta_mem_rec, beta_mem] in e-prop
             mode, or [None, None] when e-prop is disabled.
@@ -408,7 +408,7 @@ def build_and_train(
     **Performance Tracking:**
     - Tracks training accuracy and the model-selection split per epoch
     - Uses validation for selection when supplied
-    - Uses test/holdout for selection only when validation is unavailable
+    - Retains the final completed epoch when validation is unavailable
 
     See Also
     --------
@@ -1091,15 +1091,13 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 })
                 append_history(metric_history, validation_metrics, 'validation_')
         else:
-            selection_acc_per_epoch, _, _ = compute_classification_accuracy(
-                dataset=dataset_test, layers=layers, params=params)
+            # No validation split: retain the final completed epoch, never
+            # evaluate test data during training or checkpoint selection.
+            selection_acc_per_epoch = float("nan")
 
-        is_improved_best_metric = (
-            selection_acc_per_epoch > best_selection_acc_per_epoch
-        )
-        if selection_acc_per_epoch >= best_selection_acc_per_epoch:
-            best_selection_acc_per_epoch = float(selection_acc_per_epoch)
-            # Save copies of the layer objects using our custom copy function
+        if dataset_validation is None or selection_acc_per_epoch >= best_selection_acc_per_epoch:
+            if dataset_validation is not None:
+                best_selection_acc_per_epoch = float(selection_acc_per_epoch)
             best_acc_layers = copy_layers(layers)
 
         if dataset_validation is not None:
@@ -1110,13 +1108,11 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 )
             )
         else:
-            epoch_status = "Train {:.2f}%, Test {:.2f}%".format(
-                accs_hist_epochs[0][-1] * 100,
-                selection_acc_per_epoch * 100,
-            )
+            epoch_status = "Train {:.2f}%, final-epoch selection".format(
+                accs_hist_epochs[0][-1] * 100)
         accs_hist_epochs[1].append(selection_acc_per_epoch)
 
-        if model_callback is not None:
+        if model_callback is not None and dataset_validation is not None:
             model_callback(
                 float(selection_acc_per_epoch),
                 float(accs_hist_epochs[0][-1]),

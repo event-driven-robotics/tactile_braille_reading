@@ -518,12 +518,12 @@ these fields must not be interpreted as using the normalized L2 objective.
 
 ## Analysis Utilities
 
-Summarize the best experiments by hidden-neuron count:
+Rank experiments by validation accuracy for each hidden-neuron count:
 
 ```bash
 python scripts/find_best_experiments.py \
   --results-root ./results \
-  --metric best_test \
+  --metric validation_accuracy \
   --top-k 3
 ```
 

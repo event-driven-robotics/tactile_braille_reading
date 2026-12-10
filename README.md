@@ -322,8 +322,21 @@ is additionally zero on refractory steps.
 | `--train_rec_rec <bool>` | `true` | Train recurrent-layer recurrent weights. |
 | `--train_out_ff <bool>` | `true` | Train readout-layer feed-forward weights. |
 | `--reg_spikes <float>` | `0.0015` | L1 spike regularization coefficient. |
-| `--reg_neurons <float>` | `0.001` | L2 neuron regularization coefficient. |
+| `--reg_neurons <float>` | `0.001` | L2 coefficient for squared batch-mean hidden spike counts per neuron. |
 | `--quantize_weights [BITS]` | `None` | Symmetric weight quantization, 1-64 bits (1 is binary); bare flag selects 8. |
+
+**Hidden-spike regularization (BPTT).** With hidden spike counts
+\(n_{ih}\) summed over the full sequence, L1 is the mean of \(n_{ih}\)
+over samples and neurons. L2 is the mean over neurons of the squared
+batch-mean count: `spike_counts.mean(dim=0).square().mean()`.
+Unlike the historical sum-before-squaring penalty, this does not scale
+quadratically with batch size. At a batch size of 128, the new L2 is
+1/16384 of the old L2 for identical spikes and coefficient. Retune
+regularization coefficients for the new objective; old HPO results are
+not directly comparable. E-prop does not use these BPTT penalties.
+
+See [RSNN diagnostics development plan](docs/rsnn_metric_diagnostics_plan.md)
+for the current research roadmap and progress tracker.
 
 **Weight quantization.** Omit the argument for unquantized training, or use
 `--quantize_weights 4`, `--quantize_weights 8`, etc. To explicitly disable

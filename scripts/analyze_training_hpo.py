@@ -76,7 +76,7 @@ def evaluation_metric(profile):
 
 
 def is_diagnostic_history(name):
-    return (name.startswith(("train_online_", "loss_train_", "reg_train_"))
+    return (name.startswith(("train_online_", "train_epoch_", "loss_train_", "reg_train_"))
             or name == "loss_validation_classification"
             or (name.startswith("validation_") and name != "validation_accuracy"))
 
@@ -118,6 +118,7 @@ def read_local(profile, jobs, results_root):
                         "validation_accuracy": d["acc_validation"].tolist(),
                         "training_loss": d["loss_train"].tolist(),
                         "evaluation_metric": str(d["evaluation_metric"]) if "evaluation_metric" in d else "legacy_accuracy",
+                        "training_accuracy_aggregation": str(d["training_accuracy_aggregation"]) if "training_accuracy_aggregation" in d else "historical_unspecified",
                         "loss_objective_version": str(d["loss_objective_version"]) if "loss_objective_version" in d else "historical_unspecified",
                         "diagnostics": {k: json_value(d[k].tolist()) for k in d.files
                                         if is_diagnostic_history(k) and d[k].ndim in (1, 2)},
@@ -212,6 +213,7 @@ def analyze(profile, jobs, trials, curves, issues, validation_size=None):
                     row[name + "_at_best_epoch"] = diagnostics[name][last_best]
                     row[name + "_at_final_epoch"] = diagnostics[name][-1]
                 row["evaluation_metric"] = mode
+                row["training_accuracy_aggregation"] = r.get("training_accuracy_aggregation", "historical_unspecified")
                 row["loss_objective_version"] = r.get("loss_objective_version", trial.get("loss_objective_version", "historical_unspecified"))
                 if "loss_train_classification" in diagnostics:
                     final_nll = diagnostics["loss_train_classification"][-1]
@@ -224,6 +226,7 @@ def analyze(profile, jobs, trials, curves, issues, validation_size=None):
                                          "training_accuracy": float(tr[i]), "validation_accuracy": float(va[i]),
                                          "training_loss": float(loss[i]), "evaluation_metric": mode,
                                          "loss_objective_version": row["loss_objective_version"],
+                                         "training_accuracy_aggregation": row["training_accuracy_aggregation"],
                                          **{name: values[i] for name, values in diagnostics.items()}})
             objective = float(np.mean([r["best_validation"] for r in local_rows]))
             if not math.isclose(objective, trial["objective"]["default"], abs_tol=1e-12, rel_tol=0):

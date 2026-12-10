@@ -245,8 +245,9 @@ command line. Defaults below reflect `scripts/braille_reading_rsnn.py`.
 Without `--validation`, data is split 80% train and 20% test. With
 `--validation`, the split is approximately 70% train, 20% validation, and 10%
 test. Validation drives epoch and repetition selection; each selected model is
-then evaluated on test. Without validation, test also selects the epoch, so its
-score is a selection-holdout estimate rather than an unbiased final test.
+then evaluated on test. Without validation, the final completed epoch is
+retained and training accuracy selects artifacts across repetitions. Test is
+never used to select epochs or repetitions.
 
 ### Data and Encoding
 
@@ -389,7 +390,8 @@ python scripts/braille_reading_rsnn.py \
 
 | Argument | Default | Description |
 | --- | --- | --- |
-| `--random_tie_breaking` | off | Randomize class selection when predictions tie. |
+| `--random_tie_breaking` | off | Randomize discrete class predictions when scores tie. |
+| `--evaluation-metric {legacy_accuracy,expected_accuracy}` | `legacy_accuracy` | Use discrete accuracy or uniform expected tie accuracy for evaluation and validation checkpoint selection. |
 | `--save_artifacts_for {all,best,none}` | `best` | Control saving of model-weight and trace artifacts. |
 
 Artifact modes:

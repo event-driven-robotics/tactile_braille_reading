@@ -458,6 +458,9 @@ def main(argv=None):
         runs,issues,snapshot=load_research(paths)
     else:
         runs,issues=(load_historical(paths[0]) if args.historical else load_controlled(paths[0]))
+    if snapshot is not None:
+        output.mkdir(parents=True,exist_ok=False)
+        (output/"research_inputs.json").write_text(json.dumps(snapshot,indent=2,allow_nan=False)+"\n")
     if not runs:
         parser.error(f"No eligible full-budget histories: {issues[:5]}")
     if len({(r.metric,r.classes,r.class_labels,r.score_type,r.schema,r.objective_version,r.training_aggregation)
@@ -467,9 +470,8 @@ def main(argv=None):
     for p in candidates(runs[0].metric):
         rows = [compare(r,p) for r in runs]
         reports.append({"policy": asdict(p),"summary":summarize(rows,rank_conditions=snapshot is None),"repetitions":rows})
-    output.mkdir(parents=True,exist_ok=False)
-    if snapshot is not None:
-        (output/"research_inputs.json").write_text(json.dumps(snapshot,indent=2,allow_nan=False)+"\n")
+    if snapshot is None:
+        output.mkdir(parents=True,exist_ok=False)
     (output/"replay.json").write_text(json.dumps({"input":[str(p) for p in paths],"exclusions":issues,
         "exploratory":True,"policies":reports},indent=2,allow_nan=False)+"\n")
     for report in reports:

@@ -11,7 +11,7 @@ from utils.early_stopping import Policy
 
 
 def archive(path, *, experiment="run", source="journal", n=3, change=False, flag=False,
-            timing="measured_epoch", rounded_validation=False):
+            timing="measured_epoch", rounded_validation=False, warnings=(), rejected=False):
     tid="fixed_001"
     rid=identity(experiment,tid,1)
     epochs=[]
@@ -42,11 +42,11 @@ def archive(path, *, experiment="run", source="journal", n=3, change=False, flag
           "loss_objective_version":"bptt_batch_mean_l2_v2"}
     c={"trial_id":tid,"status":"RUNNING","parameters":params,"seeds":[42,43],"gpu":"0"}
     rep={"repetition_id":rid,"trial_id":tid,"repetition":1,"seed":42,"planned_epochs":3,
-         "observed_epochs":n,"exact_full_budget":n==3 and not flag and not rounded_validation,
+         "observed_epochs":n,"exact_full_budget":n==3 and not flag and not rounded_validation and not rejected,
          "repetition_status":"UNKNOWN","provenance":{"score_type":"output_spike_count",
              "metrics_schema_version":4,"training_accuracy_aggregation":"online_sample_mean_expected_accuracy"}}
     payload={k:json.dumps(v).encode() for k,v in {"experiment_plan.json":plan,
-             "conditions.json":[c],"repetitions.json":[rep],"issues.json":[]}.items()}
+             "conditions.json":[c],"repetitions.json":[rep],"issues.json":list(warnings)}.items()}
     payload["epochs.jsonl"]="".join(json.dumps(r)+"\n" for r in epochs).encode()
     manifest={"export_schema_version":1,"experiment_id":experiment,"kind":"controlled",
               "observed_epochs":n,"observed_repetitions":1,"condition_count":1,
@@ -122,3 +122,13 @@ def test_reject_bad_checksum(tmp_path):
             z.writestr(k,v)
     with pytest.raises(ValueError,match="checksum mismatch"):
         read_research([a])
+
+
+def test_exporter_rejection_and_unscoped_duplicate_sticky(tmp_path):
+    a=archive(tmp_path/"a.zip",rejected=True)
+    b=archive(tmp_path/"b.zip",source="npz")
+    runs,_,_=load_research([a,b])
+    assert not runs
+    a=archive(tmp_path/"a.zip",warnings=("epoch_metrics_rep_001.jsonl: Duplicate journal epoch",))
+    runs,issues,_=load_research([a,b])
+    assert not runs and any("Unscoped duplicate" in issue for issue in issues)

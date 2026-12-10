@@ -123,11 +123,12 @@ def read_archive(path):
         manifest = strict_json(z.read("manifest.json"))
         if manifest.get("export_schema_version") != 1:
             raise ValueError(f"{path}: unsupported export schema")
-        if not MEMBERS <= set(manifest["sha256"]):
+        if set(manifest["sha256"]) != set(names)-{"manifest.json"}:
             raise ValueError(f"{path}: incomplete checksum manifest")
         data = {k:z.read(k) for k in MEMBERS}
-        for key, payload in data.items():
-            if hashlib.sha256(payload).hexdigest() != manifest["sha256"][key]:
+        for key, digest in manifest["sha256"].items():
+            payload = data[key] if key in data else z.read(key)
+            if hashlib.sha256(payload).hexdigest() != digest:
                 raise ValueError(f"{path}: checksum mismatch: {key}")
     experiment = manifest["experiment_id"]
     if not isinstance(experiment,str) or not experiment or manifest["kind"] not in {
@@ -271,6 +272,23 @@ def read_research(paths):
                 prev["timing"]=timing
             prev["statuses"]=sorted(set(prev["statuses"]+[r["repetition_status"]]))
             prev["exported_exact_full_budget"].append(r["exact_full_budget"])
+        # A duplicate journal can be discarded by the v1 producer before it
+        # can attach a row conflict flag. Until issues are structured, refuse
+        # that archive's repetitions rather than guess which one was affected.
+        if any("duplicate journal epoch" in str(w).lower() for w in warnings):
+            for rid in rs:
+                conflicts[rid].add("Unscoped duplicate journal warning in source archive")
+        local_groups=defaultdict(list)
+        for row in es.values():
+            local_groups[row["repetition_id"]].append(row)
+        for rid,r in rs.items():
+            budget=r.get("planned_epochs")
+            local=local_groups[rid]
+            apparently_exact=(positive_int(budget) and
+                sorted(x["epoch"] for x in local)==list(range(1,budget+1)) and
+                all(exact_value(x,"acc_validation") is not None for x in local))
+            if apparently_exact and not r["exact_full_budget"]:
+                conflicts[rid].add("Exporter rejected an apparently exact full-budget history")
         for eid,row in es.items():
             rid=row["repetition_id"]
             if row.get("exact_conflict"):

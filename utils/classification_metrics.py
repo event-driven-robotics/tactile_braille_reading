@@ -118,12 +118,22 @@ class ClassificationMetrics:
         }
 
 
+def runtime_metadata(params):
+    """Scalar/list metadata suitable for NPZ and JSON; omit unknown NPZ values."""
+    keys = ("repository_commit", "repository_dirty", "gpu_model", "split_fingerprint",
+            "dataset_identifier", "repetition_seed", "split_seed", "quantize_weights",
+            "linear_decay", "lower_bound", "eprop", "eprop_mode", "nb_hidden",
+            "batch_size", "learning_rate", "epochs", "run_id", "data_steps")
+    return {key: params[key] for key in keys if params.get(key) is not None}
+
+
 def history_metadata(params, history, selection_history):
     """NPZ-ready metadata with explicit epoch and score semantics."""
     n = len(history.get("loss_train_classification", []))
     valid_selection = params.get("validation", False) and len(selection_history) > 0
     best = np.flatnonzero(np.asarray(selection_history) == np.max(selection_history)) if valid_selection else []
     return {
+        **{k: v for k, v in runtime_metadata(params).items() if k not in {"eprop", "eprop_mode", "nb_hidden", "batch_size", "learning_rate", "run_id"}},
         "metrics_schema_version": 4,
         "loss_objective_version": "eprop_monitoring" if params.get("eprop") else "bptt_batch_mean_l2_v2",
         "score_type": "summed_membrane_softmax" if params.get("eprop") else "output_spike_count",
@@ -205,9 +215,10 @@ def epoch_jsonl_writer(path, params, repetition, seed=None):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     metadata = {
+        **runtime_metadata(params),
         "metrics_schema_version": 4,
         "repetition": repetition,
-        "seed": seed,
+        "seed": params.get("repetition_seed", seed),
         "loss_objective_version": "eprop_monitoring" if params.get("eprop") else "bptt_batch_mean_l2_v2",
         "score_type": "summed_membrane_softmax" if params.get("eprop") else "output_spike_count",
         "training_accuracy_aggregation": "online_sample_mean_expected_accuracy",

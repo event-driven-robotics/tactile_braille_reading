@@ -63,3 +63,18 @@ python /tmp/plan_rsnn_benchmarks.py --output /tmp/rsnn_benchmark_plan.json
 ```
 
 Keep the original ZIP as the canonical input. Use `--allow-incomplete` only for an explicitly preliminary analysis. The output folder must be new. The benchmark planner's output file must be new too. After approval, execute selected benchmark commands from a verified clean checkout of the merged/new code (not the older active experiment checkout), with identical dataset and matched environmental conditions. Tests added for checksums, duplicate identities, ties, completeness, paired contrasts and safe plan generation; fresh CI verification pending.
+
+
+## Real-data analyzer verification and benchmark plan — 2026-12-10 14:45:43 CET
+
+User executed the standalone exporter/analyzer and planner without altering the active checkout. Reviewed both `rsnn_research_20261210_144543.zip` and `rsnn_analysis_20261210_144543.zip`. All five payload checksums match, 708 unique epoch identities, 630 exact NPZ epochs (21 complete repetitions), 78 rounded-log epochs (three incomplete repetitions). No export issues. Independently recomputed all 21 selected epochs and selected/final accuracies; agreement to 5.55e-17, per-class weighted validation accuracy residual <= 2.22e-16, total training loss decomposition residual <= 2.84e-14. No overall ranking emitted, as intended. R01 analysis script verified on this real incomplete grid; final-grid execution and scientific conclusions pending. R02 archive format verified locally; early-stopping adapter acceptance remains separate. Health Check 117 passed on `3af061dbf1cbd9930505c3ba540e93c393be1820` ([run](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/48556842314)).
+
+| LR | L2=0 | L2=.001 | L2=.01 | Exact seeds |
+|---|---:|---:|---:|---|
+| .00191660247 | 46.06% | 43.80% | 38.13% | 42,43,44 |
+| .01 | 75.19% | 76.06% | 74.21% | 42,43,44 |
+| .07944159 | 56.81% | 80.42% | 84.03% | 42 only |
+
+Values are means of per-seed best expected validation accuracy. At LR=.01 moderate L2 lowers mean final hidden activity by 18.6%, strong L2 by 54.9%; strong L2 yields final accuracy 74.21% versus 71.90% for zero L2, though mean selected accuracy is 0.97 pp lower. Seed 44 benefits from strong L2 while seeds 42/43 do not on selected accuracy. At highest LR, seed 42 final activity 144.39/43.46/11.55 spikes per neuron per sample and validation NLL 1.488/1.185/.463 for increasing L2. This suggests an LR/L2 interaction, not a proven optimal coefficient. Strong L2 vs zero involves GPU mismatch. Incomplete seed 43 rounded latest accuracy 78.33% / 70.56% / 64.86% at epochs 28/26/24, respectively, reinforces the need for all seeds and matched budgets. L2=0 still has L1. Across 630 exact epochs, mean absolute fixed-weight vs online training accuracy difference 2.634 pp, signed +1.030 pp, 90th percentile absolute 5.677 pp, max 19.286 pp. No test outcomes analyzed.
+
+R04/R05: user-generated benchmark plan confirms eight proposed arms, 240 epochs if all executed, status PROPOSED_NOT_LAUNCHED. Recommend cadence/telemetry (24 epochs for one pass of four arms) first, sequential on GPU1 after pilot completion and explicit approval. Use pinned clean new-code checkout and actual encoded dataset path from original plan; record background load and temperatures, preserve validation trajectories and phase timings. Repeated/interleaved arms needed for reliable runtime estimates; concurrency plan optional and deferred until reviewing initial savings. No benchmarks launched.

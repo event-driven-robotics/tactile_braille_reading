@@ -498,9 +498,10 @@ arrays have shape [epochs_completed, num_classes] and follow `class_labels`.
 Absent classes and nonapplicable e-prop output silence/raw regularization are
 NaN in NPZ and null in JSON. Diagnostic collection reuses the optimization
 and evaluation forward passes. `--train-eval-interval N` controls full
-training-set evaluation: 1 evaluates every epoch, 5 (default) evaluates
-every fifth epoch and the last scheduled epoch, and 0 disables it during
-optimization. Validation remains every epoch; selected-model evaluation is
+training-set evaluation: 1 evaluates every epoch, 5 evaluates every fifth
+epoch and the last scheduled epoch, and 0 disables it during optimization.
+Ordinary training and controlled research grids default to 5; learning-rate
+and encoding HPO default to 0. Validation remains every epoch; selected-model evaluation is
 unchanged. `acc_train` always means sample-weighted online expected
 accuracy. The separate `train_epoch_accuracy` history uses the configured
 evaluation metric and `train_epoch_evaluated` flags measured epochs.
@@ -749,6 +750,17 @@ repetition metrics and the objective; avoid using test values for manual
 hyperparameter selection. GPU execution and asynchronous TPE are not
 guaranteed bitwise reproducible. Artifacts are grouped under
 `results/hpo_lr_<run_id>/<trial_id>/` (and corresponding other roots).
+Full training-set evaluation during HPO optimization is disabled by default
+(`--train-eval-interval 0`). Online expected accuracy and validation still run
+every epoch, and the selected checkpoint is evaluated on the training set after
+training. Use `--train-eval-interval 5` or `1` for explicit research comparisons.
+Encoding HPO uses the same zero cadence in its `FIXED_TRAINING_PARAMS`.
+The controlled research runner and ordinary training retain the default of 5.
+This decision is motivated by the 13:16 six-class pilot snapshot (360 exact
+epochs, mean absolute online vs fixed-weight accuracy difference 2.65 pp);
+see [the experiment tracker](docs/rsnn_metric_diagnostics_plan.md) for evidence
+and caveats. Actual wall-clock savings remain to be benchmarked.
+
 The HPO defaults omit heavyweight checkpoints and traces; normal
 training can be rerun with the chosen learning rate for model export.
 Use `--save-artifacts-for best` or `all` if you want checkpoint and trace

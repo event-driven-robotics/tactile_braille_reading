@@ -302,7 +302,15 @@ def main(argv=None):
     output.mkdir(parents=True, exist_ok=False)
     write_json(output / "experiment_plan.json", plan)
     print(f"Controlled experiment results: {output}", flush=True)
-    schedule(plan, output)
+    # Convert a scheduler SIGTERM into normal cleanup, as for Ctrl-C.
+    def interrupted(signum, frame):
+        raise SystemExit(128 + signum)
+
+    previous = signal.signal(signal.SIGTERM, interrupted)
+    try:
+        schedule(plan, output)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 if __name__ == "__main__":

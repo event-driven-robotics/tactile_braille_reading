@@ -32,8 +32,8 @@ Update this table on every substantive research commit. Mark a milestone Done on
 | ES2 | Initial implementation; verification pending | Read-only adapters for historical exports and schema-v3/v4 histories; strict completeness, provenance, metric semantics, no test-data inputs; causal replay engine. |
 | ES3 | Initial implementation; verification pending | Research-only policies P0–P5, explicit state and decisions, bounded parameter grid, no imports from live training. |
 | ES4 | Initial 10 tests passed locally; broader coverage pending | Synthetic regression tests including delayed learning, multiclass imbalance, missing values, nonfinite metrics, independent state and prefix invariance. Run CPU tests and record results. |
-| ES5 | Partial evidence | Historical tvm4lyk7 replay; request final export; distinguish noise and old objective; stress test, not primary calibration. |
-| ES6 | Waiting for data | Six-class pilot replay, characterize learning and late recovery, quantify savings/regret/false stops, class and seed effects, threshold sensitivity. |
+| ES5 | Reconstructed historical replay complete; stress-test evidence | Historical tvm4lyk7 replay; request final export; distinguish noise and old objective; stress test, not primary calibration. |
+| ES6 | Pilot partial: 2/9 conditions, 6/27 repetitions | Six-class pilot replay, characterize learning and late recovery, quantify savings/regret/false stops, class and seed effects, threshold sensitivity. |
 | ES7 | Not started | Freeze one candidate and thresholds after pilot screening; document alternatives and tradeoffs. |
 | ES8 | Waiting for future data/approval | Independent full-budget validation on new seeds/conditions; BPTT, Frenkel/Bellec e-prop, quantized/unquantized; consider longer horizons. |
 | ES9 | BLOCKED: explicit approval | Implement approved opt-in policy in shared loop; validation only, independent checkpoint selection, repetition-level stops, metadata, unchanged disabled path. |
@@ -128,3 +128,25 @@ Added the pure prefix decision engine, historical ZIP and controlled NPZ adapter
 ## Local verification (2026-12-10)
 
 User reported `python -m pytest scripts/tests/test_early_stopping.py scripts/tests/test_analyze_early_stopping.py -v` on the isolated workstation worktree: **10 passed, 1 warning in 0.22 s** (Python 3.12.3, pytest 9.2.0). Warning is a typeguard `ast.Str` deprecation, not a stopping-policy failure. This verifies initial synthetic tests, not empirical reliability, all planned tests, or full CI. User deleted the previous export ZIPs; recreate a validation/training-only snapshot using `read_nni_database` and `read_local` from `scripts/analyze_training_hpo.py`, pointing to the original results directory and read-only NNI SQLite DB. Controlled replay can read successful conditions directly from the original results directory without modifying it; write reports elsewhere. No active stopping approved.
+
+## First real-data replay (2026-12-10, export 13:31)
+
+User ran the offline analyzer from the isolated worktree (initial policy implementation b72b38e, tracker 3fc772e) and supplied `early_stopping_research_bundle.zip`, `tvm4lyk7_snapshot.zip` and `multiclass_data.zip`. All 80 completed historical conditions were included (240 repetitions, 7200 epochs; 0 read/replay issues). The stopped NNI database still reports eight RUNNING jobs; exclude these. Final total loss within 1e-6 of ln(2): 140/240; all 80 seed-44 validation trajectories remain identical. Historical oracle epoch saving 35.3472%. Legacy rule saved 63.61% with 7.53 pp mean regret, Spearman 0.0232. Fixed 24 saved 20% with 0.57 pp mean regret and rho 0.798. None of the initial historical policies met all original research targets; sampled accuracy and old L2 confound calibration.
+
+Multiclass snapshot includes fixed_002 (LR 0.00191660247, L2 0.001) and fixed_004 (LR 0.01, L2 0), both GPU 1, each seeds 42–44 and 30 epochs. Seven incomplete conditions correctly excluded. Schema v3; 120 validation samples (20/class); training loss decomposition verified across all 180 epochs to within 3.6e-15 absolute. No timing coverage. Mean best expected accuracy 43.7963% and 75.1852% respectively; LR and L2 differ simultaneously, so no causal attribution. First-best epochs (seed order): 15/16/28 and 28/29/17. Three of six first reach best after epoch 25. Oracle epoch saving 47/180 (26.11%).
+
+| Policy (warm-up/patience) | Epochs saved | Mean regret (pp) | Stopped runs |
+|---|---:|---:|---:|
+| Fixed 20 | 60/180 | 4.1435 | 6 |
+| Fixed 25 | 30/180 | 1.7361 | 6 |
+| Patience 20/8 | 18/180 | 0 | 3 |
+| Dual 20/8 | 6/180 | 0 | 2 |
+| Margin 20/8 | 4/180 | 0 | 1 |
+| Patience 25/5 | 18/180 | 0.3935 | 4 |
+| Dual 25/5 | 9/180 | 0.3935 | 3 |
+| Margin 25/5 | 4/180 | 0 | 1 |
+| Uniform | 0/180 | 0 | 0 |
+
+Concrete late recovery: fixed_004 seed42 patience and dual 25/5 stop at epoch27 (79.1667%), best at epoch28 (81.5278%), regret 2.3611 pp. At epoch27 normalized NLL median-window improvement is -0.05046 (worsening), but mean margin median-window gain is +0.10833 native score units; margin safeguard continues. Conversely fixed_002 seed42 has best accuracy at epoch15 but NLL falls 5.3411 to 2.5625 from epoch20 to30; dual prevents a stop without additional accuracy maximum. This may still be scientifically meaningful discrimination progress. fixed_002 seed44 exceeds uniform accuracy first at epoch14 and best occurs epoch28; fixed cutoff20 misses 12.5 pp, including 40 pp for class L at selected checkpoints. All six have zero silent-output fraction by epoch30. No evidence yet about persistent uniform failure in remaining seven conditions.
+
+No policy frozen, no runtime changes. These are exploratory results on only two nonrandomly completed conditions, not independent validation. Top-k/rank correlations are uninformative for two conditions. Per-class outcomes, confidence/late-learning definitions, sensitivity and timing remain follow-up tasks. Next: use remaining full-budget histories to evaluate unchanged candidate grid and distinguish retained accuracy from later loss/margin improvement. Do not select thresholds on this partial snapshot. Request final controlled export (same exporter, fresh output directory). No test outcomes used.

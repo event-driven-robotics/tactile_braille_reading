@@ -77,6 +77,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from utils.data_loader import load_and_extract
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
 from utils.run_ids import create_run_directories
+from utils.classification_metrics import history_metadata, repetition_metric_summary
 from utils.train_snn import (
     _validate_eprop_decay_mode,
     build_and_train,
@@ -290,6 +291,9 @@ def parse_arguments(argv: Sequence[str] | None = None):
                         help='Symmetric weight quantization (1-64 bits; 1 is binary). '
                              'Default: None (disabled); bare flag means 8. '
                              'Use None to disable when resuming.')
+    parser.add_argument('--evaluation-metric', '--evaluation_metric', dest='evaluation_metric',
+                        choices=['legacy_accuracy', 'expected_accuracy'], default='legacy_accuracy',
+                        help='Accuracy used for evaluation and validation checkpoint selection')
     parser.add_argument('--random_tie_breaking', action='store_true', default=False,
                         help='Use random tie breaking for predictions')
     parser.add_argument('--dtype', type=str, default='float64',
@@ -689,7 +693,7 @@ def run_training(
     argv: Sequence[str] | None = (),
     split_seed: int | None = None,
     repetition_seeds: Sequence[int] | None = None,
-    repetition_result_callback: Callable[[dict[str, float]], None] | None = None,
+    repetition_result_callback: Callable[[dict[str, Any]], None] | None = None,
 ) -> float:
     """Run one complete RSNN training/evaluation job.
 
@@ -1438,6 +1442,7 @@ def run_training(
         # Canonical LIF e-prop derives its eligibility decays directly from
         # tau_mem_rec (hidden traces) and tau_mem (readout traces).
         loss_hist_epochs = []
+        metric_history = {}
         accs_hist = [[], []]
         initial_weights: dict[str, np.ndarray] | None = None
 
@@ -1458,6 +1463,7 @@ def run_training(
                     ds_test=ds_test,
                     resume_weights=resume_weights,
                     ds_validation=ds_validation if params["validation"] else None,
+                    metric_history=metric_history,
                     model_callback=_report_model,
                 )
             except Exception as e:
@@ -1519,6 +1525,7 @@ def run_training(
                 'training_accuracy': train_acc,
                 'test_accuracy': test_acc,
                 'training_loss': float(loss_hist_epochs[-1]),
+                **repetition_metric_summary(params, metric_history, accs_hist[1]),
             })
         selection_acc_repetition.append(selection_acc)
         train_acc_repetition.append(train_acc)
@@ -1621,6 +1628,8 @@ def run_training(
             network_input_labels = ds_test.tensors[1].detach().cpu().numpy()
 
             np.savez_compressed(results_file,
+                                **history_metadata(params, metric_history, accs_hist[1]),
+                                **metric_history,
                                 acc_train=accs_hist[0],
                                 acc_selection=accs_hist[1],
                                 acc_validation=accs_hist[1] if params["validation"] else np.array([]),

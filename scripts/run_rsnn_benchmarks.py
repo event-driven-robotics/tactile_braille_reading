@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import shlex
 import signal
+from statistics import median
 import subprocess
 import sys
 import time
@@ -68,6 +69,7 @@ def pilot_dataset(pilot):
     status = read(pilot/"condition_results.json")
     timing = read(pilot/"scheduler_timing.json")
     require(timing["status"] == "SUCCEEDED" and status and
+            len(status)==len(plan["conditions"]) and
             {r["trial_id"] for r in status} == {r["trial_id"] for r in plan["conditions"]} and
             all(r["status"] == "SUCCEEDED" for r in status),
             "Pilot has not successfully finished; refusing benchmark launch")
@@ -77,11 +79,14 @@ def pilot_dataset(pilot):
 
 
 def dataset_fingerprint(path):
+    before=path.stat()
     digest = hashlib.sha256()
     with path.open("rb") as f:
         for chunk in iter(lambda: f.read(1024*1024), b""):
             digest.update(chunk)
     s = path.stat()
+    require((before.st_size,before.st_mtime_ns)==(s.st_size,s.st_mtime_ns),
+            "Dataset changed while fingerprinting")
     return {"path":str(path),"sha256":digest.hexdigest(),"size":s.st_size,"mtime_ns":s.st_mtime_ns}
 
 
@@ -154,6 +159,23 @@ def verify_matching(arms):
     require(not single or all(s==single[0] for s in single), "Cadence/telemetry GPU differs")
 
 
+def gpu_inventory(arms):
+    require(os.environ.get("CUDA_DEVICE_ORDER","PCI_BUS_ID")=="PCI_BUS_ID",
+            "Set CUDA_DEVICE_ORDER=PCI_BUS_ID before running numeric GPU plans")
+    raw=subprocess.check_output(
+        ["nvidia-smi","--query-gpu=index,pci.bus_id,uuid,name","--format=csv,noheader,nounits"],
+        text=True,timeout=10)
+    devices=[dict(zip(("index","pci_bus_id","uuid","name"),[x.strip() for x in line.split(",",3)]))
+             for line in raw.splitlines() if line.strip()]
+    require(devices and all(len(d)==4 for d in devices),"Could not read GPU inventory")
+    ordered=sorted(devices,key=lambda d:d["pci_bus_id"])
+    require([d["index"] for d in ordered]==[str(i) for i in range(len(ordered))],
+            "nvidia-smi indices differ from PCI ordering; numeric device plan is ambiguous")
+    requested={device for a in arms for device in a["plan"]["scheduler"]["device_slots"]}
+    require(requested.issubset({d["index"] for d in devices}),"Requested GPU not present")
+    return devices
+
+
 def gpu_snapshot(path):
     """Best-effort GPU and process context; no device settings changed."""
     queries=[
@@ -192,7 +214,7 @@ def summarize(run, expected, archive):
     status=read(run/"condition_results.json")
     require(timing["status"]=="SUCCEEDED" and status and all(c["status"]=="SUCCEEDED" for c in status),
             "Benchmark grid did not succeed")
-    manifest=monitor.export_research(run,archive)
+    monitor.export_research(run,archive)
     with zipfile.ZipFile(archive) as z:
         rows=[json.loads(line) for line in z.read("epochs.jsonl").splitlines()]
         repetitions=json.loads(z.read("repetitions.json"))
@@ -202,6 +224,8 @@ def summarize(run, expected, archive):
             all(r["exact_full_budget"] for r in repetitions),"Benchmark export incomplete or conflicting")
     require(all(r.get("timing_source")=="measured_epoch" for r in rows),
             "Measured epoch timing missing")
+    require(math.isfinite(timing["wall_seconds"]) and timing["wall_seconds"]>0,
+            "Invalid scheduler wall time")
     result={"run":str(run),"research_zip":archive.name,"epochs":len(rows),
             "scheduler_wall_seconds":timing["wall_seconds"],
             "epochs_per_minute":60*len(rows)/timing["wall_seconds"],
@@ -214,6 +238,18 @@ def summarize(run, expected, archive):
                 f"Missing or invalid timing: {key}")
         result[key+"_sum"]=sum(values)
         result[key+"_mean"]=sum(values)/len(values)
+    fixed=expected["fixed_parameters"]
+    budget=fixed["epochs"]
+    interval=fixed["train_eval_interval"]
+    require(all(r.get("train_epoch_evaluated")==bool(interval and (r["epoch"]%interval==0 or r["epoch"]==budget)) for r in rows),
+            "Unexpected fixed-weight training evaluation cadence")
+    head=git("rev-parse","HEAD")
+    require(all(r.get("repository_commit")==head and r.get("repository_dirty") is False for r in rows),
+            "Benchmark artifact source revision is not the clean pinned checkout")
+    if fixed["weight_telemetry"]:
+        require(all(r.get("weight_input_effective_changed_fraction") is not None for r in rows),
+                "Enabled weight telemetry missing")
+    result["train_eval_epochs"]=sum(bool(r["train_epoch_evaluated"]) for r in rows)
     result["trajectory"]=[{k:r.get(k) for k in ("trial_id","seed","epoch","acc_validation",
                            "loss_train","split_fingerprint","repository_commit")}
                           for r in rows]
@@ -246,6 +282,38 @@ def persist(output, records):
                               for k,v in r.items() if k!="trajectory"} for r in records)
 
 
+def package_report(output, records, preview):
+    completed=[r for r in records if r["status"]=="SUCCEEDED"]
+    summary=[]
+    for arm in sorted({r["arm"] for r in completed}):
+        rows=[r for r in completed if r["arm"]==arm]
+        rates=[r["epochs_per_minute"] for r in rows]
+        durations=[r["scheduler_wall_seconds"] for r in rows]
+        summary.append({"arm":arm,"completed_rounds":len(rows),
+                        "median_epochs_per_minute":median(rates),
+                        "min_epochs_per_minute":min(rates),"max_epochs_per_minute":max(rates),
+                        "median_scheduler_wall_seconds":median(durations)})
+    complete=len(completed)==len(preview["arms"])*preview["rounds"]
+    write(output/"benchmark_summary.json",{"status":"SUCCEEDED" if complete else "INCOMPLETE",
+          "finished_at":now(),"completed_arms":len(completed),"planned_arms":len(preview["arms"])*preview["rounds"],
+          "arms":summary,"limitations":["Host wall-clock timings, not GPU kernel timings.",
+          "Repeated matched rounds needed for robust comparisons; concurrency GPU assignment can vary.",
+          "GPU samples record observed background load, not a reservation or guarantee of isolation."]})
+    # Explicit archive allowlist; never copy worker logs, checkpoints or test metrics.
+    target=output/"benchmark_report.zip"
+    with zipfile.ZipFile(target,"x",compression=zipfile.ZIP_DEFLATED) as z:
+        for name in ("benchmark_manifest.json","benchmark_results.json","benchmark_results.csv","benchmark_summary.json"):
+            path=output/name
+            if path.exists():
+                z.write(path,name)
+        for record in records:
+            for name in ("gpu_samples.jsonl","research.zip"):
+                path=output/record["folder"]/name
+                if path.exists():
+                    z.write(path,str(path.relative_to(output)))
+    return target
+
+
 def run_arm(arm, folder, interval):
     folder.mkdir()
     log=folder/"scheduler.log"
@@ -264,7 +332,8 @@ def run_arm(arm, folder, interval):
                     gpu_snapshot(telemetry)
         except BaseException:
             # Scheduler owns worker groups and handles SIGTERM cleanup.
-            process.terminate()
+            if process.poll() is None:
+                process.terminate()
             process.wait()
             raise
     elapsed=time.monotonic()-started
@@ -300,11 +369,12 @@ def main(argv=None):
     if not args.execute:
         print("PREVIEW ONLY: no experiments launched.")
         return
+    devices=gpu_inventory(arms)
     output=args.output.resolve()
     require(not output.is_relative_to(ROOT),"Use an output directory outside the clean benchmark worktree")
     output.mkdir(parents=True,exist_ok=False)
     fingerprint=dataset_fingerprint(dataset)
-    write(output/"benchmark_manifest.json",{**preview,"dataset_fingerprint":fingerprint,"started_at":now()})
+    write(output/"benchmark_manifest.json",{**preview,"dataset_fingerprint":fingerprint,"gpu_inventory":devices,"started_at":now()})
     records=[]
     def interrupt(signum,frame):
         raise SystemExit(128+signum)
@@ -342,6 +412,13 @@ def main(argv=None):
                 persist(output,records)
     finally:
         signal.signal(signal.SIGTERM,previous)
+        # Preserve partial measurements on failure without replacing the original exception.
+        try:
+            persist(output,records)
+            report=package_report(output,records,preview)
+            print(f"Benchmark report: {report}",flush=True)
+        except (OSError,ValueError) as exc:
+            print(f"Report packaging failed: {exc}; inspect {output}",file=sys.stderr,flush=True)
         print(f"Benchmark records: {output}",flush=True)
 
 

@@ -29,11 +29,11 @@ Update this table on every substantive research commit. Mark a milestone Done on
 |---|---|---|
 | ES0 | Done | Reviewed handover, diagnostics schema and repository state; selected verified CI baseline. |
 | ES1 | Done | Isolated branch from passing revision; this living tracker and decisions recorded. |
-| ES2 | v1 reader locally verified; first real export replay successful; archive audit pending | Read-only adapters for historical exports and schema-v3/v4 histories; strict completeness, provenance, metric semantics, no test-data inputs; causal replay engine. |
+| ES2 | v1 reader locally verified; first real export independently audited | Read-only adapters for historical exports and schema-v3/v4 histories; strict completeness, provenance, metric semantics, no test-data inputs; causal replay engine. |
 | ES3 | Initial implementation; verification pending | Research-only policies P0–P5, explicit state and decisions, bounded parameter grid, no imports from live training. |
 | ES4 | 18 targeted tests passed locally; broader coverage pending | Synthetic regression tests including delayed learning, multiclass imbalance, missing values, nonfinite metrics, independent state and prefix invariance. Run CPU tests and record results. |
 | ES5 | Reconstructed historical replay complete; stress-test evidence | Historical tvm4lyk7 replay; request final export; distinguish noise and old objective; stress test, not primary calibration. |
-| ES6 | Pilot partial: 14:51 export replay successful (722 observed epochs, 25 observed repetitions; exact coverage audit pending) | Six-class pilot replay, characterize learning and late recovery, quantify savings/regret/false stops, class and seed effects, threshold sensitivity. |
+| ES6 | Pilot partial: 23/27 exact repetitions independently replayed (690 epochs) | Six-class pilot replay, characterize learning and late recovery, quantify savings/regret/false stops, class and seed effects, threshold sensitivity. |
 | ES7 | Not started | Freeze one candidate and thresholds after pilot screening; document alternatives and tradeoffs. |
 | ES8 | Waiting for future data/approval | Independent full-budget validation on new seeds/conditions; BPTT, Frenkel/Bellec e-prop, quantized/unquantized; consider longer horizons. |
 | ES9 | BLOCKED: explicit approval | Implement approved opt-in policy in shared loop; validation only, independent checkpoint selection, repetition-level stops, metadata, unchanged disabled path. |
@@ -238,3 +238,33 @@ Manifest reported export_schema_version=1, experiment_id controlled_rsnn_2026121
 | Uniform | 0.0 | 0.00 |
 
 The previously zero-regret patience 20/8 candidate now incurs 1.50 pp mean regret. NLL safeguard alone does not reduce this regret, and margin safeguard preserves observed maxima at very small savings. Do not select or enable a policy. Next obtain original rsnn_research.zip (and optional replay.json), preferably a final export when the 27-repetition experiment completes, for independent checksum/source audit, deduplication, false-stop case localization, per-LR/L2/seed regret, NLL/margin opportunity, timing and oracle analysis. These nested snapshots of one experiment are not independent validation. No thresholds changed; no new tests or GPU jobs executed by this agent.
+
+## Independent audit of 14:51 research v1 export
+
+User uploaded rsnn_research.zip and replay.log. Independently inspected archive and reproduced existing policy decisions from exact epoch values (Python analysis, not a second invocation of the repository CLI). All five payload checksums match manifest; 722 unique epoch IDs, 25 observed repetitions, no read issues/exact-conflict flags. Exact full-budget coverage: 23 repetitions/690 NPZ epochs. Exclude fixed_007 seed44 (2 log epochs) and fixed_008 seed43 (30 rounded log epochs, exact history not available). Other two repetitions not observed. All first six conditions complete; highest-LR coverage is 2/1/2 exact repetitions at L2=0/0.001/0.01. No final verified HPO ranking. Validation 120 examples, 20 per class; exact expected accuracy equals selection accuracy; total training loss decomposition maximum absolute residual 2.84e-14.
+
+| Policy (warmup/patience) | Saved epochs /690 | Mean regret pp | Early stops | False stops (any regret) | Max regret pp |
+|---|---:|---:|---:|---:|---:|
+| Fixed 10 | 460 | 25.3804 | 23 | 23 | 47.50 |
+| Fixed 15 | 345 | 17.1697 | 23 | 21 | 34.72 |
+| Fixed 20 | 230 | 7.1063 | 23 | 19 | 27.19 |
+| Fixed 24 | 138 | 4.2180 | 23 | 17 | 15.14 |
+| Fixed 25 | 115 | 3.3877 | 23 | 16 | 14.58 |
+| Patience 10/10 or 15/10 | 17 | 0 | 4 | 0 | 0 |
+| Dual 10/10 or 15/10 | 6 | 0 | 3 | 0 | 0 |
+| Margin 10/10 or 15/10 | 3 | 0 | 1 | 0 | 0 |
+| Patience 20/8 | 48 | 1.4994 | 7 | 3 | 27.19 |
+| Dual 20/8 | 29 | 1.4994 | 6 | 3 | 27.19 |
+| Margin 20/8 | 4 | 0 | 1 | 0 | 0 |
+| Patience 25/5 | 52 | 1.2470 | 13 | 7 | 7.36 |
+| Dual 25/5 | 24 | 0.8182 | 8 | 5 | 6.94 |
+| Margin 25/5 | 11 | 0.5676 | 3 | 2 | 6.94 |
+| Uniform | 0 | 0 | 0 | 0 | 0 |
+
+Zero-regret first-best oracle 98/690 (14.20%); 16/23 first achieve best after epoch25. At LR0.01, all three strong-L2 seeds achieve first best at epoch30. Highest LR five eligible runs all first best at epoch28 or30 (best 56.81%,78.33%,80.42%,84.03%,73.19% respectively); no evidence of fully uniform trajectories. Do not infer the remaining four repetitions' outcomes.
+
+Critical new regression: fixed_007 seed43, LR0.07944159/L2=0, patience20/8 and dual20/8 stop at20, prefix best51.1389% at12, full best78.3333% at28 (27.1944 pp regret). Adjacent three-epoch median validation NLL change +0.10112, online NLL +0.02018 (worsening), mean margin +5.425, median margin +1, expected accuracy median change +4 pp. Margin safeguard protects this case. Class G accuracy rises 0% to85% between retained/full selected checkpoints; positive-margin fraction at epoch20/28 40.83%/77.5%, mean margin 24.342/15.1 (decreases despite better accuracy); ties 24.17%/1.67%. Shows mean margin magnitude alone is not consistent with fraction of samples correctly separated. No inference of causal LR effect. Two other patience20/8 failures fixed_005 seed44 stop20 best26 regret4.3056 pp and fixed_006 seed44 stop27 best30 regret2.9861 pp; dual shifts latter stop to28 without reducing accuracy regret. Margin20/8 stops only fixed_004 seed44 at26, no accuracy/NLL opportunity regret, margin opportunity 0.04167. Margin25/5 still misses fixed_006 seed42/43 late recovery.
+
+Patience20/8 saved epochs by LR 20/18/10, mean regrets 0/0.8102/5.4389 pp (9/9/5 reps). Timing: 667/690 exact epochs have log_interval estimates (first epoch per repetition missing); total known 60505.132s. Patience20/8 skips estimated 70.44 worker minutes with regret, dual20/8 42.65 min with same regret, margin20/8 5.35 min, patience10/10 24.56 min zero observed accuracy regret. Not measured GPU time or makespan. Patience10/10 still misses mean best NLL opportunity 0.0383 and mean margin opportunity 0.1054 over all 23. No measured schema-v4 timing.
+
+Conclusion: retain full budget for present successful configurations; no candidate meets combined utility and reliability objectives. Current pilot cannot establish early detection of failed learning, especially with no fully uniform trajectories. Next complete 27-repetition snapshot and characterize lower-tail/positive-margin/per-class trends, persistence and learning-rate schedule phase; optional online NLL safeguard not sufficient alone. Keep exploratory analysis separate from a frozen prospective validation set. No tuning to rescue individual examples, no active policy, no new training or runtime code changes. All findings are descriptive on overlapping same-run subsets; GPU/seed and LR/L2 confounds remain. 

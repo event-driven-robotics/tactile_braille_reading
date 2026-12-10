@@ -19,8 +19,8 @@ Previous implementation and scientific evidence: [diagnostics plan](rsnn_metric_
 | R01 | P0 | In progress | Complete six-class pilot analysis using final standardized ZIP; verify checksums, identities, 27 full histories, coverage, objective and loss decomposition; report matched-seed/LR/L2 contrasts, uncertainty, selected vs final metrics, per-class margins, activity, late learning and GPU confounding. |
 | R02 | P0 | In progress | Coordinate export adapter with early-stopping agent; agree schema v1 and source/completeness rules, validate real historical and live archives; reconcile overlapping snapshots by epoch ID and report exact conflicts. |
 | R03 | P0 | Planned | Harden research export provenance/status and compatibility gaps: historical NNI manager/SQLite metadata where practical, stable scope across trial/group exports, content-addressed dataset identity if cost permits, robust corrupt/partial records, missing fields; explicit allowlists and no source-directory writes. |
-| R04 | P1 | Planned | Benchmark train-evaluation intervals 0/1/5 on matched settings; confirm no changed seeded optimization/selection and report measured time/overhead by phase; use identical GPU and concurrency. |
-| R05 | P1 | Planned | Benchmark scheduler concurrency and optional weight telemetry overhead using matched workload; measure aggregate epochs/min, worker time, makespan, temperature, memory, CPU/load and actual telemetry costs. No benchmark before active grid finishes and user approval. |
+| R04 | P1 | Runner implemented; benchmark pending | Benchmark train-evaluation intervals 0/1/5 on matched settings; confirm no changed seeded optimization/selection and report measured time/overhead by phase; use identical GPU and concurrency. |
+| R05 | P1 | Runner implemented; benchmark pending | Benchmark scheduler concurrency and optional weight telemetry overhead using matched workload; measure aggregate epochs/min, worker time, makespan, temperature, memory, CPU/load and actual telemetry costs. No benchmark before active grid finishes and user approval. |
 | R06 | P1 | Proposed | Opt-in per-sample validation diagnostics: agree split-index identity, storage and format with early-stopping agent; use existing detached sample statistics, no extra forward passes, no raw/test data. Storage estimate and acceptance tests in export contract. |
 | R07 | P1 | Proposed | Investigate smaller normalized L2 coefficients (e.g. 0.0001, 0.0003) and class J / difficult-example separation using final pilot evidence; design controlled matched hardware/seeds before GPU launch. |
 | R08 | P2 | Proposed | Sampled BPTT gradient-component diagnostics: quantify autograd cost and memory, define per-matrix classification/L1/L2 norms and alignment, preserve actual update; obtain approval before implementation; do not assume analogous e-prop decomposition. |
@@ -78,3 +78,36 @@ User executed the standalone exporter/analyzer and planner without altering the 
 Values are means of per-seed best expected validation accuracy. At LR=.01 moderate L2 lowers mean final hidden activity by 18.6%, strong L2 by 54.9%; strong L2 yields final accuracy 74.21% versus 71.90% for zero L2, though mean selected accuracy is 0.97 pp lower. Seed 44 benefits from strong L2 while seeds 42/43 do not on selected accuracy. At highest LR, seed 42 final activity 144.39/43.46/11.55 spikes per neuron per sample and validation NLL 1.488/1.185/.463 for increasing L2. This suggests an LR/L2 interaction, not a proven optimal coefficient. Strong L2 vs zero involves GPU mismatch. Incomplete seed 43 rounded latest accuracy 78.33% / 70.56% / 64.86% at epochs 28/26/24, respectively, reinforces the need for all seeds and matched budgets. L2=0 still has L1. Across 630 exact epochs, mean absolute fixed-weight vs online training accuracy difference 2.634 pp, signed +1.030 pp, 90th percentile absolute 5.677 pp, max 19.286 pp. No test outcomes analyzed.
 
 R04/R05: user-generated benchmark plan confirms eight proposed arms, 240 epochs if all executed, status PROPOSED_NOT_LAUNCHED. Recommend cadence/telemetry (24 epochs for one pass of four arms) first, sequential on GPU1 after pilot completion and explicit approval. Use pinned clean new-code checkout and actual encoded dataset path from original plan; record background load and temperatures, preserve validation trajectories and phase timings. Repeated/interleaved arms needed for reliable runtime estimates; concurrency plan optional and deferred until reviewing initial savings. No benchmarks launched.
+
+
+## Sequential benchmark orchestration — 2026-12-10
+
+R04/R05: `scripts/run_rsnn_benchmarks.py` consumes the existing proposed benchmark plan, validates the requested arm definitions against the controlled runner and completed pilot, substitutes the actual original encoded dataset path, and requires a pinned clean worktree. No shell evaluation of plan commands. Default preview does not launch anything. `--execute` is the explicit launch switch; pilot scheduler status and all planned condition statuses must be SUCCEEDED. GPU preflight checks numeric device availability and PCI ordering without altering GPU settings. Dataset SHA-256, Git revision, device inventory, timestamps and sampled nvidia-smi/host load context are recorded. The dataset stat is checked between arms. No GPU reservation or detection of all possible background activity is claimed; inspect the workstation before launching. No benchmark was launched by the agent.
+
+Default `--stage cadence` runs the four single-GPU arms sequentially (24 epochs for the existing plan). `--stage concurrency` runs 1+1, 2+2, 4+2 (162 epochs); only explicit `--include-5-3` adds 54 epochs. `--stage all` combines these, excluding 5+3 by default. `--rounds 2` repeats arms in reverse order in the second round; a single round is a preliminary measurement. No concurrent benchmark arms. Each scheduler owns its worker groups; interrupt stops the current scheduler and asks it to clean up its workers, then no later arms launch. Failures preserve partial reports and do not silently retry. Use normal Ctrl-C/SIGTERM, not SIGKILL; abrupt process termination may prevent cleanup/report creation.
+
+Per arm: scheduler.log (local only), gpu_samples.jsonl, standardized research.zip. Verify executed plan, exact full budget, no export issues, measured epoch timing, expected evaluation cadence, pinned clean artifact provenance and enabled telemetry. Report scheduler makespan, aggregate epochs/min, summed worker seconds, measured epoch/optimization/train-evaluation/validation sums and means, and matched cadence/telemetry trajectory deltas. Epoch timings are host wall time; summed durations are not parallel makespan. Weight-telemetry comparisons are relative to interval 0; compare only same split/revision and GPU, inspect deltas rather than assume deterministic GPU behavior. Reports record the median/min/max throughput across completed rounds.
+
+Consolidated benchmark_report.zip includes manifest, CSV, JSON results and summary, GPU samples and per-arm validation/training-only research archives. Raw scheduler/worker logs and test outcomes are not exported. GPU process observations may contain local process names/PIDs; review before sharing externally. Results from benchmark training are separate from the scientific pilot.
+
+### Workstation launch instructions (after the original experiment has finished)
+
+From the original repository, fetch the branch, use its reviewed/CI-verified exact commit as BENCH_SHA, and create a fresh detached worktree. Do not switch or update the original checkout. Reuse the same Python environment, no dependency installation.
+
+```bash
+ROOT="$PWD"
+PILOT="$ROOT/results/controlled_rsnn_20261210_112212_827979_545064"
+git fetch origin
+BENCH_SHA=$(git rev-parse origin/feature/rsnn-research-followup)
+WORKTREE="/tmp/rsnn_benchmark_worktree_${BENCH_SHA:0:8}"
+git worktree add --detach "$WORKTREE" "$BENCH_SHA"
+cd "$WORKTREE"
+OUT="/tmp/rsnn_benchmarks_$(date +%Y%m%d_%H%M%S)"
+python scripts/run_rsnn_benchmarks.py /tmp/rsnn_benchmark_plan.json \
+  --pilot-run "$PILOT" --expected-commit "$BENCH_SHA" --output "$OUT" --stage cadence
+# Inspect the preview. Only after verifying completion, resources, and CI:
+python scripts/run_rsnn_benchmarks.py /tmp/rsnn_benchmark_plan.json \
+  --pilot-run "$PILOT" --expected-commit "$BENCH_SHA" --output "$OUT" --stage cadence --execute
+```
+
+Run in a dedicated tmux session. Leave concurrency tests until cadence/telemetry output has been reviewed. The worktree contains benchmark artifacts under ignored results/logs directories; do not remove it before preserving required artifacts. Send benchmark_report.zip for analysis. Tests added for no-launch preview, dataset substitution, pilot completion, arm mismatch, rounds, partial-report preservation. Actual GPU execution remains unverified. Fresh CI must be checked before launching.

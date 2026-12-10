@@ -67,6 +67,29 @@ def command_settings(profile):
     return group, [int(s) for s in values("--seeds")], values("--letters"), int(values("--epochs")[0])
 
 
+def evaluation_metric(profile):
+    command = shlex.split(profile["params"]["trialCommand"])
+    mode = command[command.index("--evaluation-metric") + 1] if "--evaluation-metric" in command else "legacy_accuracy"
+    if mode not in {"legacy_accuracy", "expected_accuracy"}:
+        raise ValueError(f"Unknown evaluation metric {mode}")
+    return mode
+
+
+def is_diagnostic_history(name):
+    return (name.startswith(("train_online_", "loss_train_", "reg_train_"))
+            or name == "loss_validation_classification"
+            or (name.startswith("validation_") and name != "validation_accuracy"))
+
+
+def json_value(value):
+    """Preserve missing diagnostic quantities as null, not nonstandard JSON NaN."""
+    if isinstance(value, list):
+        return [json_value(v) for v in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
 def read_local(profile, jobs, results_root):
     group, seeds, _, _ = command_settings(profile)
     root = results_root / group
@@ -94,9 +117,15 @@ def read_local(profile, jobs, results_root):
                         "training_accuracy": d["acc_train"].tolist(),
                         "validation_accuracy": d["acc_validation"].tolist(),
                         "training_loss": d["loss_train"].tolist(),
+                        "evaluation_metric": str(d["evaluation_metric"]) if "evaluation_metric" in d else "legacy_accuracy",
+                        "loss_objective_version": str(d["loss_objective_version"]) if "loss_objective_version" in d else "historical_unspecified",
+                        "diagnostics": {k: json_value(d[k].tolist()) for k in d.files
+                                        if is_diagnostic_history(k) and d[k].ndim in (1, 2)},
                     })
             trials.append({"trial_id": tid, "learning_rate": s["learning_rate"],
-                           "seeds": s["seeds"], "objective": s["objective"]})
+                           "seeds": s["seeds"], "objective": s["objective"],
+                           "evaluation_metric": s.get("evaluation_metric", "legacy_accuracy"),
+                           "loss_objective_version": s.get("loss_objective_version", "historical_unspecified")})
             curves.extend(records)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             issues.append(f"{tid}: {exc}")
@@ -125,6 +154,7 @@ def chance_max_expectation(n, epochs, classes):
 def analyze(profile, jobs, trials, curves, issues, validation_size=None):
     group, seeds, letters, epochs = command_settings(profile)
     chance = 1 / len(letters)
+    mode = evaluation_metric(profile)
     grouped = defaultdict(list)
     for row in curves:
         grouped[row["trial_id"]].append(row)
@@ -137,6 +167,8 @@ def analyze(profile, jobs, trials, curves, issues, validation_size=None):
         try:
             if trial["seeds"] != seeds:
                 raise ValueError("seed list differs from experiment")
+            if trial.get("evaluation_metric", mode) != mode:
+                raise ValueError("evaluation metric differs from experiment")
             if [r["repetition"] for r in records] != list(range(1, len(seeds)+1)):
                 raise ValueError("missing or duplicate repetitions")
             if not math.isfinite(float(trial["learning_rate"])) or trial["learning_rate"] <= 0:
@@ -153,7 +185,9 @@ def analyze(profile, jobs, trials, curves, issues, validation_size=None):
                     raise ValueError("nonfinite or incomplete full-budget curve")
                 if any(np.any((a < 0) | (a > 1)) for a in (tr, va)):
                     raise ValueError("accuracy outside [0,1]")
-                if validation_size is not None and not np.allclose(
+                if r.get("evaluation_metric", mode) != mode:
+                    raise ValueError("evaluation metric differs from experiment")
+                if validation_size is not None and mode == "legacy_accuracy" and not np.allclose(
                         va * validation_size, np.rint(va * validation_size), atol=1e-8, rtol=0):
                     raise ValueError("validation accuracy incompatible with supplied validation size")
                 best = int(np.argmax(va))
@@ -167,12 +201,30 @@ def analyze(profile, jobs, trials, curves, issues, validation_size=None):
                        "initial_loss": float(loss[0]), "final_loss": float(loss[-1]),
                        "final_loss_near_log_classes": bool(np.isclose(loss[-1], math.log(len(letters)), atol=1e-6, rtol=0)),
                        "first_above_chance_5pp": next((i+1 for i, v in enumerate(va) if v >= chance+.05-1e-12), None)}
+                diagnostics = {}
+                for name, values in r.get("diagnostics", {}).items():
+                    if not is_diagnostic_history(name):
+                        continue
+                    a = np.asarray(values, dtype=float)
+                    if a.shape not in ((epochs,), (epochs, len(letters))):
+                        raise ValueError(f"Invalid diagnostic history shape: {name}")
+                    diagnostics[name] = json_value(a.tolist())
+                    row[name + "_at_best_epoch"] = diagnostics[name][last_best]
+                    row[name + "_at_final_epoch"] = diagnostics[name][-1]
+                row["evaluation_metric"] = mode
+                row["loss_objective_version"] = r.get("loss_objective_version", trial.get("loss_objective_version", "historical_unspecified"))
+                if "loss_train_classification" in diagnostics:
+                    final_nll = diagnostics["loss_train_classification"][-1]
+                    row["final_classification_loss_near_log_classes"] = (
+                        final_nll is not None and bool(np.isclose(final_nll, math.log(len(letters)), atol=1e-6, rtol=0)))
                 local_rows.append(row)
                 for i in range(epochs):
                     local_epochs.append({"trial_id": tid, "seed": seed, "epoch": i+1,
                                          "learning_rate": r["learning_rate"], "nb_hidden": r["nb_hidden"],
                                          "training_accuracy": float(tr[i]), "validation_accuracy": float(va[i]),
-                                         "training_loss": float(loss[i])})
+                                         "training_loss": float(loss[i]), "evaluation_metric": mode,
+                                         "loss_objective_version": row["loss_objective_version"],
+                                         **{name: values[i] for name, values in diagnostics.items()}})
             objective = float(np.mean([r["best_validation"] for r in local_rows]))
             if not math.isclose(objective, trial["objective"]["default"], abs_tol=1e-12, rel_tol=0):
                 raise ValueError("saved objective differs from raw validation histories")
@@ -182,7 +234,9 @@ def analyze(profile, jobs, trials, curves, issues, validation_size=None):
                 duration = (job["endTime"] - job["startTime"]) / 60000
             trial_rows.append({"trial_id": tid, "sequence_id": job.get("sequenceId"),
                                "learning_rate": trial["learning_rate"], "nb_hidden": next(iter(sizes)),
-                               "objective": objective, "mean_epoch_validation": float(np.mean([r["mean_validation"] for r in local_rows])),
+                               "objective": objective, "evaluation_metric": mode,
+                               "loss_objective_version": trial.get("loss_objective_version", "historical_unspecified"),
+                               "mean_epoch_validation": float(np.mean([r["mean_validation"] for r in local_rows])),
                                "mean_last5_validation": float(np.mean([r["last5_validation"] for r in local_rows])),
                                "validation_std": float(np.std([r["best_validation"] for r in local_rows])),
                                "duration_minutes": duration})
@@ -211,6 +265,10 @@ def analyze(profile, jobs, trials, curves, issues, validation_size=None):
     trial_rows.sort(key=lambda r: (-r["objective"], r["trial_id"]))
     summary = {"experiment_id": profile["id"], "group": group, "seeds": seeds,
                "letters": letters, "epochs": epochs, "chance_accuracy": chance,
+               "evaluation_metric": mode,
+               "loss_objective_versions": sorted({r["loss_objective_version"] for r in rows}),
+               "repetitions_with_classification_loss": sum("final_classification_loss_near_log_classes" in r for r in rows),
+               "final_classification_loss_near_log_classes": sum(r.get("final_classification_loss_near_log_classes", False) for r in rows),
                "job_status_counts": dict(Counter(j["status"] for j in jobs)),
                "included_trials": len(trial_rows), "included_repetitions": len(rows),
                "included_epochs": len(epoch_rows),
@@ -227,7 +285,9 @@ def analyze(profile, jobs, trials, curves, issues, validation_size=None):
                    "Repeated best-epoch selection can amplify random validation fluctuations.",
                    "The chance model assumes independent uniform guesses, not the actual correlated network/seed process.",
                    "Only complete valid trials are analyzed; no test metrics are used."]}
-    if validation_size is not None:
+    if mode == "expected_accuracy":
+        summary["all_tied_expected_accuracy"] = chance
+    elif validation_size is not None:
         summary["independent_guess_null"] = {
             "assumed_validation_size": validation_size,
             "expected_best_epoch_accuracy": chance_max_expectation(validation_size, epochs, len(letters)),
@@ -237,9 +297,11 @@ def analyze(profile, jobs, trials, curves, issues, validation_size=None):
 
 def write_csv(path, rows):
     with path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        fieldnames = list(dict.fromkeys(key for row in rows for key in row))
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows({k: json.dumps(v, allow_nan=False) if isinstance(v, list) else v
+                          for k, v in row.items()} for row in rows)
 
 
 def plots(output, summary, trials, reps, epochs):

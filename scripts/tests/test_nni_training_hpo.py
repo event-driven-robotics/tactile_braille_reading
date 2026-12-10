@@ -1,6 +1,7 @@
 """HPO contract without the optional NNI manager or GPU."""
 import json
 import logging
+import math
 import pickle
 import random
 from unittest.mock import Mock, patch
@@ -146,6 +147,14 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
         monkeypatch.setattr(pipeline, name, Mock())
     observations = []
     actual = pipeline.build_and_train
+    original_evaluate = training.compute_classification_accuracy
+    evaluations = []
+
+    def counted_evaluate(*args, **kwargs):
+        evaluations.append(kwargs["dataset"])
+        return original_evaluate(*args, **kwargs)
+
+    monkeypatch.setattr(training, "compute_classification_accuracy", counted_evaluate)
 
     def observed_training(**kwargs):
         observations.append((
@@ -153,7 +162,17 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
             [tuple(t.clone() for t in kwargs[key].tensors)
              for key in ("ds_train", "ds_validation", "ds_test")],
         ))
-        return actual(**kwargs)
+        evaluations.clear()
+        train_split, validation_split = kwargs["ds_train"], kwargs["ds_validation"]
+        params = kwargs["params"]
+        # More than one optimization batch, so this catches accidental M^2 evaluation.
+        assert math.ceil(len(train_split) / params["batch_size"]) > 1
+        result = actual(**kwargs)
+        assert len(evaluations) == 2 * params["epochs"]
+        for i in range(params["epochs"]):
+            assert evaluations[2*i] is train_split
+            assert evaluations[2*i+1] is validation_split
+        return result
 
     monkeypatch.setattr(pipeline, "build_and_train", observed_training)
     logger = logging.getLogger("braille_training")
@@ -170,8 +189,8 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                 result = backbone.train_and_evaluate(
                     learning_rate=lr, encoded_data=data, repo_root=tmp_path,
                     group="actual", trial_id=trial, seeds=(42, 43), split_seed=42,
-                    overrides={"epochs": 1, "max_time": 8, "selected_channels": [0],
-                               "batch_size": 16, "cuda": False, "letters": ["G", "H", "I"],
+                    overrides={"epochs": 2, "max_time": 8, "selected_channels": [0],
+                               "batch_size": 5, "cuda": False, "letters": ["G", "H", "I"],
                                "evaluation_metric": evaluation_metric,
                                "eprop": eprop_mode is not None, "eprop_mode": eprop_mode or "frenkel",
                                "linear_decay": eprop_mode is None, "synapse": False,
@@ -188,14 +207,23 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                 assert len(result_files) == 2
                 for file, repetition in zip(result_files, summary["repetitions"]):
                     with np.load(file, allow_pickle=False) as metrics:
-                        assert metrics["metrics_schema_version"] == 2
+                        assert metrics["metrics_schema_version"] == 3
+                        assert metrics["training_accuracy_aggregation"] == "full_training_set_at_epoch_end"
+                        assert metrics["train_epoch_accuracy_expected"].shape == (2,)
+                        assert metrics["train_epoch_class_sample_count"].shape == (2, 3)
+                        np.testing.assert_array_equal(metrics["train_online_class_sample_count"],
+                                                      metrics["train_epoch_class_sample_count"])
+                        if evaluation_metric == "expected_accuracy":
+                            np.testing.assert_allclose(metrics["acc_train"], metrics["train_epoch_accuracy_expected"])
+                        else:
+                            np.testing.assert_allclose(metrics["acc_train"], metrics["train_epoch_accuracy_discrete"])
                         assert metrics["class_labels"].tolist() == ["G", "H", "I"]
-                        assert metrics["validation_accuracy_expected_per_class"].shape == (1, 3)
-                        assert metrics["train_online_margin_mean_per_class"].shape == (1, 3)
+                        assert metrics["validation_accuracy_expected_per_class"].shape == (2, 3)
+                        assert metrics["train_online_margin_mean_per_class"].shape == (2, 3)
                         np.testing.assert_allclose(metrics["loss_train"], (
                             metrics["loss_train_classification"] + metrics["loss_train_reg_spikes"]
                             + metrics["loss_train_reg_neurons"]), rtol=1e-6, atol=1e-8)
-                        assert metrics["loss_validation_classification"].shape == (1,)
+                        assert metrics["loss_validation_classification"].shape == (2,)
                         if eprop_mode is not None:
                             assert np.all(metrics["loss_train_reg_spikes"] == 0)
                             assert np.all(metrics["loss_train_reg_neurons"] == 0)
@@ -204,7 +232,7 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                             assert metrics["score_type"] == "summed_membrane_softmax"
                         else:
                             assert metrics["score_type"] == "output_spike_count"
-                        assert metrics["best_epoch"] == 1
+                        assert metrics["best_epoch"] == np.flatnonzero(metrics["acc_validation"] == metrics["acc_validation"].max())[-1] + 1
                         assert repetition["validation_accuracy"] == pytest.approx(metrics["acc_validation"].max())
                         if evaluation_metric == "expected_accuracy":
                             np.testing.assert_allclose(metrics["acc_validation"], metrics["validation_accuracy_expected"])

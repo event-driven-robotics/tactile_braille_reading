@@ -21,7 +21,7 @@ def parse_arguments(argv=None):
     parser.add_argument("--letters", nargs="+", default=["G", "H"])
     parser.add_argument("--epochs", type=int, default=30)
     hidden = parser.add_mutually_exclusive_group()
-    hidden.add_argument("--nb-hidden", type=int, default=3, help="Fixed hidden-neuron count (default: 3).")
+    hidden.add_argument("--nb-hidden", type=int, default=None, help="Fixed hidden-neuron count (default: 3).")
     hidden.add_argument("--nb-hidden-choices", nargs="+", type=int,
                         help="Search over distinct positive hidden-neuron counts.")
     parser.add_argument("--batch-size", type=int, default=128)
@@ -43,6 +43,8 @@ def parse_arguments(argv=None):
                         help="Two trials, two epochs, one seed to check the NNI runtime.")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
+    if args.nb_hidden is None:
+        args.nb_hidden = 3
     if args.quick:
         args.max_trials = 2
         args.epochs = 2

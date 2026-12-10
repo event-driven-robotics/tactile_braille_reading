@@ -45,6 +45,7 @@ from .neuron_models import (feedforward_layer, recurrent_layer, ste_fn,
                             normalize_quantization_bits, quantize_weight)
 from .snn import compute_winning_neuron, expand_input_copies, run_snn
 from .validate_snn import compute_classification_accuracy
+from .weight_telemetry import WeightTelemetry
 from .classification_metrics import (ClassificationMetrics, append_history,
                                      classification_window, expected_correctness, epoch_record)
 
@@ -794,6 +795,12 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     best_selection_acc_per_epoch = float("-inf")
     best_acc_layers = []
 
+    telemetry = None
+    if params.get('weight_telemetry', False):
+        if metric_history is None:
+            raise ValueError('Weight telemetry requires a metric_history or epoch callback.')
+        telemetry = WeightTelemetry(layers, params.get('quantize_weights'))
+
     pbar_training = tqdm(
         range(params['epochs']), position=1, total=params['epochs'], leave=False)
     optimizer = torch.optim.Adamax(
@@ -1078,6 +1085,8 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             ], components)))
             online_summary = online_metrics.summarize()
             append_history(metric_history, online_summary, 'train_online_')
+        if telemetry is not None:
+            append_history(metric_history, telemetry.measure(layers))
 
         # acc_train always represents online sample-weighted expected accuracy.
         # Full-set evaluation is separate and can be skipped entirely.

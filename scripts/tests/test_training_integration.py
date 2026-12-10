@@ -74,10 +74,13 @@ def test_real_training_and_checkpoint_roundtrip(mode, bits, cpu_loaders, monkeyp
     actual_accuracy = training.compute_classification_accuracy
     actual_step = torch.optim.Adamax.step
 
-    def observe_accuracy(dataset, layers, params):
+    def observe_accuracy(dataset, layers, params, **kwargs):
         assert dataset is not test_set, "Held-out test data used during training"
-        result = actual_accuracy(dataset, layers, params)
-        assert sum(len(batch) for batch in result[1]) == len(dataset)
+        result = actual_accuracy(dataset, layers, params, **kwargs)
+        if kwargs.get("return_predictions", True):
+            assert sum(len(batch) for batch in result[1]) == len(dataset)
+        else:
+            assert not result[1] and not result[2]
         if dataset is val_set:
             selected.append((float(result[0]), training.save_weights(layers)))
         return result
@@ -176,12 +179,12 @@ def test_selects_earlier_best_validation_epoch(cpu_loaders, monkeypatch):
     scores = iter([0.75, 0.25, 0.50])
     snapshots = []
 
-    def observe_accuracy(dataset, layers, params):
+    def observe_accuracy(dataset, layers, params, **kwargs):
         assert dataset is not test_set
         if dataset is val_set:
             snapshots.append(training.save_weights(layers))
             return next(scores), [], []
-        return actual_accuracy(dataset, layers, params)
+        return actual_accuracy(dataset, layers, params, **kwargs)
 
     monkeypatch.setattr(training, "compute_classification_accuracy", observe_accuracy)
     _, history, best, _, _ = training.build_and_train(

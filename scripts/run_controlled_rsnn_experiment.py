@@ -33,6 +33,8 @@ def parse_arguments(argv=None):
     parser.add_argument("--nb-hidden", type=int, default=12)
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--quantize-weights", type=int, default=8)
+    parser.add_argument("--train-eval-interval", type=int, default=5,
+                        help="Full training-set evaluation every N epochs; 0 disables it")
     parser.add_argument("--cpu", action="store_true")
     gpu = parser.add_mutually_exclusive_group()
     gpu.add_argument("--gpu-indices", nargs="+", type=int,
@@ -60,6 +62,8 @@ def parse_arguments(argv=None):
         parser.error("Epochs, hidden size and batch size must be positive.")
     if not 1 <= args.quantize_weights <= 64:
         parser.error("Quantization must be 1-64 bits.")
+    if args.train_eval_interval < 0:
+        parser.error('Training evaluation interval must be nonnegative.')
     if min(args.trials_per_gpu, args.cpu_jobs, args.threads_per_job) < 1:
         parser.error("Scheduling counts must be positive.")
     if args.cpu and (args.gpu_indices is not None or args.gpu_slots is not None or args.trials_per_gpu != 1):
@@ -110,6 +114,7 @@ def build_plan(args):
         "letters": args.letters, "epochs": args.epochs, "nb_hidden": args.nb_hidden,
         "batch_size": args.batch_size, "quantize_weights": args.quantize_weights,
         "reg_spikes": args.reg_spikes, "evaluation_metric": "expected_accuracy",
+        "train_eval_interval": args.train_eval_interval,
         "random_tie_breaking": True, "early_stop_epochs": 0, "validation": True,
         "eprop": False, "linear_decay": True, "lower_bound": -1.0,
         "save_artifacts_for": "none", "cuda": not args.cpu,
@@ -126,7 +131,7 @@ def build_plan(args):
         "planned_epochs": len(conditions) * len(args.seeds) * args.epochs,
         "selection_rule": "mean_of_seed_max_expected_validation_accuracy",
         "loss_objective_version": "bptt_batch_mean_l2_v2",
-        "metrics_schema_version": 3,
+        "metrics_schema_version": 4,
         "scheduler": {"device_slots": args.device_slots, "threads_per_job": args.threads_per_job,
                       "max_concurrent_conditions": min(sum(args.device_slots.values()), len(conditions))},
     }

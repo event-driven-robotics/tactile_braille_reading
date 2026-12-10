@@ -5,7 +5,10 @@ import argparse
 import itertools
 import json
 import math
+import os
 from pathlib import Path
+import signal
+import subprocess
 import sys
 import time
 
@@ -31,6 +34,16 @@ def parse_arguments(argv=None):
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--quantize-weights", type=int, default=8)
     parser.add_argument("--cpu", action="store_true")
+    gpu = parser.add_mutually_exclusive_group()
+    gpu.add_argument("--gpu-indices", nargs="+", type=int,
+                     help="Physical CUDA device indices (PCI bus order).")
+    gpu.add_argument("--gpu-slots", nargs="+", metavar="GPU:COUNT",
+                     help="Asymmetric capacity, e.g. 0:4 1:2.")
+    parser.add_argument("--trials-per-gpu", type=int, default=1,
+                        help="Concurrent conditions per selected GPU (with --gpu-indices).")
+    parser.add_argument("--cpu-jobs", type=int, default=1)
+    parser.add_argument("--threads-per-job", type=int, default=2,
+                        help="Limit numerical-library/PyTorch CPU threads per process.")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     if len(args.letters) < 2 or len(set(args.letters)) != len(args.letters):
@@ -47,7 +60,49 @@ def parse_arguments(argv=None):
         parser.error("Epochs, hidden size and batch size must be positive.")
     if not 1 <= args.quantize_weights <= 64:
         parser.error("Quantization must be 1-64 bits.")
+    if min(args.trials_per_gpu, args.cpu_jobs, args.threads_per_job) < 1:
+        parser.error("Scheduling counts must be positive.")
+    if args.cpu and (args.gpu_indices is not None or args.gpu_slots is not None or args.trials_per_gpu != 1):
+        parser.error("GPU scheduling flags cannot be combined with --cpu.")
+    if not args.cpu and args.cpu_jobs != 1:
+        parser.error("--cpu-jobs requires --cpu.")
+    if args.gpu_slots is not None and args.trials_per_gpu != 1:
+        parser.error("Use --gpu-slots or --trials-per-gpu, not both.")
+    try:
+        args.device_slots = resolve_slots(args)
+    except ValueError as exc:
+        parser.error(str(exc))
     return args
+
+
+def resolve_slots(args):
+    """Honor inherited CUDA visibility; explicit indices never escape a mask."""
+    if args.cpu:
+        return {"cpu": args.cpu_jobs}
+    mask = os.environ.get("CUDA_VISIBLE_DEVICES")
+    visible = None if mask is None else [x.strip() for x in mask.split(",") if x.strip() and x.strip() != "-1"]
+    if args.gpu_slots is not None:
+        slots = {}
+        for spec in args.gpu_slots:
+            device, sep, capacity = spec.partition(":")
+            if not sep or not device.isdecimal() or not capacity.isdecimal() or int(capacity) < 1:
+                raise ValueError("GPU slots must be nonnegative index:positive count pairs.")
+            device = str(int(device))
+            if device in slots:
+                raise ValueError("Duplicate GPU index.")
+            slots[device] = int(capacity)
+    elif args.gpu_indices is not None:
+        if min(args.gpu_indices) < 0 or len(set(args.gpu_indices)) != len(args.gpu_indices):
+            raise ValueError("GPU indices must be distinct and nonnegative.")
+        slots = {str(i): args.trials_per_gpu for i in args.gpu_indices}
+    else:
+        if visible == []:
+            raise ValueError("No GPU visible; use --cpu for CPU execution.")
+        # Preserve the old single-GPU default, including inherited UUID masks.
+        slots = {(visible[0] if visible is not None else "0"): args.trials_per_gpu}
+    if visible is not None and not set(slots).issubset(visible):
+        raise ValueError("Requested GPUs are outside inherited CUDA_VISIBLE_DEVICES; adjust the mask explicitly.")
+    return slots
 
 
 def build_plan(args):
@@ -72,6 +127,8 @@ def build_plan(args):
         "selection_rule": "mean_of_seed_max_expected_validation_accuracy",
         "loss_objective_version": "bptt_batch_mean_l2_v2",
         "metrics_schema_version": 3,
+        "scheduler": {"device_slots": args.device_slots, "threads_per_job": args.threads_per_job,
+                      "max_concurrent_conditions": min(sum(args.device_slots.values()), len(conditions))},
     }
 
 
@@ -81,46 +138,171 @@ def write_json(path, value):
     temporary.replace(path)
 
 
+def worker(plan_path, trial_id):
+    """Execute one full condition in a fresh process, with CUDA mask set before imports."""
+    plan = json.loads(plan_path.read_text())
+    condition, = [c for c in plan["conditions"] if c["trial_id"] == trial_id]
+    import torch
+    torch.set_num_threads(plan["scheduler"]["threads_per_job"])
+    torch.set_num_interop_threads(1)
+    if plan["fixed_parameters"]["cuda"] and torch.cuda.device_count() != 1:
+        raise RuntimeError("Each GPU worker must see exactly one CUDA device.")
+    from utils.nni_training_param_optimization_backbone import train_and_evaluate
+    train_and_evaluate(
+        learning_rate=condition["learning_rate"], encoded_data=Path(plan["encoded_data"]),
+        repo_root=REPO_ROOT, group=plan_path.parent.name, trial_id=trial_id,
+        seeds=tuple(plan["seeds"]), split_seed=plan["split_seed"],
+        overrides={**plan["fixed_parameters"], "reg_neurons": condition["reg_neurons"]},
+    )
+
+
+def worker_environment(device, threads):
+    env = os.environ.copy()
+    env["CUDA_VISIBLE_DEVICES"] = "" if device == "cpu" else str(device)
+    # When no ordering was inherited, use PCI ordering for numeric indices.
+    env.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
+    for key in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        env[key] = str(threads)
+    env["PYTHONUNBUFFERED"] = "1"
+    return env
+
+
+def launch_condition(plan_path, row, device, threads):
+    log = plan_path.parent / "worker_logs" / (row["trial_id"] + ".log")
+    with log.open("w") as stream:
+        return subprocess.Popen(
+            [sys.executable, "-u", str(Path(__file__).resolve()),
+             "--worker", str(plan_path), row["trial_id"]],
+            cwd=REPO_ROOT, env=worker_environment(device, threads),
+            stdout=stream, stderr=subprocess.STDOUT, start_new_session=True,
+        )
+
+
+def terminate_workers(active):
+    """Terminate only subprocess groups owned by this scheduler, including loader workers."""
+    for process, _, _ in active.values():
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    deadline = time.monotonic() + 10
+    for process, _, _ in active.values():
+        try:
+            process.wait(timeout=max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            pass
+    # A worker may have exited before its DataLoader descendants. Clean up
+    # the remaining owned groups, not any unrelated GPU processes.
+    for process, _, _ in active.values():
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait()
+
+
+def load_objective(output, trial_id, plan):
+    summary = json.loads((output / trial_id / "hpo_summary.json").read_text())
+    if summary["seeds"] != plan["seeds"] or summary["split_seed"] != plan["split_seed"]:
+        raise ValueError("Worker summary does not match planned seeds.")
+    if summary["evaluation_metric"] != plan["fixed_parameters"]["evaluation_metric"]:
+        raise ValueError("Worker summary does not match planned evaluation metric.")
+    condition, = [c for c in plan["conditions"] if c["trial_id"] == trial_id]
+    if not math.isclose(summary["learning_rate"], condition["learning_rate"], rel_tol=1e-12):
+        raise ValueError("Worker summary does not match planned learning rate.")
+    if len(summary["repetitions"]) != len(plan["seeds"]):
+        raise ValueError("Incomplete worker repetitions.")
+    objective = summary["objective"]
+    score = objective["default"]
+    if not math.isfinite(score) or not 0 <= score <= 1:
+        raise ValueError("Invalid validation objective.")
+    return objective
+
+
+def schedule(plan, output):
+    """Dynamic bounded GPU/CPU slot scheduler. One condition = all paired seeds."""
+    plan_path = output / "experiment_plan.json"
+    slots = plan["scheduler"]["device_slots"]
+    threads = plan["scheduler"]["threads_per_job"]
+    # Interleave devices rather than filling the first GPU before using the next.
+    free = [device for i in range(max(slots.values())) for device, n in slots.items() if i < n]
+    outcomes = [dict(condition, status="QUEUED") for condition in plan["conditions"]]
+    pending = list(outcomes)
+    active = {}
+    status_path = output / "condition_results.json"
+    write_json(status_path, outcomes)
+    (output / "worker_logs").mkdir()
+    try:
+        while pending or active:
+            while free and pending:
+                device, row = free.pop(0), pending.pop(0)
+                trial = row["trial_id"]
+                row.update(status="RUNNING", device=device,
+                           log=f"worker_logs/{trial}.log")
+                try:
+                    process = launch_condition(plan_path, row, device, threads)
+                except OSError as exc:
+                    row.update(status="FAILED", error=str(exc))
+                    free.append(device)
+                else:
+                    active[trial] = (process, row, time.monotonic())
+                    row["pid"] = process.pid
+                    print(f"{trial} started on {device} (PID {process.pid})", flush=True)
+                write_json(status_path, outcomes)
+            for trial, (process, row, started) in list(active.items()):
+                code = process.poll()
+                if code is None:
+                    continue
+                row.update(exit_code=code, duration_seconds=time.monotonic() - started)
+                if code != 0:
+                    row.update(status="FAILED", error=f"Worker exit code {code}; see {row['log']}")
+                else:
+                    try:
+                        objective = load_objective(output, trial, plan)
+                        row.update(status="SUCCEEDED", validation_objective=objective)
+                    except (OSError, ValueError, KeyError, TypeError) as exc:
+                        row.update(status="FAILED", error=str(exc))
+                del active[trial]
+                free.append(row["device"])
+                write_json(status_path, outcomes)
+                print(f"{trial}: {row['status']} ({len(active)} active, {len(pending)} queued)", flush=True)
+            if active and not (free and pending):
+                time.sleep(0.5)
+    except BaseException:
+        terminate_workers(active)
+        for _, row, started in active.values():
+            row.update(status="CANCELED", duration_seconds=time.monotonic() - started)
+        for row in outcomes:
+            if row["status"] in {"QUEUED", "RUNNING"}:
+                row["status"] = "CANCELED"
+        write_json(status_path, outcomes)
+        raise
+    if any(row["status"] != "SUCCEEDED" for row in outcomes):
+        raise RuntimeError(f"Incomplete grid; inspect {status_path} and worker logs. No final ranking written.")
+    ranked = sorted(outcomes, key=lambda row: -row["validation_objective"]["default"])
+    write_json(output / "validation_ranking.json", ranked)
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "--worker":
+        if len(argv) != 3:
+            raise ValueError("Worker requires plan path and trial ID.")
+        worker(Path(argv[1]).resolve(), argv[2])
+        return
     args = parse_arguments(argv)
     plan = build_plan(args)
     print(json.dumps(plan, indent=2), flush=True)
     if args.dry_run:
         return
-    encoded_data = Path(plan["encoded_data"])
-    if not encoded_data.is_file():
-        raise FileNotFoundError(encoded_data)
-
-    from utils.nni_training_param_optimization_backbone import train_and_evaluate
+    if not Path(plan["encoded_data"]).is_file():
+        raise FileNotFoundError(plan["encoded_data"])
     group = "controlled_rsnn_" + generate_run_id()
     output = REPO_ROOT / "results" / group
     output.mkdir(parents=True, exist_ok=False)
     write_json(output / "experiment_plan.json", plan)
-    outcomes = []
-    for condition in plan["conditions"]:
-        trial = condition["trial_id"]
-        row = dict(condition, status="RUNNING")
-        outcomes.append(row)
-        write_json(output / "condition_results.json", outcomes)
-        started = time.monotonic()
-        try:
-            metrics = train_and_evaluate(
-                learning_rate=condition["learning_rate"], encoded_data=encoded_data,
-                repo_root=REPO_ROOT, group=group, trial_id=trial,
-                seeds=tuple(plan["seeds"]), split_seed=plan["split_seed"],
-                overrides={**plan["fixed_parameters"], "reg_neurons": condition["reg_neurons"]},
-            )
-            row.update(status="SUCCEEDED", validation_objective=metrics,
-                       duration_seconds=time.monotonic() - started)
-        except Exception as exc:
-            row.update(status="FAILED", error=str(exc), duration_seconds=time.monotonic() - started)
-            raise
-        finally:
-            write_json(output / "condition_results.json", outcomes)
-    # No test accuracy enters condition ranking; retain all trials for paired analysis.
-    ranked = sorted(outcomes, key=lambda row: -row["validation_objective"]["default"])
-    write_json(output / "validation_ranking.json", ranked)
     print(f"Controlled experiment results: {output}", flush=True)
+    schedule(plan, output)
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ BASELINE = {
     "batch_size": 128, "quantize_weights": 8, "lower_bound": -1.0,
     "linear_decay": True, "eprop": False, "random_tie_breaking": True,
     "encoding_type": "mechanoreceptor", "validation": True,
-    "early_stop_epochs": 0, "save_artifacts_for": "none", "cuda": True,
+    "early_stop_epochs": 0, "train_eval_interval": 5, "save_artifacts_for": "none", "cuda": True,
 }
 
 

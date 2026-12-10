@@ -67,3 +67,39 @@ def test_completed_npz_takes_precedence_and_no_test_export(tmp_path):
     assert json.loads((output/"summary.json").read_text())["completed_epochs"] == 3
 
 
+
+
+def test_measured_timing_preferred_over_log_intervals(tmp_path):
+    run, folder = make_run(tmp_path)
+    journal = folder/"epoch_metrics_rep_001.jsonl"
+    record = {"repetition":1,"seed":42,"epoch":1,"acc_validation":1/3,
+              "timing_epoch_seconds":21., "timing_batch_median_seconds":7.}
+    journal.write_text(json.dumps(record)+"\n")
+    _, conditions, rows, issues = monitor.collect(run)
+    assert not issues
+    assert conditions[0]["seconds_per_epoch"] == 21.
+    assert conditions[0]["seconds_per_batch"] == 7.
+    assert conditions[0]["epoch_timing_source"] == "measured_epoch"
+    assert rows[0]["training_accuracy_aggregation"] == "online_sample_mean_expected_accuracy"
+
+
+def test_paired_contrasts_require_exact_full_budget_and_shared_seeds():
+    plan = {"fixed_parameters": {"epochs": 2}}
+    rows = []
+    for trial, seed, l2, gpu, values, source in [
+        ("a", 42, 0., "0", [.3,.4], "npz"),
+        ("b", 42, .001, "1", [.4,.6], "npz"),
+        ("c", 43, 0., "0", [.3,.4], "npz"),
+        ("d", 43, .001, "0", [.5,.8], "log_rounded"),
+        ("e", 44, .001, "0", [.9], "journal"),
+    ]:
+        for i, v in enumerate(values, 1):
+            rows.append(dict(trial_id=trial, repetition=1, seed=seed, epoch=i,
+                             learning_rate=.01, reg_neurons=l2, gpu=gpu,
+                             acc_validation=v, source=source))
+    repetitions = monitor.repetition_summary(rows, plan)
+    contrast, = monitor.paired_comparisons(repetitions)
+    assert contrast["shared_seeds"] == [42]
+    assert contrast["mean_best_validation_delta"] == pytest.approx(.2)
+    assert contrast["different_gpu_seeds"] == [42]
+    assert not repetitions[-1]["full_budget"]

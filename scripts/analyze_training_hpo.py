@@ -76,7 +76,7 @@ def evaluation_metric(profile):
 
 
 def is_diagnostic_history(name):
-    return (name.startswith(("train_online_", "train_epoch_", "loss_train_", "reg_train_", "timing_"))
+    return (name.startswith(("train_online_", "train_epoch_", "loss_train_", "reg_train_", "timing_", "weight_input_", "weight_recurrent_", "weight_output_"))
             or name == "loss_validation_classification"
             or (name.startswith("validation_") and name != "validation_accuracy"))
 

@@ -1,7 +1,7 @@
 """Read-only live and offline diagnostics for a controlled RSNN grid.
 
 Works with existing schema-v3 logs/NPZs and schema-v4 epoch journals.
-No GPU, PyTorch, NNI or training imports. Never reads test metrics.
+No GPU, PyTorch, NNI or training imports. Never exports test metrics.
 """
 from __future__ import annotations
 
@@ -195,6 +195,9 @@ def merge_epoch(previous, current, issues, identity):
         issues.append(f"{identity}: duplicate {current['source']} epoch")
         result["exact_conflict"] = True
     for key, value in current.items():
+        if key in TIMING_FIELDS and value is not None and (not isinstance(value,(int,float)) or not math.isfinite(value) or value < 0):
+            issues.append(f"{identity}: invalid timing {key}")
+            value = None
         if key == "timing_source":
             continue
         if key in PROVENANCE_FIELDS | {"seed"} and value is None and result.get(key) is not None:
@@ -205,8 +208,10 @@ def merge_epoch(previous, current, issues, identity):
         if key in METRICS:
             sources[key] = current.get("source") if value is not None else "unavailable"
     result["metric_sources"] = sources
-    if current.get("timing_epoch_seconds") is not None:
-        result["timing_source"] = current.get("timing_source", "measured_epoch")
+    if sources.get("timing_epoch_seconds") in exact and result.get("timing_epoch_seconds") is not None:
+        result["timing_source"] = "measured_epoch"
+    elif sources.get("timing_epoch_seconds") == "log_rounded" and result.get("timing_epoch_seconds") is not None:
+        result["timing_source"] = "log_interval"
     elif result.get("timing_epoch_seconds") is None:
         result["timing_source"] = "unavailable"
     return result
@@ -463,6 +468,7 @@ def export_research(run, output):
         timing_path = run / "scheduler_timing.json"
         scheduler = json.loads(timing_path.read_text()) if timing_path.exists() else {}
         safe_plan["scheduler_timing"] = {k:v for k,v in scheduler.items() if k in {"status","started_at","finished_at","wall_seconds"}}
+        safe_plan["scheduler_timing"]["timing_source"] = "measured_grid" if scheduler.get("wall_seconds") is not None else "unavailable"
         kind = "controlled"
     else:
         conditions, rows, issues = discover_non_grid(run)
@@ -484,6 +490,9 @@ def export_research(run, output):
         if row.get("timing_epoch_seconds") is None:
             row["timing_source"] = "unavailable"
         row.setdefault("metric_sources",{})
+        row["timing_sources"] = {key: ("unavailable" if row.get(key) is None else
+            ("log_interval" if row["metric_sources"].get(key) == "log_rounded" else "measured_epoch"))
+            for key in sorted(TIMING_FIELDS)}
     rows.sort(key=lambda r:(r["trial_id"],r["repetition"],r["epoch"]))
     groups = {}
     for row in rows:
@@ -497,14 +506,18 @@ def export_research(run, output):
         exact = full and all(r.get("source") in {"journal","npz"} and not r.get("exact_conflict") and r.get("acc_validation") is not None and r.get("metric_sources",{}).get("acc_validation",r.get("source")) in {"journal","npz"} for r in curve)
         folder = run / first["trial_id"] if kind == "controlled" or first["trial_id"] != run.name else run
         timing = read_repetition_timing(folder, first["repetition"], issues)
+        measured = [r["timing_epoch_seconds"] for r in curve if r.get("timing_source") == "measured_epoch"]
         repetitions.append({"repetition_id":rid,"trial_id":first["trial_id"],"repetition":first["repetition"],
                             "seed":first.get("seed"),"planned_epochs":budget,"observed_epochs":len(curve),
                             "full_budget":full,"exact_full_budget":exact,"condition_status":condition["status"],
                             "repetition_status":"FINALIZED" if timing else ("ARTIFACT_PRESENT" if any(r["source"]=="npz" for r in curve) else "UNKNOWN"),
                             "timing":timing, "completed_epochs":len(curve),
+                            "measured_epoch_count":len(measured),
+                            "measured_epoch_core_seconds":sum(measured) if len(measured)==len(curve) and measured else None,
                             "provenance":{k:next((r[k] for r in curve if r.get(k) is not None), None) for k in sorted(PROVENANCE_FIELDS)},
                             "missing_metrics": sorted(k for k in METRICS if not any(r.get(k) is not None for r in curve))})
     for condition in conditions:
+        condition["worker_timing_source"] = "measured_worker" if condition.get("duration_seconds") is not None else "unavailable"
         condition["completed_repetitions"] = sum(r["trial_id"] == condition["trial_id"] and r["full_budget"] for r in repetitions)
         condition["completed_seeds"] = [r["seed"] for r in repetitions if r["trial_id"] == condition["trial_id"] and r["full_budget"] and r["seed"] is not None]
     manifest = {"export_schema_version":1,"experiment_id":run.name,"kind":kind,

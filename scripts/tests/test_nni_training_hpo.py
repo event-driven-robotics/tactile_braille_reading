@@ -1,8 +1,10 @@
 """HPO contract without the optional NNI manager or GPU."""
 import json
 import logging
+import math
 import pickle
 import random
+import shlex
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -29,6 +31,22 @@ def test_default_config_and_gpu_slots():
     assert spec["gpu_indices"] == [0, 1]
     assert spec["max_trial_number_per_gpu"] == 2
     assert args.letters == ["G", "H"] and args.seeds == [42, 43, 44]
+    assert args.train_eval_interval == 0
+    command = shlex.split(spec["trial_command"])
+    assert command[command.index("--train-eval-interval") + 1] == "0"
+
+
+@pytest.mark.parametrize("interval", [0, 1, 5, 10])
+def test_hpo_train_evaluation_interval_override(interval):
+    args = launcher.parse_arguments(["--train-eval-interval", str(interval)])
+    command = shlex.split(launcher.build_spec(args, "group")["trial_command"])
+    assert command[command.index("--train-eval-interval") + 1] == str(interval)
+
+
+def test_encoding_hpo_disables_fixed_weight_training_evaluation():
+    from utils.nni_encoding_param_optimization_backbone import FIXED_TRAINING_PARAMS
+    assert FIXED_TRAINING_PARAMS["train_eval_interval"] == 0
+    assert FIXED_TRAINING_PARAMS["validation"] is True
 
 
 def test_quick_config():
@@ -37,7 +55,7 @@ def test_quick_config():
 
 
 @pytest.mark.parametrize("argv", [
-    ["--min-lr", "0"], ["--max-lr", "0.0001"],
+    ["--min-lr", "0"], ["--max-lr", "0.0001"], ["--train-eval-interval", "-1"],
     ["--gpu-indices", "0"], ["--seeds", "42", "42"],
 ])
 def test_invalid_config(argv):
@@ -74,6 +92,7 @@ def test_trial_reuses_pipeline_and_reports_aggregate(tmp_path):
         assert kwargs["parameter_overrides"]["learning_rate"] == 0.1
         assert kwargs["parameter_overrides"]["validation"] is True
         assert kwargs["parameter_overrides"]["early_stop_epochs"] == 0
+        assert kwargs["parameter_overrides"]["train_eval_interval"] == 0
         for score in [0.9, 0.5, 0.55]:
             kwargs["intermediate_result_callback"](
                 {"validation_accuracy": score, "training_accuracy": 0.9})
@@ -88,7 +107,8 @@ def test_trial_reuses_pipeline_and_reports_aggregate(tmp_path):
     assert reporter.call_count == 3
     assert reporter.call_args.args[0]["default"] == pytest.approx(0.65)
     assert not any("test" in key for key in reporter.call_args.args[0])
-    assert (tmp_path / "results/experiment/trial/hpo_summary.json").is_file()
+    summary_path = tmp_path / "results/experiment/trial/hpo_summary.json"
+    assert json.loads(summary_path.read_text())["train_eval_interval"] == 0
 
 
 
@@ -109,20 +129,27 @@ def test_strict_evaluation_does_not_hide_nonfinite_outputs(monkeypatch):
         validation.compute_classification_accuracy(dataset, [], params)
 
 
-def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch):
+@pytest.mark.parametrize("evaluation_metric,eprop_mode,quantize_weights", [
+    ("legacy_accuracy", None, None),
+    ("expected_accuracy", None, 8),
+    ("expected_accuracy", "frenkel", 8),
+    ("expected_accuracy", "bellec", None),
+])
+def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evaluation_metric,
+                                                  eprop_mode, quantize_weights):
     """Run two tiny actual CPU trials to check repeatability across LRs."""
     from utils import nni_braille_reading_rsnn as pipeline
     from utils import train_snn as training
     from utils import validate_snn as validation
 
     data = tmp_path / "encoded.pkl"
-    labels = ["G"] * 10 + ["H"] * 10
+    labels = ["G"] * 10 + ["H"] * 10 + ["I"] * 10
     payload = {
         "letter": labels,
         "taxel_data": [np.zeros((1, 1)) for _ in labels],
-        "fa_spikes": [np.array([[0.001, 1], [0.003, 1]]) if label == "G"
+        "fa_spikes": [np.array([[0.001, 1], [0.003, 1]]) if label in {"G", "I"}
                       else np.empty((0, 2)) for label in labels],
-        "sa_spikes": [np.array([[0.002, 1], [0.004, 1]]) if label == "H"
+        "sa_spikes": [np.array([[0.002, 1], [0.004, 1]]) if label in {"H", "I"}
                       else np.empty((0, 2)) for label in labels],
     }
     with data.open("wb") as handle:
@@ -139,6 +166,14 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch):
         monkeypatch.setattr(pipeline, name, Mock())
     observations = []
     actual = pipeline.build_and_train
+    original_evaluate = training.compute_classification_accuracy
+    evaluations = []
+
+    def counted_evaluate(*args, **kwargs):
+        evaluations.append(kwargs["dataset"])
+        return original_evaluate(*args, **kwargs)
+
+    monkeypatch.setattr(training, "compute_classification_accuracy", counted_evaluate)
 
     def observed_training(**kwargs):
         observations.append((
@@ -146,7 +181,21 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch):
             [tuple(t.clone() for t in kwargs[key].tensors)
              for key in ("ds_train", "ds_validation", "ds_test")],
         ))
-        return actual(**kwargs)
+        evaluations.clear()
+        train_split, validation_split = kwargs["ds_train"], kwargs["ds_validation"]
+        params = kwargs["params"]
+        # More than one optimization batch, so this catches accidental M^2 evaluation.
+        assert math.ceil(len(train_split) / params["batch_size"]) > 1
+        result = actual(**kwargs)
+        expected = []
+        for epoch in range(1, params["epochs"] + 1):
+            interval = params["train_eval_interval"]
+            if interval and (epoch % interval == 0 or epoch == params["epochs"]):
+                expected.append(train_split)
+            expected.append(validation_split)
+        assert len(evaluations) == len(expected)
+        assert all(actual is wanted for actual, wanted in zip(evaluations, expected))
+        return result
 
     monkeypatch.setattr(pipeline, "build_and_train", observed_training)
     logger = logging.getLogger("braille_training")
@@ -163,8 +212,13 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch):
                 result = backbone.train_and_evaluate(
                     learning_rate=lr, encoded_data=data, repo_root=tmp_path,
                     group="actual", trial_id=trial, seeds=(42, 43), split_seed=42,
-                    overrides={"epochs": 1, "max_time": 8, "selected_channels": [0],
-                               "batch_size": 16, "cuda": False},
+                    overrides={"epochs": 2, "max_time": 8, "selected_channels": [0],
+                               "batch_size": 5, "cuda": False, "letters": ["G", "H", "I"],
+                               "evaluation_metric": evaluation_metric,
+                               "train_eval_interval": 0 if eprop_mode == "bellec" else (1 if evaluation_metric == "legacy_accuracy" else 5),
+                               "eprop": eprop_mode is not None, "eprop_mode": eprop_mode or "frenkel",
+                               "linear_decay": eprop_mode is None, "synapse": False,
+                               "quantize_weights": quantize_weights},
                 )
                 summary = json.loads((tmp_path / "results/actual" / trial /
                                       "hpo_summary.json").read_text())
@@ -172,6 +226,62 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch):
                 assert result["default"] == pytest.approx(
                     np.mean([r["validation_accuracy"] for r in summary["repetitions"]]))
                 assert "test_accuracy" not in result
+                assert summary["evaluation_metric"] == evaluation_metric
+                result_files = sorted((tmp_path / "results/actual" / trial).glob("braille_reading_rsnn_*_rep_*.npz"))
+                assert len(result_files) == 2
+                for file, repetition in zip(result_files, summary["repetitions"]):
+                    with np.load(file, allow_pickle=False) as metrics:
+                        assert metrics["metrics_schema_version"] == 4
+                        assert metrics["training_accuracy_aggregation"] == "online_sample_mean_expected_accuracy"
+                        assert metrics["train_epoch_accuracy_expected"].shape == (2,)
+                        assert metrics["train_epoch_class_sample_count"].shape == (2, 3)
+                        mask = metrics["train_epoch_evaluated"]
+                        assert mask.tolist() == ([False, False] if eprop_mode == "bellec" else ([True, True] if evaluation_metric == "legacy_accuracy" else [False, True]))
+                        np.testing.assert_array_equal(metrics["train_online_class_sample_count"][mask],
+                                                      metrics["train_epoch_class_sample_count"][mask])
+                        assert np.isnan(metrics["train_epoch_accuracy"][~mask]).all()
+                        np.testing.assert_allclose(metrics["acc_train"], metrics["train_online_accuracy_expected"])
+                        journal = file.parent / f"epoch_metrics_rep_{int(metrics['repetition']):03d}.jsonl"
+                        rows = [json.loads(line) for line in journal.read_text().splitlines()]
+                        assert [row["epoch"] for row in rows] == [1, 2]
+                        assert metrics["split_fingerprint"].item() == rows[0]["split_fingerprint"]
+                        assert int(metrics["repetition_seed"]) == rows[0]["seed"]
+                        for timing_key in ("timing_epoch_seconds","timing_optimization_seconds","timing_batch_mean_seconds","timing_batch_median_seconds","timing_batch_count","timing_train_evaluation_seconds","timing_validation_seconds"):
+                            values = metrics[timing_key]
+                            assert values.shape == (2,) and np.isfinite(values).all() and (values >= 0).all()
+                            np.testing.assert_array_equal(values,[r[timing_key] for r in rows])
+                        assert metrics["timing_epoch_seconds"][0] > 0
+                        timing_path = file.parent / f"repetition_timing_{int(metrics['repetition']):03d}.json"
+                        timing = json.loads(timing_path.read_text())
+                        assert timing["timing_source"] == "measured_repetition"
+                        assert timing["duration_seconds"] == pytest.approx(sum(timing[k] for k in ("setup_seconds","training_call_seconds","selected_model_evaluation_seconds","finalization_seconds")))
+                        assert timing["training_call_seconds"] >= sum(metrics["timing_epoch_seconds"])
+                        assert timing["seed"] == rows[0]["seed"]
+                        assert rows[0]["train_epoch_evaluated"] == bool(mask[0])
+                        assert rows[0]["acc_train"] == pytest.approx(metrics["acc_train"][0])
+                        assert rows[0]["acc_validation"] == pytest.approx(metrics["acc_validation"][0])
+                        assert "test_accuracy" not in rows[0]
+                        assert metrics["class_labels"].tolist() == ["G", "H", "I"]
+                        assert metrics["validation_accuracy_expected_per_class"].shape == (2, 3)
+                        assert metrics["train_online_margin_mean_per_class"].shape == (2, 3)
+                        np.testing.assert_allclose(metrics["loss_train"], (
+                            metrics["loss_train_classification"] + metrics["loss_train_reg_spikes"]
+                            + metrics["loss_train_reg_neurons"]), rtol=1e-6, atol=1e-8)
+                        assert metrics["loss_validation_classification"].shape == (2,)
+                        if eprop_mode is not None:
+                            assert np.all(metrics["loss_train_reg_spikes"] == 0)
+                            assert np.all(metrics["loss_train_reg_neurons"] == 0)
+                            assert np.isnan(metrics["reg_train_spikes_raw"]).all()
+                            assert np.isnan(metrics["validation_output_silent_fraction"]).all()
+                            assert metrics["score_type"] == "summed_membrane_softmax"
+                        else:
+                            assert metrics["score_type"] == "output_spike_count"
+                        assert metrics["best_epoch"] == np.flatnonzero(metrics["acc_validation"] == metrics["acc_validation"].max())[-1] + 1
+                        assert repetition["validation_accuracy"] == pytest.approx(metrics["acc_validation"].max())
+                        if evaluation_metric == "expected_accuracy":
+                            np.testing.assert_allclose(metrics["acc_validation"], metrics["validation_accuracy_expected"])
+                        assert "test_accuracy_discrete" in metrics
+                        assert "diagnostics_at_best_epoch" in repetition
     finally:
         torch.set_default_dtype(old_dtype)
         torch.set_num_threads(old_threads)

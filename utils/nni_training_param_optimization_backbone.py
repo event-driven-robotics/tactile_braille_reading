@@ -16,7 +16,7 @@ BASELINE = {
     "batch_size": 128, "quantize_weights": 8, "lower_bound": -1.0,
     "linear_decay": True, "eprop": False, "random_tie_breaking": True,
     "encoding_type": "mechanoreceptor", "validation": True,
-    "early_stop_epochs": 0, "save_artifacts_for": "none", "cuda": True,
+    "early_stop_epochs": 0, "train_eval_interval": 0, "save_artifacts_for": "none", "cuda": True,
 }
 
 
@@ -83,11 +83,12 @@ def train_and_evaluate(*, learning_rate, encoded_data, repo_root, group, trial_i
                 "default": mean(running),
                 "current_validation_accuracy": float(metrics["validation_accuracy"]),
                 "training_accuracy": float(metrics["training_accuracy"]),
+                "training_online_expected_accuracy": float(metrics["training_accuracy"]),
                 "completed_repetitions": len(completed),
             })
 
     def on_repetition(metrics):
-        completed.append(dict(metrics))
+        completed.append({**metrics, "seed": seeds[len(completed)]})
         current_scores.clear()
         print(f"Repetition {len(completed)}/{len(seeds)}: {metrics}", flush=True)
 
@@ -103,11 +104,16 @@ def train_and_evaluate(*, learning_rate, encoded_data, repo_root, group, trial_i
         raise RuntimeError("Returned best validation score disagrees with repetition metrics.")
     summary = {
         "learning_rate": lr, "split_seed": split_seed, "seeds": list(seeds),
+        "evaluation_metric": params.get("evaluation_metric", "legacy_accuracy"),
+        "loss_objective_version": "eprop_monitoring" if params.get("eprop") else "bptt_batch_mean_l2_v2",
+        "metrics_schema_version": 4,
+        "training_accuracy_aggregation": "online_sample_mean_expected_accuracy",
+        "train_eval_interval": params["train_eval_interval"],
         "objective": final, "test_diagnostics_only": diagnostics,
         "repetitions": completed,
     }
-    (result_dir / "hpo_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-    print(json.dumps(summary, indent=2), flush=True)
+    (result_dir / "hpo_summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n")
+    print(json.dumps(summary, indent=2, allow_nan=False), flush=True)
     return final
 
 
@@ -123,7 +129,12 @@ def main():
     parser.add_argument("--nb-hidden", type=int, required=True)
     parser.add_argument("--batch-size", type=int, required=True)
     parser.add_argument("--quantize-weights", type=int, required=True)
+    parser.add_argument("--evaluation-metric", choices=["legacy_accuracy", "expected_accuracy"], default="legacy_accuracy")
     parser.add_argument("--save-artifacts-for", choices=["none", "best", "all"], default="none")
+    parser.add_argument("--weight-telemetry", action="store_true",
+                        help="Opt-in epoch master/effective weight-change diagnostics")
+    parser.add_argument("--train-eval-interval", type=int, default=0,
+                        help="Full training-set evaluation every N epochs; default 0 disables it during HPO")
     parser.add_argument("--cpu", action="store_true")
     args = parser.parse_args()
     import nni
@@ -140,7 +151,8 @@ def main():
         overrides={"letters": args.letters, "epochs": args.epochs,
                    "nb_hidden": args.nb_hidden, "batch_size": args.batch_size,
                    "quantize_weights": args.quantize_weights, "cuda": not args.cpu,
-                   "save_artifacts_for": args.save_artifacts_for},
+                   "save_artifacts_for": args.save_artifacts_for,
+                   "evaluation_metric": args.evaluation_metric, "train_eval_interval": args.train_eval_interval, "weight_telemetry": args.weight_telemetry},
         report_intermediate_result=nni.report_intermediate_result,
     )
     nni.report_final_result(metrics)

@@ -49,6 +49,7 @@ FIXED_TRAINING_PARAMS: dict[str, Any] = {
     "learning_rate": 0.001,
     "seed": 42,
     "validation": True,
+    "train_eval_interval": 0,  # Online diagnostics and validation remain enabled.
     "encoding_type": "mechanoreceptor",
     "save_artifacts_for": "none",
     "log_level": "INFO",

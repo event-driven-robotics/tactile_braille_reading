@@ -89,3 +89,29 @@ def test_snapshot_cli_writes_archive(tmp_path):
     with zipfile.ZipFile(output.with_suffix(".zip")) as archive:
         assert set(archive.namelist()) == {"summary.json", "trials.csv", "repetitions.csv", "epochs.csv"}
         assert json.loads(archive.read("summary.json"))["included_trials"] == 2
+
+
+def test_expected_accuracy_fractional_grid_and_diagnostics():
+    jobs, trials, curves = example()
+    p = profile()
+    p["params"]["trialCommand"] += " --evaluation-metric expected_accuracy"
+    for r in curves:
+        r["evaluation_metric"] = "expected_accuracy"
+        r["validation_accuracy"] = [.5, .625, .5]
+        r["loss_objective_version"] = "bptt_batch_mean_l2_v2"
+        r["diagnostics"] = {
+            "loss_train_classification": [1., .8, np.log(2)],
+            "validation_tie_fraction": [.8, .5, .4],
+            "validation_accuracy_expected_per_class": [[.5, None]]*3,
+        }
+    for trial in trials:
+        trial["objective"]["default"] = .625
+        trial["evaluation_metric"] = "expected_accuracy"
+    summary, _, reps, epochs = analysis.analyze(p, jobs, trials, curves, [], 4)
+    assert summary["included_trials"] == 2
+    assert summary["evaluation_metric"] == "expected_accuracy"
+    assert summary["all_tied_expected_accuracy"] == .5
+    assert "independent_guess_null" not in summary
+    assert summary["final_classification_loss_near_log_classes"] == 4
+    assert reps[0]["validation_tie_fraction_at_best_epoch"] == .5
+    assert epochs[0]["validation_accuracy_expected_per_class"] == [.5, None]

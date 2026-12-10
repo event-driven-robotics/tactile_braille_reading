@@ -59,6 +59,7 @@ import json
 import logging
 import math
 import os
+import time
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -74,6 +75,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from utils.data_loader import load_and_extract
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
 from utils.run_ids import create_run_directories
+from utils.research_provenance import capture_runtime_provenance, utc_now, write_repetition_timing
+from utils.classification_metrics import history_metadata, epoch_jsonl_writer
 from utils.train_snn import (
     _validate_eprop_decay_mode,
     build_and_train,
@@ -259,6 +262,13 @@ def parse_arguments(argv=None):
                         help='Symmetric weight quantization (1-64 bits; 1 is binary). '
                              'Default: None (disabled); bare flag means 8. '
                              'Use None to disable when resuming.')
+    parser.add_argument('--weight-telemetry', action='store_true', default=False,
+                        help='Opt-in epoch master/effective weight-change diagnostics')
+    parser.add_argument('--train-eval-interval', '--train_eval_interval', dest='train_eval_interval',
+                        type=int, default=5, help='Full training-set evaluation every N epochs; 0 disables it')
+    parser.add_argument('--evaluation-metric', '--evaluation_metric', dest='evaluation_metric',
+                        choices=['legacy_accuracy', 'expected_accuracy'], default='legacy_accuracy',
+                        help='Accuracy used for evaluation and validation checkpoint selection')
     parser.add_argument('--random_tie_breaking', action='store_true', default=False,
                         help='Use random tie breaking for predictions')
     parser.add_argument('--dtype', type=str, default='float64',
@@ -871,6 +881,9 @@ if __name__ == '__main__':
     else:
         logger.info("Shuffle data randomly")
 
+    # Capture the revision that actually executes training, not the exporter.
+    capture_runtime_provenance(params)
+    params['run_id'] = run_id
     # Save experiment parameters to JSON for reproducibility
     params_to_save = params.copy()
     # Convert non-serializable objects to string representations
@@ -1095,17 +1108,13 @@ if __name__ == '__main__':
                 syn_rec_hidden_test=syn_rec_hidden_test,
                 syn_rec_readout_test=syn_rec_readout_test,
                 acc_train=acc_train_hist_local if acc_train_hist_local is not None else np.array([]),
-                acc_selection=acc_selection_hist_local if acc_selection_hist_local is not None else np.array([]),
+                acc_selection=acc_selection_hist_local if params["validation"] and acc_selection_hist_local is not None else np.array([]),
                 acc_validation=(
                     acc_selection_hist_local
                     if params["validation"] and acc_selection_hist_local is not None
                     else np.array([])
                 ),
-                acc_test=(
-                    acc_selection_hist_local
-                    if not params["validation"] and acc_selection_hist_local is not None
-                    else np.array([])
-                ),
+                acc_test=np.array([]),
                 loss_train=loss_train_hist_local if loss_train_hist_local is not None else np.array([]),
             )
 
@@ -1196,6 +1205,9 @@ if __name__ == '__main__':
                 sys.exit(1)
 
     for repetition in range(params['repetitions']):
+        repetition_started = time.perf_counter()
+        repetition_started_at = utc_now()
+        params['repetition_seed'] = None
         logger.info(
             f"\n{'#'*20} Starting repetition {repetition + 1} of {params['repetitions']} {'#'*20}\n")
 
@@ -1304,7 +1316,9 @@ if __name__ == '__main__':
         # Canonical LIF e-prop derives its eligibility decays directly from
         # tau_mem_rec (hidden traces) and tau_mem (readout traces).
         loss_hist_epochs = []
+        metric_history = {}
         accs_hist = [[], []]
+        training_started = time.perf_counter()
         initial_weights: dict[str, np.ndarray] | None = None
 
         if params.get('inference_only', False):
@@ -1318,12 +1332,17 @@ if __name__ == '__main__':
                 "Inference-only mode: skipping training and running evaluation only.")
         else:
             try:
+                epoch_writer = epoch_jsonl_writer(
+                    os.path.join(results_dir, f"epoch_metrics_rep_{repetition + 1:03d}.jsonl"),
+                    params, repetition + 1, params.get('seed'))
                 loss_hist_epochs, accs_hist, best_layers, _eprop_decays, initial_weights = build_and_train(
                     params=params,
                     ds_train=ds_train,
                     ds_test=ds_test,
                     resume_weights=resume_weights,
                     ds_validation=ds_validation if params["validation"] else None,
+                    metric_history=metric_history,
+                    epoch_callback=epoch_writer,
                 )
             except Exception as e:
                 logger.error(
@@ -1338,9 +1357,9 @@ if __name__ == '__main__':
         # MODEL EVALUATION
         ##########################################################################
 
-        # Validation selects the model; test evaluates the selected model.
-        # Without validation, test is also the epoch-selection holdout, so its
-        # result is useful but is not an unbiased final-test estimate.
+        evaluation_started = time.perf_counter()
+        # Validation selects epochs; without validation retain the final epoch.
+        # Test is used only for evaluation of the selected model.
         with torch.random.fork_rng(devices=[]):
             train_acc, _, _ = compute_classification_accuracy(
                 dataset=ds_train, layers=best_layers, params=params)
@@ -1355,18 +1374,19 @@ if __name__ == '__main__':
             selection_split = "validation"
         else:
             validation_acc = None
-            selection_split = "test"
+            selection_split = "training_final"
 
+        test_diagnostics = {}
         test_acc, trues, preds = compute_classification_accuracy(
-            dataset=ds_test, layers=best_layers, params=params)
+            dataset=ds_test, layers=best_layers, params=params,
+            diagnostics=test_diagnostics)
         test_acc = float(test_acc)
         train_acc = float(train_acc)
+        finalization_started = time.perf_counter()
         if validation_acc is None:
-            selection_acc = (
-                test_acc
-                if params.get('inference_only', False)
-                else float(np.max(accs_hist[1]))
-            )
+            # For artifact selection across repetitions, use training accuracy
+            # of the final-epoch model, never test accuracy.
+            selection_acc = train_acc
 
         selection_acc_repetition.append(selection_acc)
         train_acc_repetition.append(train_acc)
@@ -1383,7 +1403,7 @@ if __name__ == '__main__':
         else:
             logger.info(
                 "Repetition %d selected-model metrics - training: %.2f%%, "
-                "test/selection holdout: %.2f%% (not an unbiased final test)",
+                "test (final evaluation, no validation split): %.2f%%",
                 repetition + 1,
                 train_acc * 100,
                 test_acc * 100,
@@ -1446,7 +1466,7 @@ if __name__ == '__main__':
                 acc_train=np.array(accs_hist[0]),
                 acc_test=np.array(accs_hist[1]),
                 loss_train=np.array(loss_hist_epochs),
-                evaluation_label="Validation" if params["validation"] else "Test/holdout")
+                evaluation_label="Validation" if params["validation"] else "No validation")
 
         # Generate confusion matrix showing classification performance per letter
         plot_confusion_matrix(
@@ -1469,16 +1489,20 @@ if __name__ == '__main__':
             network_input_labels = ds_test.tensors[1].detach().cpu().numpy()
 
             np.savez_compressed(results_file,
+                                **history_metadata(params, metric_history, accs_hist[1]),
+                                **metric_history,
                                 acc_train=accs_hist[0],
-                                acc_selection=accs_hist[1],
+                                acc_selection=accs_hist[1] if params["validation"] else np.array([]),
                                 acc_validation=accs_hist[1] if params["validation"] else np.array([]),
-                                acc_test=accs_hist[1] if not params["validation"] else np.array([]),
+                                acc_test=np.array([]),
                                 loss_train=loss_hist_epochs,
                                 validation_accuracy=(
                                     float(validation_acc)
                                     if validation_acc is not None else np.nan
                                 ),
                                 test_accuracy=test_acc,
+                                test_accuracy_expected=test_diagnostics["accuracy_expected"],
+                                test_accuracy_discrete=test_diagnostics["accuracy_discrete"],
                                 selection_accuracy=selection_acc,
                                 selection_split=selection_split,
                                 # Legacy scalar keys now have one fixed meaning.
@@ -1527,6 +1551,14 @@ if __name__ == '__main__':
         torch.cuda.empty_cache()
 
         logger.info(f"\n{'='*60}")
+        try:
+            write_repetition_timing(
+                results_dir, repetition+1, repetition_started_at, repetition_started,
+                training_started-repetition_started, evaluation_started-training_started,
+                finalization_started-evaluation_started, finalization_started,
+                seed=params.get("repetition_seed"))
+        except OSError as exc:
+            logger.warning("Could not save repetition timing: %s", exc)
         logger.info(
             f"Repetition {repetition + 1}/{params['repetitions']} complete! Results saved to {results_file}")
         logger.info(f"{'='*60}")
@@ -1570,10 +1602,10 @@ if __name__ == '__main__':
             plot_training_performance_repetitive_runs(
                 path=os.path.join(
                     figures_dir, f"{nb_hidden}_neurons_{str_letters}_training_performance_{params['repetitions']}_rep"),
-                acc_train=np.array(accs_hist_repetition)[:, 0],
-                acc_test=np.array(accs_hist_repetition)[:, 1],
-                loss_train=np.array(loss_hist_repetition),
-                evaluation_label="Validation" if params["validation"] else "Test/holdout")
+                acc_train=[history[0] for history in accs_hist_repetition],
+                acc_test=[history[1] for history in accs_hist_repetition],
+                loss_train=loss_hist_repetition,
+                evaluation_label="Validation" if params["validation"] else "No validation")
 
     ##########################################################################
     # FINAL PERFORMANCE REPORT
@@ -1617,13 +1649,13 @@ if __name__ == '__main__':
                 f"{np.std(selected_test)*100:.2f}%")
         else:
             logger.info(
-                f"  Test/selection holdout: {np.mean(selected_test)*100:.2f}% ± "
+                f"  Test (final evaluation): {np.mean(selected_test)*100:.2f}% ± "
                 f"{np.std(selected_test)*100:.2f}%")
             logger.warning(
-                "  No validation split: test selected the epoch, so this is not "
-                "an unbiased final-test estimate.")
+                "  No validation split: final completed epoch retained; training "
+                "accuracy selects artifacts across repetitions.")
         if loss_hist_repetition:
-            final_losses = np.asarray(loss_hist_repetition)[:, -1]
+            final_losses = np.asarray([history[-1] for history in loss_hist_repetition])
             logger.info(
                 f"  Training loss (final epoch): {np.mean(final_losses):.4f} ± "
                 f"{np.std(final_losses):.4f}")

@@ -29,11 +29,11 @@ Update this table on every substantive research commit. Mark a milestone Done on
 |---|---|---|
 | ES0 | Done | Reviewed handover, diagnostics schema and repository state; selected verified CI baseline. |
 | ES1 | Done | Isolated branch from passing revision; this living tracker and decisions recorded. |
-| ES2 | Initial implementation; verification pending | Read-only adapters for historical exports and schema-v3/v4 histories; strict completeness, provenance, metric semantics, no test-data inputs; causal replay engine. |
+| ES2 | v1 reader locally verified; first real export replay successful; archive audit pending | Read-only adapters for historical exports and schema-v3/v4 histories; strict completeness, provenance, metric semantics, no test-data inputs; causal replay engine. |
 | ES3 | Initial implementation; verification pending | Research-only policies P0–P5, explicit state and decisions, bounded parameter grid, no imports from live training. |
-| ES4 | Initial 10 tests passed locally; broader coverage pending | Synthetic regression tests including delayed learning, multiclass imbalance, missing values, nonfinite metrics, independent state and prefix invariance. Run CPU tests and record results. |
+| ES4 | 18 targeted tests passed locally; broader coverage pending | Synthetic regression tests including delayed learning, multiclass imbalance, missing values, nonfinite metrics, independent state and prefix invariance. Run CPU tests and record results. |
 | ES5 | Reconstructed historical replay complete; stress-test evidence | Historical tvm4lyk7 replay; request final export; distinguish noise and old objective; stress test, not primary calibration. |
-| ES6 | Pilot partial: paired 12-repetition replay (6 conditions, 2 seeds); separate 6-repetition export overlaps | Six-class pilot replay, characterize learning and late recovery, quantify savings/regret/false stops, class and seed effects, threshold sensitivity. |
+| ES6 | Pilot partial: 14:51 export replay successful (722 observed epochs, 25 observed repetitions; exact coverage audit pending) | Six-class pilot replay, characterize learning and late recovery, quantify savings/regret/false stops, class and seed effects, threshold sensitivity. |
 | ES7 | Not started | Freeze one candidate and thresholds after pilot screening; document alternatives and tradeoffs. |
 | ES8 | Waiting for future data/approval | Independent full-budget validation on new seeds/conditions; BPTT, Frenkel/Bellec e-prop, quantized/unquantized; consider longer horizons. |
 | ES9 | BLOCKED: explicit approval | Implement approved opt-in policy in shared loop; validation only, independent checkpoint selection, repetition-level stops, metadata, unchanged disabled path. |
@@ -211,3 +211,30 @@ Reviewed diagnostics schema and D16-D20 at PR #12 head 0ed36ed; functional expor
 ### Conservative v1 conflict handling
 
 Verified every archive member listed in manifest, including optional members. If the producer marks an apparently exact full-budget repetition ineligible, preserve that rejection across overlapping exports. A legacy unscoped duplicate-journal warning quarantines repetitions from that archive until scoped producer issues are available; this is deliberately conservative, not a claim that every repetition is corrupt. Audit is persisted even when no repetition is eligible. Added corresponding regression test. Tests still require execution on the isolated worktree.
+
+## First producer-generated v1 replay: workstation verification (2026-12-10, 14:51 CET)
+
+User supplied terminal output for early-stopping revision 42cf28b: all 18 targeted pytest cases passed (Python 3.12.3, pytest 9.2.0, 0.27s, one existing Typeguard ast.Str deprecation warning). The actual exporter at 36827fe and `--research` consumer both completed successfully on the active schema-v3 experiment via separate worktree. No active stopping or source modifications.
+
+Manifest reported export_schema_version=1, experiment_id controlled_rsnn_20261210_112212_827979_545064, kind controlled, exported_at 2026-12-10T13:51:05.860347+00:00, observed_epochs 722/810, observed_repetitions 25/27, condition_count 9. Replay printed two exclusions. Exact eligible repetition count and exclusion reasons not independently verified (23 eligible inferred, not asserted); archive not yet received in this conversation. The printed replay summary is user-reported, not independently recomputed.
+
+| Policy (warm-up/patience) | Saved epochs % | Mean regret pp |
+|---|---:|---:|
+| Full | 0.0 | 0.00 |
+| Fixed 10 | 66.7 | 25.38 |
+| Fixed 15 | 50.0 | 17.17 |
+| Fixed 20 | 33.3 | 7.11 |
+| Fixed 24 | 20.0 | 4.22 |
+| Fixed 25 | 16.7 | 3.39 |
+| Patience 10/10 or 15/10 | 2.5 | 0.00 |
+| Dual 10/10 or 15/10 | 0.9 | 0.00 |
+| Margin 10/10 or 15/10 | 0.4 | 0.00 |
+| Patience 20/8 | 7.0 | 1.50 |
+| Dual 20/8 | 4.2 | 1.50 |
+| Margin 20/8 | 0.6 | 0.00 |
+| Patience 25/5 | 7.5 | 1.25 |
+| Dual 25/5 | 3.5 | 0.82 |
+| Margin 25/5 | 1.6 | 0.57 |
+| Uniform | 0.0 | 0.00 |
+
+The previously zero-regret patience 20/8 candidate now incurs 1.50 pp mean regret. NLL safeguard alone does not reduce this regret, and margin safeguard preserves observed maxima at very small savings. Do not select or enable a policy. Next obtain original rsnn_research.zip (and optional replay.json), preferably a final export when the 27-repetition experiment completes, for independent checksum/source audit, deduplication, false-stop case localization, per-LR/L2/seed regret, NLL/margin opportunity, timing and oracle analysis. These nested snapshots of one experiment are not independent validation. No thresholds changed; no new tests or GPU jobs executed by this agent.

@@ -58,6 +58,9 @@ def read_log(path, seeds):
                 "acc_train": float(match[3])/100, "acc_validation": float(match[4])/100,
                 "loss_train": float(match[5]), "source": "log_rounded",
                 "timestamp": t.isoformat(), "timing_epoch_seconds": duration,
+                "timing_source": "log_interval",
+                "training_accuracy_aggregation": ("online_sample_mean_expected_accuracy"
+                    if "Online train" in line else "full_training_set_at_epoch_end"),
             }
     return rows, batch_seconds, epoch_seconds
 
@@ -93,7 +96,10 @@ def read_journal(path, seeds):
             raise ValueError(f"Duplicate journal epoch in {path}")
         records[rep, epoch] = {
             "repetition": rep, "seed": seeds[rep-1], "epoch": epoch,
-            "source": "journal", **{k: v for k,v in row.items() if is_metric(k)},
+            "source": "journal",
+            "training_accuracy_aggregation": row.get("training_accuracy_aggregation", "online_sample_mean_expected_accuracy"),
+            **({"timing_source": "measured_epoch"} if row.get("timing_epoch_seconds") is not None else {}),
+            **{k: clean(v) for k,v in row.items() if is_metric(k)},
         }
     return records
 
@@ -113,7 +119,10 @@ def read_npz(path, seeds):
                     arrays[key] = clean(a.tolist())
         return {(rep, i+1): {
             "repetition": rep, "seed": seeds[rep-1], "epoch": i+1,
-            "source": "npz", **{k: values[i] for k, values in arrays.items()},
+            "source": "npz",
+            **({"training_accuracy_aggregation": str(data["training_accuracy_aggregation"])} if "training_accuracy_aggregation" in data else {}),
+            **({"timing_source": "measured_epoch"} if "timing_epoch_seconds" in arrays else {}),
+            **{k: values[i] for k, values in arrays.items()},
         } for i in range(n)}
 
 
@@ -146,7 +155,9 @@ def collect(run):
                        learning_rate=condition["learning_rate"], reg_neurons=condition["reg_neurons"])
             valid.append(row)
         all_rows.extend(valid)
-        duration = median(et[-5:]) if et else None
+        measured = [r["timing_epoch_seconds"] for r in valid if r.get("timing_source") == "measured_epoch" and r.get("timing_epoch_seconds") is not None]
+        duration = median(measured[-5:]) if measured else (median(et[-5:]) if et else None)
+        measured_batches = [r["timing_batch_median_seconds"] for r in valid if r.get("timing_batch_median_seconds") is not None]
         latest = valid[-1] if valid else {}
         conditions.append({**condition, "status": state["status"], "gpu": state.get("device"),
                            "completed_epochs": len(valid), "planned_epochs": budget*len(seeds),
@@ -154,7 +165,8 @@ def collect(run):
                            "latest_loss": latest.get("loss_train"),
                            "latest_margin": latest.get("validation_margin_mean"),
                            "latest_tie": latest.get("validation_tie_fraction"),
-                           "seconds_per_batch": median(bt[-20:]) if bt else None,
+                           "seconds_per_batch": median(measured_batches[-5:]) if measured_batches else (median(bt[-20:]) if bt else None),
+                           "epoch_timing_source": "measured_epoch" if measured else ("log_interval" if et else None),
                            "seconds_per_epoch": duration,
                            "remaining_hours_at_current_rate": duration*max(0,budget*len(seeds)-len(valid))/3600 if duration else None})
     return plan, conditions, all_rows, issues
@@ -200,6 +212,8 @@ def plots(output, rows, classes):
         ("validation_output_silent_fraction", "Output silence fraction"),
         ("validation_hidden_spikes_mean", "Hidden spikes/sample/neuron"),
         ("timing_epoch_seconds", "Epoch wall-clock seconds"),
+        ("timing_optimization_seconds", "Optimization phase seconds"),
+        ("timing_batch_median_seconds", "Median batch wall-clock seconds"),
         ("timing_train_evaluation_seconds", "Training evaluation seconds"),
         ("timing_validation_seconds", "Validation evaluation seconds"),
     ]

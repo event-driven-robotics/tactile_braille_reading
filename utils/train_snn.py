@@ -46,7 +46,7 @@ from .neuron_models import (feedforward_layer, recurrent_layer, ste_fn,
 from .snn import compute_winning_neuron, expand_input_copies, run_snn
 from .validate_snn import compute_classification_accuracy
 from .classification_metrics import (ClassificationMetrics, append_history,
-                                     classification_window, expected_correctness)
+                                     classification_window, expected_correctness, epoch_record)
 
 # Get logger instance
 logger = logging.getLogger('braille_training')
@@ -258,7 +258,7 @@ def build_and_train(
     resume_weights: dict[str, np.ndarray] | None = None,
     ds_validation: TensorDataset | None = None,
     model_callback: Callable[[float, float], None] | None = None,
-    *, metric_history: dict | None = None,
+    *, metric_history: dict | None = None, epoch_callback=None,
 ) -> tuple:
     """
     Build and train a recurrent spiking neural network for braille letter classification.
@@ -565,6 +565,7 @@ def build_and_train(
         dataset_validation=ds_validation,
         model_callback=model_callback,
         metric_history=metric_history,
+        epoch_callback=epoch_callback,
     )
 
     return loss_hist_epochs, accs_hist_epochs, best_layers, eprop_decays, initial_weights
@@ -575,7 +576,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
           dataset_test: TensorDataset | None = None,
           dataset_validation: TensorDataset | None = None,
           model_callback: Callable[[float, float], None] | None = None,
-          *, metric_history: dict | None = None) -> tuple:
+          *, metric_history: dict | None = None, epoch_callback=None) -> tuple:
     """
     Train a spiking neural network and evaluate on the model-selection split.
 
@@ -668,7 +669,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             Loss includes NLL loss + regularization (for BPTT only, e-prop computes gradients directly)
         - accs_hist_epochs : list of lists
             [[train_accuracies], [selection_accuracies]] per epoch
-            train_accuracies: end-of-epoch full-training-set accuracy
+            train_accuracies: sample-weighted pre-update expected accuracy
             selection_accuracies: validation accuracies when validation data is
             supplied, otherwise NaN (no selection accuracy).
         - best_acc_layers : list
@@ -710,7 +711,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
 
     **Performance Tracking:**
     - Online expected accuracy from optimization batches, sample-weighted
-    - Training accuracy computed on full training set once after each epoch
+    - Optional full training-set evaluation at configured intervals and final epoch
     - Validation accuracy is computed after each epoch when available
     - Without validation, the final completed epoch is retained without evaluating test
     - Best model saved based on validation accuracy when validation is supplied
@@ -776,6 +777,13 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                            shuffle=True, num_workers=4)
 
     # The optimization loop
+    train_eval_interval = params.get("train_eval_interval", 1)
+    if not isinstance(train_eval_interval, int) or train_eval_interval < 0:
+        raise ValueError("train_eval_interval must be a nonnegative integer.")
+    if params.get("early_stop_epochs", 0) > 0 and train_eval_interval != 1:
+        raise ValueError("Legacy early stopping requires train_eval_interval=1.")
+    if epoch_callback is not None and metric_history is None:
+        metric_history = {}
     if params.get("evaluation_metric") == "expected_accuracy":
         if dataset_validation is None:
             raise ValueError("Expected-accuracy training requires a validation split.")
@@ -1053,34 +1061,52 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             # del log_p_y, reg_loss
         mean_loss_per_epoch = np.mean(loss_hist_batches)
         loss_hist_epochs.append(mean_loss_per_epoch)
+        online_accuracy = online_correctness_sum / epoch_samples
+        online_summary = {}
         if online_metrics is not None:
             components = torch.stack(loss_components).mean(0).cpu().tolist()
             append_history(metric_history, dict(zip([
                 'loss_train_classification', 'loss_train_reg_spikes',
                 'loss_train_reg_neurons', 'reg_train_spikes_raw', 'reg_train_neurons_raw',
             ], components)))
-            append_history(metric_history, online_metrics.summarize(), 'train_online_')
+            online_summary = online_metrics.summarize()
+            append_history(metric_history, online_summary, 'train_online_')
 
-        # Evaluate the final epoch weights exactly once on the training split.
-        # Isolate evaluation randomness from subsequent optimization, including
-        # legacy discrete tie draws and DataLoader worker seeding.
+        # acc_train always represents online sample-weighted expected accuracy.
+        # Full-set evaluation is separate and can be skipped entirely.
+        count_epoch += 1
+        evaluate_train = train_eval_interval > 0 and (
+            count_epoch % train_eval_interval == 0 or count_epoch == params["epochs"])
+        train_epoch_accuracy = float("nan")
         train_epoch_metrics = {} if metric_history is not None else None
-        device = torch.device(params["device"])
-        rng_devices = ([device.index if device.index is not None else torch.cuda.current_device()]
-                       if device.type == "cuda" else [])
-        with torch.random.fork_rng(devices=rng_devices):
-            if train_epoch_metrics is not None:
+        train_eval_seconds = 0.0
+        if evaluate_train:
+            started = time.perf_counter()
+            device = torch.device(params["device"])
+            rng_devices = ([device.index if device.index is not None else torch.cuda.current_device()]
+                           if device.type == "cuda" else [])
+            with torch.random.fork_rng(devices=rng_devices):
                 train_epoch_accuracy, _, _ = compute_classification_accuracy(
                     dataset=dataset, layers=layers, params=params,
                     diagnostics=train_epoch_metrics, return_predictions=False)
-            else:
-                train_epoch_accuracy, _, _ = compute_classification_accuracy(
-                    dataset=dataset, layers=layers, params=params)
-        if train_epoch_metrics is not None:
-            append_history(metric_history, train_epoch_metrics, 'train_epoch_')
-        accs_hist_epochs[0].append(train_epoch_accuracy)
-
-        count_epoch = count_epoch + 1
+            train_eval_seconds = time.perf_counter() - started
+        if metric_history is not None:
+            # Explicit NaNs preserve epoch alignment, never substitute online
+            # measurements for a missing fixed-weight evaluation.
+            if not evaluate_train:
+                train_epoch_metrics = {
+                    key: [float("nan")] * len(value) if isinstance(value, list) else float("nan")
+                    for key, value in online_summary.items()
+                }
+                if params.get("evaluation_metric", "legacy_accuracy") == "legacy_accuracy":
+                    train_epoch_metrics["accuracy_discrete"] = float("nan")
+            append_history(metric_history, train_epoch_metrics, "train_epoch_")
+            append_history(metric_history, {
+                "train_epoch_evaluated": evaluate_train,
+                "train_epoch_accuracy": train_epoch_accuracy,
+            })
+        accs_hist_epochs[0].append(online_accuracy)
+        validation_started = time.perf_counter()
 
         if dataset_validation is not None:
             validation_metrics = {} if metric_history is not None else None
@@ -1101,6 +1127,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             # evaluate test data during training or checkpoint selection.
             selection_acc_per_epoch = float("nan")
 
+        validation_seconds = time.perf_counter() - validation_started if dataset_validation is not None else 0.0
         if dataset_validation is None or selection_acc_per_epoch >= best_selection_acc_per_epoch:
             if dataset_validation is not None:
                 best_selection_acc_per_epoch = float(selection_acc_per_epoch)
@@ -1108,15 +1135,25 @@ def train(params: dict, dataset: TensorDataset, layers: list,
 
         if dataset_validation is not None:
             epoch_status = (
-                "Train {:.2f}%, Validation {:.2f}%".format(
+                "Online train {:.2f}%, Validation {:.2f}%".format(
                     accs_hist_epochs[0][-1] * 100,
                     selection_acc_per_epoch * 100,
                 )
             )
         else:
-            epoch_status = "Train {:.2f}%, final-epoch selection".format(
+            epoch_status = "Online train {:.2f}%, final-epoch selection".format(
                 accs_hist_epochs[0][-1] * 100)
         accs_hist_epochs[1].append(selection_acc_per_epoch)
+
+        if metric_history is not None:
+            append_history(metric_history, {
+                "timing_epoch_seconds": time.perf_counter() - epoch_started,
+                "timing_train_evaluation_seconds": train_eval_seconds,
+                "timing_validation_seconds": validation_seconds,
+            })
+        if epoch_callback is not None:
+            epoch_callback(epoch_record(count_epoch, metric_history, mean_loss_per_epoch,
+                                        online_accuracy, selection_acc_per_epoch))
 
         if model_callback is not None and dataset_validation is not None:
             model_callback(
@@ -1146,7 +1183,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
 
         # Early stopping: check if training is not improving in initial epochs
         if params.get('early_stop_epochs', 0) > 0 and count_epoch <= params['early_stop_epochs']:
-            current_train_acc = accs_hist_epochs[0][-1]
+            current_train_acc = train_epoch_accuracy
             
             # Calculate adaptive threshold based on number of classes
             num_classes = len(params['letters'])

@@ -67,6 +67,7 @@ class ClassificationMetrics:
             correct, incorrect_max, margin, tie, expected, hidden, silent,
             incorrect_total, entropy, nll, targets,
         ], dim=1).to(torch.float64))
+        return expected
 
     def summarize(self):
         if not self.batches:
@@ -112,7 +113,7 @@ def history_metadata(params, history, selection_history):
     valid_selection = params.get("validation", False) and len(selection_history) > 0
     best = np.flatnonzero(np.asarray(selection_history) == np.max(selection_history)) if valid_selection else []
     return {
-        "metrics_schema_version": 2,
+        "metrics_schema_version": 3,
         "loss_objective_version": "eprop_monitoring" if params.get("eprop") else "bptt_batch_mean_l2_v2",
         "score_type": "summed_membrane_softmax" if params.get("eprop") else "output_spike_count",
         "evaluation_metric": params.get("evaluation_metric", "legacy_accuracy"),
@@ -120,7 +121,7 @@ def history_metadata(params, history, selection_history):
         "class_labels": list(params.get("letters", [])),
         "classification_window_steps": int(params.get("delayed_output") or 0),
         "training_loss_aggregation": "mean_of_batch_means",
-        "training_accuracy_aggregation": "mean_of_full_training_evaluations_after_updates",
+        "training_accuracy_aggregation": "full_training_set_at_epoch_end",
         "validation_loss_aggregation": "sample_mean",
         "reg_spikes_coefficient": float(params.get("reg_spikes", 0.0)),
         "reg_neurons_coefficient": float(params.get("reg_neurons", 0.0)),

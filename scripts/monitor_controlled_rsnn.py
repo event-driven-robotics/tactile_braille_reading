@@ -18,8 +18,37 @@ from statistics import median, mean
 BATCH = re.compile(r"Epoch (\d+)/(\d+), batch (\d+)/(\d+)")
 EPOCH = re.compile(r"Epoch (\d+)/(\d+) complete - (?:Online train|Train) ([\d.]+)%, Validation ([\d.]+)%, Mean loss: (\S+)")
 SEED = re.compile(r"Repetition training seed: (\d+)")
-DIAGNOSTIC_PREFIXES = ("train_online_", "train_epoch_", "validation_", "loss_train_", "reg_train_", "timing_")
-METRICS = ("loss_train", "acc_train", "acc_validation", "loss_validation_classification")
+CLASSIFICATION_FIELDS = {
+    "accuracy_expected", "accuracy_expected_macro", "accuracy_expected_per_class",
+    "accuracy_discrete", "class_sample_count", "margin_mean", "margin_median",
+    "margin_mean_per_class", "margin_median_per_class", "margin_positive_fraction_per_class",
+    "margin_p10", "margin_p25", "margin_positive_fraction", "margin_zero_fraction",
+    "margin_negative_fraction", "score_correct_mean", "score_incorrect_max_mean",
+    "score_incorrect_mean", "score_incorrect_total_mean", "tie_fraction",
+    "output_silent_fraction", "hidden_spikes_mean", "predictive_entropy_normalized",
+    "loss_classification", "loss_classification_per_class",
+}
+TIMING_FIELDS = {
+    "timing_epoch_seconds", "timing_optimization_seconds", "timing_batch_mean_seconds",
+    "timing_batch_median_seconds", "timing_batch_count",
+    "timing_train_evaluation_seconds", "timing_validation_seconds",
+}
+METRICS = {
+    "loss_train", "acc_train", "acc_validation", "loss_validation_classification",
+    "loss_train_classification", "loss_train_reg_spikes", "loss_train_reg_neurons",
+    "reg_train_spikes_raw", "reg_train_neurons_raw", "train_epoch_accuracy",
+    "train_epoch_evaluated", *TIMING_FIELDS,
+} | {prefix + field for prefix in ("train_online_", "train_epoch_", "validation_")
+     for field in CLASSIFICATION_FIELDS}
+PROVENANCE_FIELDS = {
+    "metrics_schema_version", "loss_objective_version", "score_type", "evaluation_metric",
+    "class_labels", "classification_window_steps", "training_accuracy_aggregation",
+    "training_loss_aggregation", "validation_loss_aggregation", "train_eval_interval",
+    "reg_spikes_coefficient", "reg_neurons_coefficient", "eprop", "eprop_mode",
+    "nb_hidden", "batch_size", "learning_rate", "nb_epochs", "random_tie_breaking",
+    "quantize_weights", "split_seed", "repository_commit", "repository_dirty", "gpu_model",
+    "split_fingerprint", "dataset_identifier", "linear_decay", "lower_bound",
+}
 
 
 def timestamp(line):
@@ -58,7 +87,7 @@ def read_log(path, seeds):
                 "acc_train": float(match[3])/100, "acc_validation": float(match[4])/100,
                 "loss_train": float(match[5]), "source": "log_rounded",
                 "timestamp": t.isoformat(), "timing_epoch_seconds": duration,
-                "timing_source": "log_interval",
+                "timing_source": "log_interval" if duration is not None else "unavailable",
                 "training_accuracy_aggregation": ("online_sample_mean_expected_accuracy"
                     if "Online train" in line else "full_training_set_at_epoch_end"),
             }
@@ -66,11 +95,12 @@ def read_log(path, seeds):
 
 
 def is_metric(key):
-    return key in METRICS or key.startswith(DIAGNOSTIC_PREFIXES) and key not in {
-        "validation_accuracy", "validation_loss_aggregation"}
+    return key in METRICS
 
 
 def clean(value):
+    if isinstance(value, dict):
+        return {k: clean(v) for k, v in value.items()}
     if isinstance(value, list):
         return [clean(v) for v in value]
     if isinstance(value, float) and not math.isfinite(value):
@@ -97,6 +127,7 @@ def read_journal(path, seeds):
         records[rep, epoch] = {
             "repetition": rep, "seed": seeds[rep-1], "epoch": epoch,
             "source": "journal",
+            **{k: clean(v) for k, v in row.items() if k in PROVENANCE_FIELDS},
             "training_accuracy_aggregation": row.get("training_accuracy_aggregation", "online_sample_mean_expected_accuracy"),
             **({"timing_source": "measured_epoch"} if row.get("timing_epoch_seconds") is not None else {}),
             **{k: clean(v) for k,v in row.items() if is_metric(k)},
@@ -120,10 +151,39 @@ def read_npz(path, seeds):
         return {(rep, i+1): {
             "repetition": rep, "seed": seeds[rep-1], "epoch": i+1,
             "source": "npz",
-            **({"training_accuracy_aggregation": str(data["training_accuracy_aggregation"])} if "training_accuracy_aggregation" in data else {}),
+            **{k: clean(data[k].tolist()) for k in PROVENANCE_FIELDS if k in data},
             **({"timing_source": "measured_epoch"} if "timing_epoch_seconds" in arrays else {}),
             **{k: values[i] for k, values in arrays.items()},
         } for i in range(n)}
+
+
+def merge_epoch(previous, current, issues, identity):
+    """Preserve usable timing fallbacks; expose conflicting exact records."""
+    result = dict(previous)
+    exact = {"journal", "npz"}
+    if previous.get("source") in exact and current.get("source") in exact:
+        for key in METRICS & previous.keys() & current.keys():
+            if key in TIMING_FIELDS and previous.get("timing_source") != "measured_epoch":
+                continue
+            left, right = previous[key], current[key]
+            if left is not None and right is not None and left != right:
+                issues.append(f"{identity}: conflicting exact {key} ({previous['source']} vs {current['source']})")
+                result["exact_conflict"] = True
+    for key, value in current.items():
+        if key == "timing_source":
+            continue
+        if key in TIMING_FIELDS and value is None and result.get(key) is not None:
+            continue
+        # A rounded value must not masquerade as an exact diagnostic.
+        if key in METRICS and key not in TIMING_FIELDS and previous.get("source") == "log_rounded":
+            if key not in current:
+                continue
+        result[key] = value
+    if current.get("timing_epoch_seconds") is not None:
+        result["timing_source"] = current.get("timing_source", "measured_epoch")
+    elif result.get("timing_epoch_seconds") is None:
+        result["timing_source"] = "unavailable"
+    return result
 
 
 def collect(run):
@@ -143,7 +203,7 @@ def collect(run):
             for path in sorted((run / trial).glob(pattern)):
                 try:
                     for key, record in reader(path, seeds).items():
-                        rows[key] = {**rows.get(key, {}), **record}
+                        rows[key] = merge_epoch(rows.get(key, {}), record, issues, f"{trial}/{key[0]}/{key[1]}")
                 except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as exc:
                     issues.append(f"{path.name}: {exc}")
         valid = []
@@ -166,7 +226,9 @@ def collect(run):
                            "latest_margin": latest.get("validation_margin_mean"),
                            "latest_tie": latest.get("validation_tie_fraction"),
                            "seconds_per_batch": median(measured_batches[-5:]) if measured_batches else (median(bt[-20:]) if bt else None),
-                           "epoch_timing_source": "measured_epoch" if measured else ("log_interval" if et else None),
+                           "epoch_timing_source": "measured_epoch" if measured else ("log_interval" if et else "unavailable"),
+                           "batch_timing_source": "measured_epoch" if measured_batches else ("log_interval" if bt else "unavailable"),
+                           **{k: state.get(k) for k in ("started_at", "finished_at", "duration_seconds")},
                            "seconds_per_epoch": duration,
                            "remaining_hours_at_current_rate": duration*max(0,budget*len(seeds)-len(valid))/3600 if duration else None})
     return plan, conditions, all_rows, issues
@@ -202,7 +264,7 @@ def repetition_summary(rows, plan):
         complete = [r["epoch"] for r in curve] == list(range(1, budget+1))
         record = {k: final.get(k) for k in ("trial_id", "repetition", "seed", "gpu", "learning_rate", "reg_neurons")}
         record.update(epochs_observed=len(curve), full_budget=complete,
-                      exact_full_budget=complete and all(r["source"] in {"journal", "npz"} and r.get("acc_validation") is not None for r in curve),
+                      exact_full_budget=complete and all(r["source"] in {"journal", "npz"} and not r.get("exact_conflict") and r.get("acc_validation") is not None for r in curve),
                       best_epoch=best["epoch"], best_validation=best["acc_validation"],
                       latest_validation=final.get("acc_validation"))
         for k in ("loss_validation_classification", "validation_margin_mean",

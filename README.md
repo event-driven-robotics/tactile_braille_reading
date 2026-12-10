@@ -610,6 +610,21 @@ histories). GPU mismatches are reported, not silently treated as controlled.
 Per-epoch timing from journals/NPZ is preferred to log timestamp differences.
 Batch timing includes host and data loading overhead, not isolated CUDA kernels.
 
+For a versioned, lightweight, validation/training-only exchange archive, use
+`python /tmp/monitor_controlled_rsnn.py "$RUN" --research-zip /tmp/research.zip`.
+It also discovers ordinary and grouped HPO result folders. See
+[research export schema v1](docs/research_export_schema.md) for identity,
+missingness, timing boundaries, provenance, known historical limitations
+and the early-stopping adapter contract. This is separate from the existing
+watch/CSV/plot command. Do not copy a newer training checkout over a live run.
+
+The additive schema-v4 metrics include per-class NLL, lower-tail margin
+percentiles and per-class margin medians/positive fractions. Optional
+`--weight-telemetry` captures master and actual effective quantized weight
+changes once per epoch, without extra inference. It is disabled by default;
+GPU overhead is not yet benchmarked. HPO retains training-evaluation
+interval 0, research interval 5. No stopping policy is implemented here.
+
 For concurrency benchmarking after the current grid, hold model, data,
 seeds, conditions, evaluation interval and epoch budget constant. Run a
 small complete grid under slot configurations 0:2 1:1, 0:2 1:2, and 0:4 1:2;

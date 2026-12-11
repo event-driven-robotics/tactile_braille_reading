@@ -287,8 +287,8 @@ def test_validation_sample_capture_preserves_seeded_optimizer_and_checkpoint(cpu
     np.testing.assert_array_equal([np.mean(r["expected_correctness"]) for r in rows],results[1][1][1])
 
 
-@pytest.mark.parametrize("bits", [None, 4])
-def test_gradient_telemetry_preserves_actual_bptt_updates(cpu_loaders, monkeypatch, bits):
+@pytest.mark.parametrize("bits,train_recurrent", [(None,False),(4,True)])
+def test_gradient_telemetry_preserves_actual_bptt_updates(cpu_loaders, monkeypatch, bits, train_recurrent):
     train_set, val_set, test_set = _dataset(), _dataset(), _dataset()
     results = []
     actual_step = torch.optim.Adamax.step
@@ -301,7 +301,7 @@ def test_gradient_telemetry_preserves_actual_bptt_updates(cpu_loaders, monkeypat
         params = _params("bptt",bits)
         params.update(epochs=4, batch_size=2, train_eval_interval=0,
                       evaluation_metric="expected_accuracy", random_tie_breaking=True,
-                      reg_spikes=.0015, reg_neurons=.01,
+                      reg_spikes=.0015, reg_neurons=.01, train_rec_rec=train_recurrent,
                       gradient_sample_interval=interval)
         history = {}
         steps.clear()
@@ -330,8 +330,9 @@ def test_gradient_telemetry_preserves_actual_bptt_updates(cpu_loaders, monkeypat
     assert np.isnan(np.asarray(hist["gradient_batch_index"])[~mask]).all()
     assert np.asarray(hist["gradient_batch_index"])[mask].tolist()==[1,1,1]
     assert np.asarray(hist["gradient_batch_size"])[mask].tolist()==[2,2,2]
-    assert np.isnan(hist["gradient_recurrent_total_l2_norm"]).all()
-    for matrix in ("input","output"):
+    if not train_recurrent:
+        assert np.isnan(hist["gradient_recurrent_total_l2_norm"]).all()
+    for matrix in (("input","recurrent","output") if train_recurrent else ("input","output")):
         total=np.asarray(hist[f"gradient_{matrix}_total_l2_norm"])[mask]
         residual=np.asarray(hist[f"gradient_{matrix}_sum_residual_l2_norm"])[mask]
         assert np.all(residual <= 1e-10 + 1e-8 * total)

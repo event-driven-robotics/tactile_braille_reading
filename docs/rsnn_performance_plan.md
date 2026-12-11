@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a authorized; initial harness committed; WSL smoke pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a smoke complete; user review / P2b approval pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -28,7 +28,7 @@ Stages may be revisited. Each optimization has its own approval checkpoint befor
 
 ## P1: inventory and scientific review
 
-See [P1 static audit and candidate mathematical specification](rsnn_performance_p1_audit.md). Findings A01–A26 are source-derived discrepancies, modelling decisions and hypotheses, not measured outcomes. P0 explicitly approved. P1 initial audit accepted and closed with user-confirmed requirements S01–S09 in section 9 of the audit. Remaining detailed static coverage is assigned to relevant P2 case preparation; no exhaustive verification or R1 promotion.
+See [P1 static audit and candidate mathematical specification](rsnn_performance_p1_audit.md). Findings A01–A26 began as source-derived discrepancies, modelling decisions and hypotheses. See [P2a WSL evidence](rsnn_performance_p2a_wsl.md) for empirical confirmation of A01/A02/A04/A06/A25; other findings remain open. P0 explicitly approved. P1 initial audit accepted and closed with user-confirmed requirements S01–S09 in section 9 of the audit. Remaining detailed static coverage is assigned to relevant P2 case preparation; no exhaustive verification or R1 promotion.
 
 Start at scripts/braille_reading_rsnn.py (parse_arguments), utils/neuron_models.py, utils/snn.py, utils/train_snn.py, utils/validate_snn.py, classification_metrics, data loading, telemetry, HPO backbone and controlled runner. Read tests and developer/metric plans. Map each argument and non-CLI parameter to actual call paths, defaults, valid combinations, rejected combinations, output contracts, tests, and an independent expected-behavior source. Confirm CLI/runner defaults separately; do not assume advertised support works.
 
@@ -98,7 +98,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 | ID | Revision | Status | Evidence / approval |
 |---|---|---|---|
-| L0 | 608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7 | Historical, unverified | No new timing or correctness measurements yet |
+| L0 | 608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7 | Historical, not approved | P2a synthetic CPU/CUDA evidence recorded, including known defects |
 | R1 | Not assigned | Not approved | Pending P1–P4 |
 
 ## Decision and progress log
@@ -111,24 +111,27 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** run P2a smoke on the user's laptop WSL, inspect JSON report, and review before expanding case coverage. P2b–P2g and P3 remain separately gated.
+**Next action:** user reviews P2a results and authorizes P2b focused threshold noise/copy/RNG measurements. No production edits or reference approval. P2b–P2g and P3 remain separately gated.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
 User authorized starting the work on a laptop running WSL and supplied 17 ZIP archives. AGENTS authorization updated; production code stays pinned to L0. Added `scripts/research/rsnn_legacy_probe.py` (bddc088, f5a7bca). It rejects tracked production differences from L0 and unexpected untracked source files, captures environment/config/git/harness identity and RNG hashes, and writes separate JSON evidence. CPU default, float64, 2 threads, synthetic 4x64x24 input, 12 hidden, 6 outputs; 1 warmup + 3 measured iterations per mode/noise arm. Compare independently calculated scalar forward traces (strict threshold, hard/soft, synaptic integration, refractory, clamp, saturating linear candidate), noise/copy RNG and regularization, and synchronized forward/loss+gradient/optimizer timings for BPTT and both manual learning modes with zero-percent versus None constructor noise. The latter is a diagnostic configuration contrast, not an accepted optimization or seed-equivalence claim. E-prop uses exponential leak, BPTT linear, both lower bound -1 and 8-bit STE; these are synthetic microbenchmarks, not real training or matched algorithm comparisons. GPU allocation/reservation peaks and graph flags recorded. Existing stage P2a is infrastructure, not a complete P2 audit; additional independent e-prop, data and export oracles plus profiler instrumentation remain P2b–P2g work.
 
-Run in a clean WSL checkout, with an existing PyTorch environment (or install requirements in a dedicated venv). Prefer the WSL Linux filesystem. No dataset needed.
+User chose existing WSL checkout rather than separate worktree, with Poetry Python 3.11. Actual smoke run used the commands below (clean branch, no dataset needed).
 
 ```bash
 git fetch origin
-git worktree add --detach ~/code/rsnn-performance-wsl origin/research/rsnn-performance
-cd ~/code/rsnn-performance-wsl
-python scripts/research/rsnn_legacy_probe.py --device cpu --output /tmp/rsnn_p2a_cpu.json
-# optional only if torch.cuda.is_available():
-python scripts/research/rsnn_legacy_probe.py --device cuda:0 --output /tmp/rsnn_p2a_cuda.json
+git switch --track origin/research/rsnn-performance
+poetry env use python3.11
+poetry lock
+poetry install --no-root
+poetry run python -m pip install pytest
+poetry run python -m pip freeze > /tmp/rsnn_p2_environment.txt
+poetry run python scripts/research/rsnn_legacy_probe.py --device cpu --output /tmp/rsnn_p2a_cpu.json
+poetry run python scripts/research/rsnn_legacy_probe.py --device cuda:0 --output /tmp/rsnn_p2a_cuda.json
 ```
 
-Choose unused output filenames each invocation; upload reports even if discrepancies/errors occur. No full-size run yet. Harness implementation reviewed statically, not executed here; first WSL run is a smoke validation. No real test data or production fixes.
+Choose unused output filenames each invocation; upload reports even if discrepancies/errors occur. No full-size run yet. Harness initially reviewed statically; user WSL CPU and CUDA smoke runs now completed. No real test data or production fixes.
 
 ### Uploaded evidence (context only, not L0)
 
@@ -146,3 +149,8 @@ All 17 ZIP directories inspected, manifest hashes verified for seven top-level r
 - Remaining analysis, historical HPO and early-stop replay archives are contextual; no new stop policy, no test-data analysis. No transfer of observed timings or scientific conclusions to R1.
 
 P2a acceptance: reports readable, pinned L0 check passes, observed vs independent values retained (discrepancies expected), no silent fallback or code modification; environment/seed and timing coverage visible. Review laptop hardware and data availability after smoke. Full P2 protocol, acceptance tolerances and workload expansion pending.
+
+
+### P2a results and gate (2026-12-11)
+
+[Detailed results and provenance](rsnn_performance_p2a_wsl.md), commit 6b249e064d4318d1968579713d06909b8351d5e2. Both reports COMPLETE, 15 cases per device, zero exceptions, clean pinned checkout, finite gradients. Five independent scalar forward fixtures and regularizers match, both A04 fixtures reproduce unintended membrane oscillations; A01 copy loses threshold noise; A02 zero-percent noise consumes CPU RNG on both devices; A06 copying consumes device RNG; A25 both e-prop modes track manual gradient graphs. All six within-device/mode zero-vs-None comparisons match input/initial/final weight hashes and all recorded loss values; no full-training RNG equivalence established. Timing observations are noisy and not accepted speedup estimates. P2a smoke evidence meets infrastructure criteria; close/advance approval pending. Retain existing laptop Poetry environment and original evidence. No production changes, no P3 or R1 approval.

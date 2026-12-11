@@ -7,7 +7,7 @@ Previous implementation and scientific evidence: [diagnostics plan](rsnn_metric_
 ## Scope and guardrails
 
 - Preserve objective, optimizer, quantizer, validation-only checkpoint selection, HPO training-evaluation interval 0, research interval 5.
-- Keep the currently running six-class grid on its original revision; do not modify its checkout or launch competing GPU jobs. Use isolated analysis tooling/worktree.
+- Preserve original completed grid artifacts; never modify a running benchmark/training checkout (including queued conditions) or launch competing GPU jobs. Use isolated analysis tooling/worktrees.
 - Full-budget learning curves and reproducible matched-seed comparisons precede new hyperparameter recommendations. No test metrics in research/HPO selection exports or analyses.
 - No additional expensive instrumentation enabled by default. Obtain approval for new GPU runs and gradient passes.
 - Track work by explicit status: planned, proposed (decision needed), implemented (verification pending), verified, or blocked. Record evidence and commit/CI for completion; a passed synthetic CPU suite is not a GPU benchmark.
@@ -167,3 +167,10 @@ User-provided benchmark_report.zip: summary SUCCEEDED, 4/4 arms, 24/24 exact epo
 Interval 0 saves 28.49% scheduler time vs interval 1 (1.398x throughput); interval 5 saves 22.74%. Fixed train evaluation averaged 16.81 s/evaluation at interval 1 and 15.05 s/evaluation at interval 5. Final selected-model evaluation remains separate. Enabled telemetry arm was 8.05% faster in elapsed time than interval 0, but its optimization time was also lower by 8.54%; this is not evidence that telemetry accelerates training, nor a precise overhead estimate. One sequential round, order effects and GPU/CPU variability remain; recommend a reversed-order repeat before claiming overhead. Observed GPU1 peak memory 1365 MiB, peak temperature 74 C; simulator remained present on both GPUs (sampled 3548 MiB GPU0, 92 MiB GPU1). Samples are not continuous utilization/energy measurements.
 
 Effective quantized weight changed fractions from epoch 1 to 6: input 82.29% to 40.97%, recurrent 72.22% to 20.83%, output 76.39% to 37.50%; epoch 1 relative to initialization, subsequent epochs relative to previous epoch. Telemetry real-GPU collection verified; no inference about convergence or stopping from these short trajectories. Keep HPO interval 0, research interval 5. R04/R05 first round verified, repeated timing and concurrency pending. No new GPU runs launched or worktree altered by agent.
+
+
+## User-facing documentation audit — 2026-12-11
+
+Added [RSNN research guide](RSNN_RESEARCH_GUIDE.md) (scientific design, safe isolated execution, monitoring, portable export, strict analysis, interpretation, worked pilot example, staged benchmark instructions) and [metrics/variable reference](RSNN_METRICS.md) (score definitions, exact ties and expected correctness, checkpoint selection, online versus fixed-weight accuracy, normalized L2 and separate loss terms, class/lower-tail diagnostics, optional weight telemetry, timing and provenance, historical schema compatibility). README now links both, includes the new CLI flags and artifacts, current analyzer/orchestrator and verified cadence evidence. Developer guide corrects the stale claim of test-based selection without validation and documents regression invariants; export contract uses portable revision/run examples and links the current consumers. These are documentation-only changes. No new GPU launch or update of the pinned benchmark worktree.
+
+User reported that the concurrency benchmark is running (1+1 arm, 10/54 epochs at 08:52:21 CET, one worker on each GPU). Concurrency performance and ranking remain pending the completed report. Documentation deliberately does not prescribe a best slot configuration or treat the first single-seed cadence round as a universal speedup.

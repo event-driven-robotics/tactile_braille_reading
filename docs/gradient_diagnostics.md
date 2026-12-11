@@ -132,6 +132,10 @@ The approved first GPU smoke uses clean CI-verified revision `adace03b0d57b47269
 Export and strictly analyze both aggregate ZIPs and both validation sample companions. Compare exact matched learning metrics and per-sample scores, weight telemetry, component residuals, skipped masks, measured phase times and sampled GPU memory/utilization/temperature. The nvidia-smi total memory samples include background workloads and are not allocator peak measurements. Record the input dataset SHA-256 and ensure it is unchanged. One sequential pair establishes functionality and a preliminary timing observation, not a precise causal overhead. No new workstation execution by the assistant. The user approved the smoke, not a larger grid or changes to defaults.
 
 
+## Accuracy and spike efficiency context
+
+Both existing terms penalize hidden spikes only: L1 charges each spike equally at the count level, while L2 increases the charge with each neuron's batch-mean count. The latter is not a squared total-network penalty. Small measured L1 weight-gradient norms at one setting motivate a controlled L1 dose/ablation study, not removal without evidence. The scientific endpoint is accuracy versus total hidden-plus-output emitted spikes, not gradient dominance. See the [joint regularization and efficiency research plan](rsnn_efficiency_research_plan.md) for proposed factorial controls, objective variants and selection rules.
+
 ## First full-budget GPU verification — 2026-12-11
 
 The workstation operator extended the approved smoke to 30 epochs per arm (60 epochs total), with the same settings above. All 16 first-batch gradient measurements, 7,200 validation sample observations and exact aggregate histories verified; learning metrics, individual sample scores and weight-change telemetry were exactly identical off/on. Component sum residual was at most 8.92e-13 absolute and 3.48e-15 relative to the actual gradient norm. This does not establish bitwise GPU weight equality.

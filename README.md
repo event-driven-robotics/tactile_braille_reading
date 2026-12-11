@@ -11,8 +11,12 @@ python scripts/braille_reading_rsnn.py
 Original publication:
 - Frontiers article: https://www.frontiersin.org/articles/10.3389/fnins.2022.951164/full
 
-Additional maintainer notes:
-- [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)
+Documentation:
+- [RSNN research guide](docs/RSNN_RESEARCH_GUIDE.md): controlled experiments, live monitoring, offline analysis, interpretation and performance benchmarks.
+- [Metrics and variable reference](docs/RSNN_METRICS.md): scores, ties, losses, accuracy aggregation, class diagnostics, weight telemetry and timing.
+- [Research export schema](docs/research_export_schema.md): portable validation/training-only archives, provenance and compatibility.
+- [Developer guide](docs/DEVELOPER_GUIDE.md): implementation and testing.
+- [Research progress tracker](docs/rsnn_research_followup_plan.md): dated pilot results, decisions and ongoing work.
 
 ## Braille Context
 
@@ -239,7 +243,8 @@ command line. Defaults below reflect `scripts/braille_reading_rsnn.py`.
 | `--batch_size <int>` | `128` | Training and evaluation batch size. |
 | `--learning_rate <float>` | `0.0001` | Optimizer learning rate. |
 | `--validation` | off | Create a validation split from training data. |
-| `--early_stop_epochs <int>` | `0` | Initial epoch window for adaptive early stopping; `0` disables it. |
+| `--early_stop_epochs <int>` | `0` | Legacy initial-epoch stopping rule; requires train-evaluation interval 1 and legacy accuracy. `0` disables it. |
+| `--train-eval-interval <int>` | `5` | Full fixed-weight train-set evaluation every N epochs and last scheduled epoch; 0 skips these passes during training. |
 | `--early_stop_threshold <float>` | `5.0` | Percentage points above chance required during the early-stop window. |
 
 Without `--validation`, data is split 80% train and 20% test. With
@@ -325,6 +330,7 @@ is additionally zero on refractory steps.
 | `--reg_spikes <float>` | `0.0015` | L1 spike regularization coefficient. |
 | `--reg_neurons <float>` | `0.001` | L2 coefficient for squared batch-mean hidden spike counts per neuron. |
 | `--quantize_weights [BITS]` | `None` | Symmetric weight quantization, 1-64 bits (1 is binary); bare flag selects 8. |
+| `--weight-telemetry` | off | Record epoch-to-epoch master and effective quantized weight changes for each weight matrix. |
 
 **Hidden-spike regularization (BPTT).** With hidden spike counts
 \(n_{ih}\) summed over the full sequence, L1 is the mean of \(n_{ih}\)
@@ -336,8 +342,8 @@ quadratically with batch size. At a batch size of 128, the new L2 is
 regularization coefficients for the new objective; old HPO results are
 not directly comparable. E-prop does not use these BPTT penalties.
 
-See [RSNN diagnostics development plan](docs/rsnn_metric_diagnostics_plan.md)
-for the current research roadmap and progress tracker.
+See the [metrics reference](docs/RSNN_METRICS.md) for formulas and interpretation,
+and the [follow-up tracker](docs/rsnn_research_followup_plan.md) for current research progress.
 
 **Weight quantization.** Omit the argument for unquantized training, or use
 `--quantize_weights 4`, `--quantize_weights 8`, etc. To explicitly disable
@@ -390,7 +396,7 @@ python scripts/braille_reading_rsnn.py \
 
 | Argument | Default | Description |
 | --- | --- | --- |
-| `--random_tie_breaking` | off | Randomize discrete class predictions when scores tie. |
+| `--random_tie_breaking` | off | Uniform random discrete winner among exact maximum ties; otherwise first maximum wins. Does not change expected accuracy. |
 | `--evaluation-metric {legacy_accuracy,expected_accuracy}` | `legacy_accuracy` | Use discrete accuracy or uniform expected tie accuracy for evaluation and validation checkpoint selection. |
 | `--save_artifacts_for {all,best,none}` | `best` | Control saving of model-weight and trace artifacts. |
 
@@ -456,6 +462,8 @@ Important files include:
 - `results/<run_id>/experiment_parameters.json`
 - `logs/<run_id>/training_log_<run_id>.txt`
 - `results/<run_id>/braille_reading_rsnn_*_rep_*.npz`
+- `results/<run_id>/epoch_metrics_rep_NNN.jsonl` (incremental training/validation history)
+- `results/<run_id>/repetition_timing_NNN.json` (measured repetition phase timing)
 - `models/<run_id>/best_model_*_rep_*.pt`, when artifact saving is enabled
 - `results/<run_id>/best_model_weights_*_rep_*.npz`, when artifact saving is enabled
 - `results/<run_id>/best_model_traces_*_rep_*.npz`, when trace saving is enabled
@@ -475,6 +483,8 @@ for later analysis.
 
 ### Multiclass training diagnostics (schema v4)
 
+The [metrics and variable reference](docs/RSNN_METRICS.md) defines every diagnostic family, including worked tie examples, units, missingness and historical compatibility. The [research guide](docs/RSNN_RESEARCH_GUIDE.md) explains how to analyze them.
+
 Loss histories: `loss_train` (total), `loss_train_classification` (NLL),
 `loss_train_reg_spikes` and `loss_train_reg_neurons` (weighted terms),
 `reg_train_spikes_raw` and `reg_train_neurons_raw` (unweighted terms), and
@@ -487,8 +497,9 @@ The `train_online_`, `train_epoch_` and `validation_` prefixes distinguish
 pre-update optimization batches, end-of-epoch training-set evaluation, and
 end-of-epoch validation. Each prefix
 records expected accuracy (micro, macro, per class), class sample counts,
-mean and median true-class margin, mean per-class margin, positive/zero/negative
-margin fractions, mean correct and strongest incorrect scores, mean and
+mean and median true-class margin, p10/p25 lower-tail margins, mean and median
+per-class margins, per-class positive margin fractions and per-class NLL,
+positive/zero/negative margin fractions, mean correct and strongest incorrect scores, mean and
 total incorrect scores, tie fraction, output-silent fraction, hidden spikes
 per sample per neuron, and normalized entropy of softmax(scores).
 Online and epoch-end classification NLL are sample-weighted; validation NLL
@@ -510,8 +521,10 @@ Training-evaluation RNG is isolated. The legacy early-stop rule requires
 interval 1; keep early stopping disabled in the expected-accuracy mode.
 Each repetition also writes `epoch_metrics_rep_NNN.jsonl`, one record
 per epoch, with all diagnostics, loss decomposition and wall-clock timings.
-The intermediate HPO training accuracy is online expected accuracy;
-the final HPO training accuracy remains selected-model evaluation.
+The intermediate learning-rate HPO training accuracy is online expected accuracy;
+its completed-repetition training accuracy is selected-model evaluation.
+The encoding-HPO reporting path is separate; do not assume all printed training
+summaries use the same aggregation.
 
 Scores are output spike counts for BPTT and summed membrane-softmax
 probabilities for e-prop, using the configured classification window.
@@ -519,15 +532,20 @@ Expected accuracy assigns 1/k when the true class is one of k exact maximum
 ties, otherwise 0; a unique correct winner gets 1. It is independent of
 discrete prediction sampling for fixed scores. Macro accuracy weights classes
 present in the split equally. Expected-accuracy selection skips tie draws
-and isolates evaluation RNG; discrete exported predictions still follow
+and isolates PyTorch evaluation RNG; discrete exported predictions still follow
 `random_tie_breaking`. Confusion matrices show discrete prediction accuracy.
 Use `--validation --evaluation-metric expected_accuracy` for ordinary
 training or `--evaluation-metric expected_accuracy` for learning-rate HPO.
-Keep legacy early stopping disabled in this mode pending its redesign.
+Expected-accuracy training requires validation and rejects the legacy early-stop
+rule. Discrete accuracy is absent from internal expected-mode evaluations when
+predictions are not requested. An all-zero six-class spike-count output has
+expected correctness 1/6, not evidence of learning.
 
 Metadata records the evaluation mode, loss-objective version, score type,
 class order, coefficients, aggregation rules, completed epoch count, and
-first/best epoch. Equal validation maxima select the last epoch. HPO JSON
+first/best epoch. New runs capture executing Git revision and dirty status,
+GPU model, dataset stat identifier and train/validation membership fingerprint;
+unknown historical metadata is not inferred. Equal validation maxima select the last epoch. HPO JSON
 summaries retain selected- and final-epoch diagnostics; full histories are
 saved even with `--save_artifacts_for none`. Historical artifacts without
 these fields must not be interpreted as using the normalized L2 objective.
@@ -592,10 +610,13 @@ fetch the new revision and use a separate detached Git worktree for analysis.
 ```bash
 RUN="$(realpath results/controlled_rsnn_<your_run_id>)"
 git fetch origin
-git worktree add --detach /tmp/rsnn-monitor origin/feature/rsnn-metric-diagnostics
+git worktree add --detach /tmp/rsnn-monitor origin/main
 watch -n 10 python /tmp/rsnn-monitor/scripts/monitor_controlled_rsnn.py "$RUN"
 python /tmp/rsnn-monitor/scripts/monitor_controlled_rsnn.py "$RUN" --output /tmp/rsnn_analysis_01 --plots
 ```
+
+Use a reviewed feature commit instead of main if the new tools have not yet been merged.
+Choose a fresh worktree path if the example already exists.
 
 The output includes per-condition progress, median recent batch and epoch
 durations, observed rolling epochs/minute by GPU, CSV histories, summary
@@ -611,7 +632,12 @@ Per-epoch timing from journals/NPZ is preferred to log timestamp differences.
 Batch timing includes host and data loading overhead, not isolated CUDA kernels.
 
 For a versioned, lightweight, validation/training-only exchange archive, use
-`python /tmp/monitor_controlled_rsnn.py "$RUN" --research-zip /tmp/research.zip`.
+`python /tmp/rsnn-monitor/scripts/monitor_controlled_rsnn.py "$RUN" --research-zip /tmp/research.zip`.
+For a complete controlled grid, analyze that archive with
+`python /tmp/rsnn-monitor/scripts/analyze_controlled_rsnn.py /tmp/research.zip --output /tmp/rsnn_final_analysis`.
+Add `--allow-incomplete` only for preliminary snapshots; no overall ranking is produced.
+The strict analyzer validates checksums, identities, exact coverage, per-class accuracy
+and loss decomposition and writes condition/repetition/class/contrast/curve CSVs and JSON summary.
 It also discovers ordinary and grouped HPO result folders. See
 [research export schema v1](docs/research_export_schema.md) for identity,
 missingness, timing boundaries, provenance, known historical limitations
@@ -621,18 +647,25 @@ watch/CSV/plot command. Do not copy a newer training checkout over a live run.
 The additive schema-v4 metrics include per-class NLL, lower-tail margin
 percentiles and per-class margin medians/positive fractions. Optional
 `--weight-telemetry` captures master and actual effective quantized weight
-changes once per epoch, without extra inference. It is disabled by default;
-GPU overhead is not yet benchmarked. HPO retains training-evaluation
+changes once per epoch, without extra inference. It is disabled by default. A first real-GPU timing pilot verified collection
+and unchanged observed validation/loss curves; repeated measurements are
+needed to quantify overhead precisely. HPO retains training-evaluation
 interval 0, research interval 5. No stopping policy is implemented here.
 
-For concurrency benchmarking after the current grid, hold model, data,
-seeds, conditions, evaluation interval and epoch budget constant. Run a
-small complete grid under slot configurations 0:2 1:1, 0:2 1:2, and 0:4 1:2;
-compare complete-grid epochs/minute and temperatures. The scheduler records
-wall time in `scheduler_timing.json`. Do not launch competing benchmark
-runs while the primary grid is active. More slots do not necessarily
-increase throughput, and GPU architecture/thermal differences matter.
-Early-stopping research is deferred to a separate workstream.
+### Performance benchmarks
+
+`python scripts/plan_rsnn_benchmarks.py --output /tmp/rsnn_benchmark_plan.json`
+prepares the matched six-class pilot benchmark commands without launching them.
+`scripts/run_rsnn_benchmarks.py` validates a completed pilot and a pinned clean
+worktree, previews selected arms by default and launches only with `--execute`.
+The cadence stage compares intervals 0/1/5 and optional weight telemetry (24
+planned epochs); the concurrency stage compares 1+1, 2+2, 4+2 workers, with
+explicit `--include-5-3` for the additional eight-worker arm. Use the complete
+[benchmark instructions](docs/RSNN_RESEARCH_GUIDE.md#5-benchmark-computational-performance-separately)
+for the required paths and arguments. Compare full-grid throughput and measured
+phase times, not summed parallel worker durations. More slots do not necessarily
+increase throughput. Do not launch competing benchmarks while the primary grid
+is active. Early-stopping research is a separate workstream.
 
 ## Analysis Utilities
 
@@ -771,10 +804,11 @@ every epoch, and the selected checkpoint is evaluated on the training set after
 training. Use `--train-eval-interval 5` or `1` for explicit research comparisons.
 Encoding HPO uses the same zero cadence in its `FIXED_TRAINING_PARAMS`.
 The controlled research runner and ordinary training retain the default of 5.
-This decision is motivated by the 13:16 six-class pilot snapshot (360 exact
-epochs, mean absolute online vs fixed-weight accuracy difference 2.65 pp);
-see [the experiment tracker](docs/rsnn_metric_diagnostics_plan.md) for evidence
-and caveats. Actual wall-clock savings remain to be benchmarked.
+A completed six-class pilot and a first matched six-epoch GPU timing round
+support this cadence choice: interval 0 took 261.1 s versus 365.1 s at interval 1,
+with identical recorded validation accuracy and training loss trajectories.
+This is one seed and device, not a universal speedup; see the
+[follow-up tracker](docs/rsnn_research_followup_plan.md) for evidence and limitations.
 
 The HPO defaults omit heavyweight checkpoints and traces; normal
 training can be rerun with the chosen learning rate for model export.
@@ -800,6 +834,7 @@ summary, trial/repetition/epoch CSVs, diagnostic plots and a ZIP archive.
 Use --validation-size N to additionally compute the expected best-of-epochs
 accuracy under independent uniform guesses (an illustrative null, not
 a significance test). Use --no-plots for numerical output only.
-The analysis does not read test metrics or run training. Ties, output
-silence, gradient flow and loss decomposition cannot be established from
-the saved accuracy and total loss histories alone.
+The analysis does not use test metrics for selection or run training. Older
+accuracy/total-loss-only histories cannot establish ties, silence, or loss
+components; newer diagnostics provide these where recorded. Neither format
+establishes gradient-component norms without additional instrumentation.

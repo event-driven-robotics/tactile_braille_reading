@@ -29,6 +29,13 @@ SCALARS = (
     "loss_train_reg_spikes", "loss_train_reg_neurons", "reg_train_spikes_raw",
     "reg_train_neurons_raw", "train_online_accuracy_expected", "train_epoch_accuracy_expected",
 )
+GRADIENT_FIELDS = (
+    "gradient_sampled", "gradient_batch_index", "gradient_batch_size", "gradient_measurement_seconds",
+    *(f"gradient_{matrix}_{suffix}" for matrix in ("input","recurrent","output")
+      for suffix in ("classification_l2_norm","l1_l2_norm","l2_l2_norm","total_l2_norm",
+                     "classification_l1_cosine","classification_l2_cosine","l1_l2_cosine",
+                     "sum_residual_l2_norm")),
+)
 CLASS_METRICS = ("validation_accuracy_expected_per_class", "validation_margin_mean_per_class",
                  "validation_loss_classification_per_class", "validation_margin_median_per_class",
                  "validation_margin_positive_fraction_per_class", "validation_class_sample_count")
@@ -163,7 +170,8 @@ def analyze(path, allow_incomplete=False):
                     and math.isclose(sum(n*v for n,v in zip(counts,acc) if n)/sum(counts),a,abs_tol=1e-12),
                     f"Class accuracy disagreement: {r['epoch_id']}")
             curves.append({"trial_id":trial,"seed":seed,"epoch":r["epoch"],
-                           **{k:exact_value(r,k) for k in SCALARS}})
+                           **{k:exact_value(r,k) for k in SCALARS},
+                           **{k:exact_value(r,k) for k in GRADIENT_FIELDS if k in r}})
         best = max(curve,key=lambda r:(r["acc_validation"],r["epoch"]))
         final = curve[-1]
         first_best = next(r["epoch"] for r in curve if r["acc_validation"]==best["acc_validation"])
@@ -225,11 +233,49 @@ def analyze(path, allow_incomplete=False):
     require(allow_incomplete or complete, "Grid incomplete or export issues present; use --allow-incomplete for exploratory analysis")
     rank=sorted((c for c in summaries if c["complete_condition"]),
                 key=lambda c:(-c["validation_objective"],c["trial_id"])) if complete else []
+    gradient_interval = fixed.get("gradient_sample_interval", 0)
+    require(type(gradient_interval) is int and gradient_interval >= 0, "Invalid gradient sample interval")
+    if gradient_interval:
+        # Only accepted exact full-budget histories are inspected. Missing values
+        # on frozen matrices and undefined cosines are expected, not zeros.
+        for r in curves:
+            sampled = r["epoch"] == 1 or r["epoch"] % gradient_interval == 0 or r["epoch"] == budget
+            require(r.get("gradient_sampled") is sampled, "Gradient sample mask mismatch")
+            require(number(r.get("gradient_measurement_seconds")) and r["gradient_measurement_seconds"] >= 0,
+                    "Missing gradient measurement duration")
+            if sampled:
+                require(r.get("gradient_batch_index") == 1 and number(r.get("gradient_batch_size"))
+                        and r["gradient_batch_size"] > 0, "Invalid sampled gradient batch")
+                matrices = 0
+                for matrix in ("input","recurrent","output"):
+                    prefix = f"gradient_{matrix}_"
+                    norms = [r.get(prefix+s) for s in ("classification_l2_norm","l1_l2_norm","l2_l2_norm",
+                                                       "total_l2_norm","sum_residual_l2_norm")]
+                    cosines = [r.get(prefix+s) for s in ("classification_l1_cosine","classification_l2_cosine","l1_l2_cosine")]
+                    if all(v is None for v in norms):
+                        require(all(v is None for v in cosines), "Frozen gradient matrix has alignment")
+                        continue
+                    matrices += 1
+                    require(all(number(v) and v >= 0 for v in norms), "Invalid component gradient norms")
+                    require(all(v is None or number(v) and -1 <= v <= 1 for v in cosines),
+                            "Invalid component gradient cosine")
+                    for cosine, pair in zip(cosines, ((0,1),(0,2),(1,2))):
+                        require((cosine is None) == (norms[pair[0]] == 0 or norms[pair[1]] == 0),
+                                "Undefined gradient alignment mismatch")
+                require(matrices > 0, "No sampled trainable matrix")
+            else:
+                require(r["gradient_measurement_seconds"] == 0 and
+                        all(r.get(k) is None for k in GRADIENT_FIELDS if k not in
+                            {"gradient_sampled","gradient_measurement_seconds"}),
+                        "Unexpected measurement on unsampled epoch")
     report={"experiment_id":exp,"exported_at":manifest["exported_at"],"complete_grid":complete,
             "observed_epochs":len(rows),"planned_epochs":plan["planned_epochs"],
             "exact_full_budget_repetitions":len(accepted),"planned_repetitions":plan["planned_repetitions"],
             "excluded_repetitions":exclusions,"issues":issues,"max_loss_decomposition_residual":max(loss_residuals,default=None),
             "timing_coverage":dict(Counter(r.get("timing_source","unavailable") for r in rows)),
+            "gradient_sample_interval":gradient_interval,
+            "gradient_sampled_epochs":sum(r.get("gradient_sampled") is True for r in curves),
+            "gradient_measurement_seconds":describe(r.get("gradient_measurement_seconds") for r in curves if r.get("gradient_sampled") is True),
             "training_accuracy_gap_fixed_minus_online":describe(gaps),
             "training_accuracy_absolute_gap":describe(abs(x) for x in gaps),
             "conditions":summaries,"ranking":[c["trial_id"] for c in rank],

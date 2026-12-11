@@ -43,6 +43,14 @@ METRICS = {
 } | {prefix + field for prefix in ("train_online_", "train_epoch_", "validation_")
      for field in CLASSIFICATION_FIELDS} | {f"weight_{matrix}_{field}" for matrix in ("input","recurrent","output")
      for field in ("master_relative_l2_change","master_mean_abs_change","effective_changed_fraction","effective_mean_abs_change")}
+# Explicit allowlist; only scalar summaries, never gradient tensors.
+METRICS |= {"gradient_sampled", "gradient_batch_index", "gradient_batch_size",
+            "gradient_measurement_seconds"} | {
+    f"gradient_{matrix}_{suffix}" for matrix in ("input","recurrent","output")
+    for suffix in ("classification_l2_norm","l1_l2_norm","l2_l2_norm","total_l2_norm",
+                   "classification_l1_cosine","classification_l2_cosine","l1_l2_cosine",
+                   "sum_residual_l2_norm")
+}
 PROVENANCE_FIELDS = {
     "metrics_schema_version", "loss_objective_version", "score_type", "evaluation_metric",
     "class_labels", "classification_window_steps", "training_accuracy_aggregation",
@@ -51,7 +59,7 @@ PROVENANCE_FIELDS = {
     "nb_hidden", "batch_size", "learning_rate", "nb_epochs", "random_tie_breaking",
     "quantize_weights", "split_seed", "repository_commit", "repository_dirty", "gpu_model",
     "split_fingerprint", "dataset_identifier", "linear_decay", "lower_bound",
-    "repetition_seed", "epochs", "run_id", "data_steps", "weight_telemetry", "validation_samples",
+    "repetition_seed", "epochs", "run_id", "data_steps", "weight_telemetry", "validation_samples", "gradient_sample_interval",
 }
 
 
@@ -341,7 +349,7 @@ PARAM_FIELDS = {
     "train_eval_interval", "learning_rate", "seed", "split_seed", "repetitions",
     "encoding_type", "delayed_output", "data_steps", "time_step", "dtype", "device",
     "repository_commit", "repository_dirty", "gpu_model", "split_fingerprint",
-    "dataset_identifier", "run_id", "timestamp", "repetition_seeds", "weight_telemetry", "validation_samples",
+    "dataset_identifier", "run_id", "timestamp", "repetition_seeds", "weight_telemetry", "validation_samples", "gradient_sample_interval",
 }
 
 

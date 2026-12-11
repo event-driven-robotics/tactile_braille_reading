@@ -226,17 +226,38 @@ def analyze_samples(research, companion, output):
         persistence.append({**{k:first[k] for k in ("trial_id","repetition_id","seed","split_fingerprint",
                                                      "sample_id","true_class")},
                             "epochs":len(curve),"mean_expected_correctness":float(acc.mean()),
-                            "fraction_never_correct_epochs":float((acc==0).mean()),
+                            "zero_expected_correctness_fraction":float((acc==0).mean()),
                             "unique_correct_fraction":float((acc==1).mean()),
                             "mean_margin":float(margins.mean()),"min_margin":float(margins.min()),
                             "first_unique_correct_epoch":next((r["epoch"] for r in curve if r["expected_correctness"]==1),None),
                             "final_expected_correctness":float(acc[-1])})
+    # Compare persistent difficult examples across paired initialization seeds,
+    # never pooling different dataset/split identities or selected/final phases.
+    groups = defaultdict(list)
+    for row in phase_rows:
+        key = tuple(row[k] for k in ("trial_id","split_fingerprint","sample_id","true_class","phase"))
+        groups[key].append(row)
+    across_seeds = []
+    for key, items in sorted(groups.items()):
+        seeds = [r["seed"] for r in items]
+        require(len(set(seeds)) == len(seeds), "Duplicate seed in sample phase")
+        acc = [r["expected_correctness"] for r in items]
+        margins = [r["margin"] for r in items]
+        across_seeds.append({
+            **dict(zip(("trial_id","split_fingerprint","sample_id","true_class","phase"),key)),
+            "seeds": sorted(seeds), "seed_count":len(seeds),
+            "mean_expected_correctness":float(np.mean(acc)),
+            "zero_correctness_seed_count":sum(a==0 for a in acc),
+            "unique_correct_seed_count":sum(a==1 for a in acc),
+            "mean_margin":float(np.mean(margins)), "min_margin":float(np.min(margins)),
+            "mean_nll":float(np.mean([r["nll"] for r in items])),
+        })
     output.mkdir(parents=True, exist_ok=False)
     for name, items in (("sample_persistence",persistence), ("sample_selected_final",phase_rows),
-                        ("expected_confusion",confusions)):
+                        ("expected_confusion",confusions), ("sample_across_seeds",across_seeds)):
         aggregate.write_csv(output/(name+".csv"), items)
     report = {**header, "sample_repetition_count":len(persistence),
-              "phase_sample_count":len(phase_rows),
+              "phase_sample_count":len(phase_rows), "across_seed_sample_count":len(across_seeds),
               "notes":["Expected confusion assigns 1/k mass to every exact maximum winner; not sampled predictions.",
                        "Sample identity is split fingerprint plus filtered index; do not compare across different splits.",
                        "Persistence summarizes epochs within a repetition, not independent observations.",

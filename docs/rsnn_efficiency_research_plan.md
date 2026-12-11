@@ -1,6 +1,6 @@
 # Accuracy and spike efficiency: regularization research plan
 
-Status: proposed experimental design, 2026-12-11. The research goal is a final
+Status: R07A joint coefficient design approved by user, 2026-12-11; implementation/verification tracked in R07. R07B alternative objectives remain proposals. The research goal is a final
 network with the highest feasible classification accuracy and the fewest
 emitted spikes. Neither loss magnitude nor hidden spikes per neuron alone is
 the final deployment objective. This design supersedes the earlier L2-only
@@ -159,15 +159,45 @@ Can stage workload in complete L1 rows while keeping full matched seeds;
 do not rank incomplete factorial cells or selectively stop poor-looking
 runs. User may choose a smaller pilot before this full design.
 
-Implementation gate: current controlled runner accepts a scalar reg_spikes
-and crosses only LR and L2; current analyzer identifies cells by LR/L2.
-Either implement an explicit joint factorial plan and paired L1/L2
-contrasts with backwards-compatible provenance/legacy tests, or execute
-four separate L1 groups with a verified cross-group analyzer matching
-dataset hash, split, seed, architecture and hardware. Do not pass several
-values to the current --reg-spikes flag. Include total spike metrics and
-Pareto reporting before launch. Freeze the exact plan, budget and selection
-criteria and obtain user approval.
+Implementation: use the explicit `--reg-spikes-grid 0 .0015 .015 .15`
+option, mutually exclusive with the legacy scalar `--reg-spikes`. It
+crosses L1 with the existing LR/L2 lists and records L1 per condition,
+not as a fixed parameter. The worker's objective is unchanged. The
+aggregate exporter retains the original schema-v1 members and adds
+per-condition and per-epoch reg_spikes only for joint grids, cross-checking
+actual coefficient metadata and parameters. The analyzer distinguishes
+all three factors, computes paired contrasts varying only one factor
+at a time, and reports total emitted spikes and Pareto/tolerance results
+for complete grids. The sample companion is unchanged; analysis adds
+per-sample totals and sample_spike_summary.csv with selected/final means,
+p50/p90/p95 by class and expected-correctness category. No new training
+loss or checkpoint rule. Historical scalar-L1 plans remain supported.
+
+For this exploratory grid retain existing last-max-validation checkpoint
+selection and save_artifacts_for=none. We are choosing a coefficient
+region, not a deployable checkpoint yet. A final efficiency-aware
+checkpoint and weight retention protocol will be designed before
+confirmatory training, not introduced in this grid. The 0/1/2 pp
+tolerance tables are descriptive only; no accuracy sacrifice is approved.
+
+### Historical output penalty (documented, not enabled)
+
+The [pre-normalization training source](https://github.com/event-driven-robotics/tactile_braille_reading/blob/cb206777c81069aa14e540af39dacf9a9c52f0e1/utils/train_snn.py)
+contains both commented-out readout penalties:
+
+```python
+# reg_loss += params['reg_spikes']*torch.mean(torch.sum(spk_rec_readout, 1))
+# reg_loss += params['reg_neurons'] * \
+#     torch.mean(torch.sum(torch.sum(spk_rec_readout, dim=0), dim=0)**2)
+```
+
+The latter is old sum-before-square L2, not batch-normalized. Adding
+separately averaged hidden/readout L1 terms would charge each spike
+1/H or 1/C respectively, rather than equal cost per emitted spike.
+Keep both output loss terms disabled for R07A. Include output spikes
+in the validation efficiency metric from the existing full-window scores.
+R07B can compare a properly normalized full-network objective or
+independent readout coefficient, with separate controls and versioning.
 
 ## 5. R07B: distinguish regularizer structure from coefficient size
 

@@ -190,12 +190,26 @@ def read_samples(research, companion):
 def analyze_samples(research, companion, output):
     header, records, reps = read_samples(research, companion)
     chosen = {r["repetition_id"]: (r["selected_epoch"], r["budget"]) for r in reps}
-    curves, phase_rows, confusions = defaultdict(list), [], []
+    _, plan, _, _, epoch_rows, _ = aggregate.load_archive(research)
+    epoch_index = {row["epoch_id"]: row for row in epoch_rows}
+    factors = {r["repetition_id"]: {k:r.get(k) for k in ("learning_rate","reg_spikes","reg_neurons")} for r in reps}
+    curves, phase_rows, confusions, spike_stats = defaultdict(list), [], [], []
     for r in records:
         scores = np.asarray(r["scores"])
         winners = scores == scores.max(1, keepdims=True)
         probabilities = winners / winners.sum(1, keepdims=True)
-        base = {k:r[k] for k in ("trial_id", "repetition_id", "seed", "split_fingerprint")}
+        base = {**{k:r[k] for k in ("trial_id", "repetition_id", "seed", "split_fingerprint")},
+                **factors[r["repetition_id"]]}
+        epoch_row = epoch_index[r["epoch_id"]]
+        totals = aggregate.spike_totals(epoch_row, plan["fixed_parameters"])
+        emitted = None
+        if totals["validation_emitted_spikes_total_mean"] is not None:
+            hidden = np.asarray(r["hidden_spikes_mean"]) * epoch_row.get("nb_hidden",plan["fixed_parameters"].get("nb_hidden"))
+            output_spikes = scores.sum(1)
+            emitted = hidden + output_spikes
+            for values, key in zip((hidden, output_spikes, emitted),aggregate.SPIKE_FIELDS):
+                require(np.isclose(values.mean(), totals[key], rtol=1e-12, atol=1e-12),
+                        f"Sample spike total mismatch: {r['epoch_id']}/{key}")
         labels = r["class_labels"]
         selected, final = chosen[r["repetition_id"]]
         phases = [phase for phase, epoch in (("selected", selected), ("final", final)) if r["epoch"] == epoch]
@@ -204,12 +218,32 @@ def analyze_samples(research, companion, output):
             vals = {k:r[k][i] for k in ("expected_correctness", "margin", "nll", "hidden_spikes_mean")}
             row = {**base, "sample_id": sample_id, "true_class": labels[y], "epoch":r["epoch"],
                    "tie_count": int(winners[i].sum()), **vals}
+            if emitted is not None:
+                row.update(hidden_spikes_total=float(hidden[i]), output_spikes_total=float(output_spikes[i]),
+                           emitted_spikes_total=float(emitted[i]))
             curves[(r["repetition_id"], sample_id)].append(row)
             for phase in phases:
                 phase_rows.append({**row, "phase":phase, "max_tied_classes":
                                    [labels[j] for j in np.flatnonzero(winners[i])],
                                    "scores":r["scores"][i]})
         for phase in phases:
+            if emitted is not None:
+                y = np.asarray(r["targets"])
+                expected = np.asarray(r["expected_correctness"])
+                partitions = [("all","all",np.ones(len(y),dtype=bool))]
+                partitions += [("class", label, y==j) for j,label in enumerate(labels)]
+                partitions += [("correctness","unique_correct",expected==1),
+                               ("correctness","zero_correctness",expected==0),
+                               ("correctness","fractional_correctness",(expected>0)&(expected<1))]
+                for group, label, mask in partitions:
+                    if not mask.any():
+                        continue
+                    spike_stats.append({**base,"phase":phase,"group":group,"label":label,"n":int(mask.sum()),
+                                        "accuracy_expected":float(expected[mask].mean()),
+                                        "hidden_spikes_mean":float(hidden[mask].mean()),
+                                        "output_spikes_mean":float(output_spikes[mask].mean()),
+                                        "emitted_spikes_mean":float(emitted[mask].mean()),
+                                        **{f"emitted_spikes_p{p}":float(np.percentile(emitted[mask],p)) for p in (50,90,95)}})
             for j, label in enumerate(labels):
                 mask = np.asarray(r["targets"]) == j
                 for k, predicted in enumerate(labels):
@@ -254,13 +288,15 @@ def analyze_samples(research, companion, output):
         })
     output.mkdir(parents=True, exist_ok=False)
     for name, items in (("sample_persistence",persistence), ("sample_selected_final",phase_rows),
-                        ("expected_confusion",confusions), ("sample_across_seeds",across_seeds)):
+                        ("expected_confusion",confusions), ("sample_across_seeds",across_seeds),
+                        ("sample_spike_summary",spike_stats)):
         aggregate.write_csv(output/(name+".csv"), items)
     report = {**header, "sample_repetition_count":len(persistence),
-              "phase_sample_count":len(phase_rows), "across_seed_sample_count":len(across_seeds),
+              "phase_sample_count":len(phase_rows), "across_seed_sample_count":len(across_seeds), "spike_summary_count":len(spike_stats),
               "notes":["Expected confusion assigns 1/k mass to every exact maximum winner; not sampled predictions.",
                        "Sample identity is split fingerprint plus filtered index; do not compare across different splits.",
                        "Persistence summarizes epochs within a repetition, not independent observations.",
+                       "Total emitted spike counts require explicit full-window BPTT metadata; unavailable totals are omitted.",
                        "Validation only; no new stop policy or test selection."]}
     (output/"summary.json").write_text(json.dumps(report,indent=2,allow_nan=False)+"\n")
     return report

@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d W1 and paper-equation/trace-shape checks measured; train integration and policy review pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d W1, paper-equation/trace-shape and actual train integration measured; epoch RNG isolation and policy review pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute P2d actual train-path freeze/no-grad integration on CPU/CUDA, then review paper-alignment scope, nonpositive threshold surrogate and gradient aggregation policies. P2e–P2g and P3 remain gated.
+**Next action:** isolate epoch-two batch-order divergence (A06/A23) using copy-RNG diagnostic; review D12–D17 and paper-fidelity scope before P2d closure. P2e–P2g and P3 remain gated.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -307,3 +307,23 @@ cp --update=none /tmp/rsnn_p2d_train_cpu.json /tmp/rsnn_p2d_train_cuda.json /tmp
 ```
 
 P2d remains open, no approved speedup or R1, no production changes. Preserve original evidence.
+
+
+### P2d actual train integration results (2026-12-11)
+
+[Actual training evidence](rsnn_performance_p2d_train_results.md), commit e997012. Archive and member hashes computed from uploaded bytes. Both COMPLETE, 32 actual training cases, 128 optimizer updates, 64 graph/no_grad matched pairs exact for recorded gradients, masters, optimizer states, forward activity, batch order, losses, accuracy, selected weights and RNG. Every case has batch sizes 4,3,4,3; all gradients finite. All 24 frozen cases leave frozen weights unchanged/excluded from Adamax but assign and accumulate nonzero grads. CUDA graph live after step4 frozen input/recurrent 13.710/12.147 MiB Bellec, 11.616/10.835 Frenkel; no_grad after train 8.145 MiB all arms; explicit post-train gradient cleanup returns 8.140 MiB. Output-frozen own gradient has no graph even with graph enabled; no comparable progressive allocation growth. All-trainable cases stable across tested batches. No accepted speedup. Selected model tensors all requires_grad=False; inference snapshot semantics distinct from resume/freeze metadata (P2f).
+
+A06/A23 integration follow-up: all first-epoch CPU/CUDA input/target hashes match, hidden spikes exact, gradient max abs <=4.55e-13, master <=6.67e-16, CPU RNG equal. All epoch-two input/target hashes differ and CPU RNG differs after updates, irrespective of mode/freeze/graph. Not matched-input numerical instability; do not extend A27 to these observations. Existing copy_layers() constructor initialization on model device after validation is strong candidate cause; isolate experimentally. New `scripts/research/rsnn_eprop_copy_rng_probe.py`, commit d48def8. Same seven-sample fixture, both modes/all-trainable/no_grad, legacy vs temporary torch.random.fork_rng around unchanged copy function, before/inside/after RNG, copied weights, existing train instrumentation. Four cases/device, 32 total updates; static review only, no execution here. No fix to copy noise or trainability semantics, no production changes. Commands:
+
+```bash
+git pull --ff-only
+for dev in cpu cuda:0; do
+    tag=${dev%%:*}
+    poetry run python scripts/research/rsnn_eprop_copy_rng_probe.py --device "$dev" --output "/tmp/rsnn_p2d_copy_rng_${tag}.json" || break
+done
+zip -j /tmp/rsnn_p2d_copy_rng.zip /tmp/rsnn_p2d_copy_rng_cpu.json /tmp/rsnn_p2d_copy_rng_cuda.json
+mkdir -p results/rsnn_performance/p2d
+cp --update=none /tmp/rsnn_p2d_copy_rng_cpu.json /tmp/rsnn_p2d_copy_rng_cuda.json /tmp/rsnn_p2d_copy_rng.zip results/rsnn_performance/p2d/
+```
+
+Proposed D12 pre-clamp eligibility gate, D13 no-grad e-prop, D14 omit frozen gradients while preserving fixed-weight math, D15 distinguish neuron-factorized Frenkel from extended dynamics and preserve algorithm distinction, D16 retain gradient sum/layer multipliers (normalization separate), D17 realized threshold surrogate normalization open including near-zero positive/zero/negative samples (no arbitrary floor, preserve Gaussian). Paper-forward/HDL scope remains for user review. No new decisions approved, P2d remains open, no R1/P2e/P3 authorization.

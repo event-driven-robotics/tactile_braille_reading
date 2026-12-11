@@ -1,0 +1,106 @@
+# RSNN performance research — roadmap and progress tracker
+
+Updated: 2026-12-11 | Branch: research/rsnn-performance
+Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
+Approved reference: **none**. Current authorization: documentation only.
+Read [AGENTS.md](../AGENTS.md) before proceeding. No changes to training code, no experiments, no merge.
+
+## Objective
+
+Reduce end-to-end training time and memory consumption of the existing framework while retaining its supported network, learning, hardware-modeling, precision, data, monitoring and experiment features. Optimize the computational core rather than migrate frameworks. Neither faster execution nor agreement with legacy is sufficient evidence of correctness.
+
+## Stages and approval gates
+
+| ID | Status | Work item | Exit evidence |
+|---|---|---|---|
+| P0 | Documentation created; review pending | Branch, rules and roadmap | User approves scope and next stage |
+| P1 | Proposed | Inventory and mathematical specification | Complete parser/implementation/test crosswalk; independent equations, intended semantics, supported combinations and unresolved questions |
+| P2 | Blocked by P1 approval | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
+| P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
+| P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
+| P6 | Blocked by P5 review | Compilation and launch reduction | Functional core, graph-break analysis, compile amortization, matched forward/backward and complete feature tests |
+| P7 | Blocked by P6 review | Specialized recurrent kernels if justified | Evidence of remaining bottleneck; compare CUDA/Triton or compiled scan only if warranted; preserve fallback |
+| P8 | Blocked by prior gates | End-to-end and HPO evaluation | Matched multi-seed validation, throughput, memory, full monitoring, resume, both e-prop modes, CPU/GPU regression |
+| P9 | Blocked by P8 review | Integration decision | User approves changes, documentation and any merge; no automatic merge |
+
+Stages may be revisited. Each optimization has its own approval checkpoint before acceptance. A newly discovered defect can invalidate an approved reference; stop affected comparisons, document and re-approve a corrected version. P3 may conclude that no fixes are needed, but must still be reviewed.
+
+## P1: inventory and scientific review
+
+Start at scripts/braille_reading_rsnn.py (parse_arguments), utils/neuron_models.py, utils/snn.py, utils/train_snn.py, utils/validate_snn.py, classification_metrics, data loading, telemetry, HPO backbone and controlled runner. Read tests and developer/metric plans. Map each argument and non-CLI parameter to actual call paths, defaults, valid combinations, rejected combinations, output contracts, tests, and an independent expected-behavior source. Confirm CLI/runner defaults separately; do not assume advertised support works.
+
+Initial inventory (not yet verified exhaustively):
+- Architecture: channels, input copies, hidden sizes, class counts/order, recurrent diagonal mask, weight initialization and three independent trainability flags.
+- Dynamics: layer-specific time constants, timestep/bin units, exponential versus sign-based linear decay, optional synaptic current, lower clamp, threshold noise and RNG, refractory length/mask/update semantics, strict threshold, hard/soft reset, detached reset gradient, initial state and pre-reset traces.
+- Learning: BPTT fast sigmoid and exact gradient scaling; Frenkel/ReckOn and Bellec e-prop eligibility recursions, learning signals, delayed output, permitted dynamics (e-prop currently rejects linear decay and synapse); Adamax and frozen weights.
+- Quantization: disabled, binary and symmetric 1–64-bit STE, clipping, rounding/ties, representable precision, floating master weights and effective export/resume, quantized recurrence and e-prop gradients.
+- Objectives: spike-count NLL versus membrane-softmax e-prop scores; exact L1 and normalized squared mean-neuron L2, weighting, windows, ties, sample-weighted metrics, validation-only selection, early-stop semantics.
+- Execution: FP16/32/64, CPU/CUDA, full and partial batches, seeds and split membership, dataset encodings and time bins, HPO/controlled scheduler.
+- Monitoring: all spike/membrane/synaptic/refractory histories, gradient and weight diagnostics, epoch/online/validation metrics, telemetry cadence, logging, plots, artifacts and checkpoint/inference/resume behavior.
+
+Independent oracle design: write equations and hand-computable small examples before inspecting corresponding legacy outputs where feasible; include boundary thresholds, noise-disabled and injected-noise cases, refractory off-by-one, signed decay crossing zero, synaptic integration order, self-connection exclusion, reset gradient, tie handling, batch duplication, quantizer endpoints and half steps, finite precision and frozen matrices. For surrogate gradients compare the explicitly defined derivative, not finite differences of hard spikes. For e-prop compare independent eligibility-trace derivations and tiny worked examples, not assume equality to BPTT. Record references and distinguish intended behavior from observed behavior. Audit existing tests for circular expectations.
+
+## P2: evidence protocol
+
+Keep L0 immutable; use separate checkout/worktree or equivalent revision-pinned environment when approved. A proposed correction/optimization must have relevant L0 and immediate approved-reference measurements under the same protocol; if L0 fails, record failure instead of inventing a baseline. If an earlier result is reused, prove matching configuration and environment. If correctness changed, present L0-to-corrected and corrected-to-optimized comparisons separately, and identify non-equivalent workloads rather than computing misleading speed ratios.
+
+Proposed workload matrix (user approval required before execution):
+- Tiny synthetic deterministic cases covering all supported features and interactions; binary and multiclass, short/long and odd sequence lengths, full/partial batches, frozen weights, quantized/unquantized, each learning mode. Pairwise coverage plus targeted high-risk combinations; record untested combinations rather than claim exhaustive coverage.
+- Realistic anchor: six classes G–L, hidden 12, batch 128, seed/split 42, 8-bit STE, L1 .0015, L2 .01, LR .07944159; verify exact dataset, precision and controlled runner defaults first. Additional hidden sizes 50/450, seeds 42/43/44, longer sequences and telemetry on/off as approved. Do not treat these settings as optimal.
+- CPU and each available GPU separately; confirm current hardware/driver/load (historical workstation notes mention RTX A6000 and Quadro RTX 6000). Fixed GPU slot, no interfering workload where practical; never stop another user's job.
+- Compare FP64 to FP64 etc. FP32/FP16 are separate numerical policies, not equivalent performance arms unless explicitly reviewed. Record TF32, autocast and determinism settings.
+
+Record environment, SHA/dirty state, dataset hash and split indices, exact configuration, initial weights, RNG states/order, hardware, driver, Python/PyTorch/CUDA versions, tensor shapes and workload, output paths and hashes. Use independent run directories. Store manifests, raw logs, traces and profiler data locally; commit concise reports only unless agreed.
+
+Measure data loading/transfer, input projections, recurrent/readout forward, state recording, loss/regularizers, BPTT backward or e-prop gradient, optimizer, synchronization, validation, telemetry/artifacts, epoch and whole run. Use synchronized wall-clock timing and CUDA events where appropriate; separate profiler runs from timing, warm-up and cold compilation from steady state; repeat matched arms, report median and spread, throughput, peak allocated/reserved memory, kernel counts and GPU utilization. Record contention and failures. Compare CPU and GPU separately. Measure compilation payback and HPO trial throughput, not only kernel latency.
+
+Correctness comparisons: exact discrete outputs/masks and codebook where applicable, numerical traces and state, losses and gradients, master/effective weights after one and multiple updates, checkpoint roundtrip, evaluation/metric and monitoring schema, RNG and reproducibility. Prespecify tolerances by dtype and tensor, inspect threshold-adjacent divergences; never relax tolerances after seeing a failure without documented rationale and approval. For unavoidable stochastic differences use controlled injected draws where possible and preapproved paired multi-seed validation criteria. No test-set tuning.
+
+## Optimization backlog (hypotheses, not approved changes)
+
+| ID | Candidate | Hypothesis / risk / required checks |
+|---|---|---|
+| O1 | Replace indexed spike assignment with comparison/cast | Fewer kernels/allocations; strict comparison, dtype, custom backward and noise boundaries must match |
+| O2 | Remove unnecessary clones/allocations and cache masks/constants | Lower overhead; avoid stale state, wrong device/dtype, aliasing and gradient changes |
+| O3 | Matrix multiply/layout and input projection | Reduce dispatch or improve GEMM; preserve orientation, masks, quantization and accumulation precision |
+| O4 | Mode-aware explicit trace recording | Avoid redundant stacks only when not consumed; retain autograd-required state and full diagnostics on request, e-prop histories intact |
+| O5 | RNG and threshold-noise generation | Avoid host overhead if measured; preserve distribution, draw count/order or seek separate approval for changed RNG semantics |
+| O6 | Batch/epoch transfers and scalar synchronization | Reduce host-device barriers; preserve metrics, strict nonfinite checks, logs and evaluation cadence |
+| O7 | Functional neuron step and torch.compile | Fuse pointwise ops, reduce dispatch; test graph breaks, long-loop unrolling, dynamic last batch, compilation time and custom autograd |
+| O8 | CUDA graphs or chunked compiled recurrence | Reduce launches; check static buffers, RNG, state reset, gradients and capture compatibility |
+| O9 | Manual e-prop computation | Profile traces and contractions; preserve exact recursions, learning signals and trainability |
+| O10 | Dedicated fused recurrent kernel / compiled scan | Only after profiling; high effort, exact dynamics/backward and all dtypes/configurations or explicit reference fallback |
+| O11 | Precision and parallel trial throughput | Separate policy experiment; verify numerical and statistical behavior, memory, contention and quantization |
+| O12 | Evaluation/monitoring overhead | Audit existing cadence and overlap with other branches; no silent diagnostic removal or selection change |
+
+Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhead dominates. No external framework migration planned.
+
+## Per-change record (copy for each proposal)
+
+- ID / stage / status / owner / date:
+- Hypothesis and intended mathematical behavior; independent source:
+- Affected capabilities, configuration interactions and risks:
+- L0 revision, matched measurement and correctness result:
+- Approved reference revision, matched measurement and correctness result:
+- Proposed change, candidate revision and isolated diff:
+- Preapproved workloads, tolerances, speed/memory acceptance criteria and cost:
+- Commands, environment, manifests, evidence paths/checksums:
+- Results (including failures, uncertainty, numerical and scientific implications):
+- Decision: reject / revise / approve; user approval date and message reference:
+- Follow-up / reference version (if applicable):
+
+## Reference registry
+
+| ID | Revision | Status | Evidence / approval |
+|---|---|---|---|
+| L0 | 608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7 | Historical, unverified | No new timing or correctness measurements yet |
+| R1 | Not assigned | Not approved | Pending P1–P4 |
+
+## Decision and progress log
+
+- 2026-12-11: User requested independent development branch, documentation first, staged progression, legacy measurements for every proposed change, independent validation and reasoning, explicit approval before reference promotion, and permission to propose correctness fixes before optimization.
+- 2026-12-11: Branch created from current main at L0. AGENTS.md committed at 629580f57b56d81e862b27bc27bb3ebcef0a77cf. Existing developer and metrics plans consulted; no changes to them or other branches.
+- Proposed workload, branch name, stage numbering, candidate order and artifact protocol are planning decisions subject to review. No profiling, correctness testing, benchmark execution, code modification or reference approval has occurred.
+
+**Next action:** review P0 documentation with user, then obtain approval to carry out P1 static audit and independent mathematical specification. Do not begin P2 or change code yet.

@@ -107,4 +107,4 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User explicitly approved P0 and authorized deep P1 audit. P1 report committed at d5c7f28325b54b667d2fc4c38e498941c4603dc4, with follow-up A25–A26 in the subsequent documentation commit. Independent equations, hand examples, functional crosswalk, test gap analysis and 26 findings recorded. No tests or benchmarks executed; no code changes.
 
-**Next action:** review P1 findings and model semantics; finish open literature/consumer/test-body checks where needed. Agree the P2 legacy-only oracle and profiling plan before implementing or running anything. P2 remains blocked pending P1 review/approval; no gold standard approved.
+**Next action:** review P1 findings and model semantics; finish remaining downstream consumer/test-body checks where needed (ReckOn preprint figures 3–4 now reviewed). Agree the P2 legacy-only oracle and profiling plan before implementing or running anything. P2 remains blocked pending P1 review/approval; no gold standard approved.

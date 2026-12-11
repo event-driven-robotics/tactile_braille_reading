@@ -259,7 +259,7 @@ def build_and_train(
     resume_weights: dict[str, np.ndarray] | None = None,
     ds_validation: TensorDataset | None = None,
     model_callback: Callable[[float, float], None] | None = None,
-    *, metric_history: dict | None = None, epoch_callback=None,
+    *, metric_history: dict | None = None, epoch_callback=None, validation_sample_callback=None,
 ) -> tuple:
     """
     Build and train a recurrent spiking neural network for braille letter classification.
@@ -567,6 +567,7 @@ def build_and_train(
         model_callback=model_callback,
         metric_history=metric_history,
         epoch_callback=epoch_callback,
+        validation_sample_callback=validation_sample_callback,
     )
 
     return loss_hist_epochs, accs_hist_epochs, best_layers, eprop_decays, initial_weights
@@ -577,7 +578,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
           dataset_test: TensorDataset | None = None,
           dataset_validation: TensorDataset | None = None,
           model_callback: Callable[[float, float], None] | None = None,
-          *, metric_history: dict | None = None, epoch_callback=None) -> tuple:
+          *, metric_history: dict | None = None, epoch_callback=None, validation_sample_callback=None) -> tuple:
     """
     Train a spiking neural network and evaluate on the model-selection split.
 
@@ -785,6 +786,13 @@ def train(params: dict, dataset: TensorDataset, layers: list,
         raise ValueError("Legacy early stopping requires train_eval_interval=1.")
     if epoch_callback is not None and metric_history is None:
         metric_history = {}
+    if validation_sample_callback is not None:
+        if dataset_validation is None or params.get("evaluation_metric") != "expected_accuracy":
+            raise ValueError("Sample callback requires expected-accuracy validation.")
+        if metric_history is None:
+            raise ValueError("Sample callback requires metric history.")
+    if params.get("validation_samples", False) and validation_sample_callback is None:
+        raise ValueError("Enabled validation samples require a sample writer.")
     if params.get("evaluation_metric") == "expected_accuracy":
         if dataset_validation is None:
             raise ValueError("Expected-accuracy training requires a validation split.")
@@ -1129,7 +1137,9 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             if validation_metrics is not None or params.get("evaluation_metric") == "expected_accuracy":
                 selection_acc_per_epoch, _, _ = compute_classification_accuracy(
                     dataset=dataset_validation, layers=layers, params=params,
-                    diagnostics=validation_metrics, return_predictions=False)
+                    diagnostics=validation_metrics, return_predictions=False,
+                    **({"sample_callback": lambda sample: validation_sample_callback(count_epoch, sample)}
+                       if validation_sample_callback is not None else {}))
             else:
                 selection_acc_per_epoch, _, _ = compute_classification_accuracy(
                     dataset=dataset_validation, layers=layers, params=params)

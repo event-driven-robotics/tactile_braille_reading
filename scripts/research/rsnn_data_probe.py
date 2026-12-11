@@ -27,6 +27,9 @@ N=60
 LABELS=["A","B","C"]*20
 CHANNELS=3
 
+def json_params(p):
+    return {k:str(v) if isinstance(v,torch.dtype) else v for k,v in p.items()}
+
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -82,7 +85,7 @@ def observe(path,p,letters=LETTERS,identical=True):
         train,val,test,labels=load_and_extract(cfg,str(path),letters)
     except Exception as e:
         return dict(status="exception",type=type(e).__name__,message=str(e),
-                    elapsed_seconds=time.perf_counter()-start,params=safe(cfg))
+                    elapsed_seconds=time.perf_counter()-start,params=json_params(cfg))
     elapsed=time.perf_counter()-start
     splits={}
     for name,ds in (("train",train),("validation",val),("synthetic_test",test)):
@@ -93,7 +96,7 @@ def observe(path,p,letters=LETTERS,identical=True):
                           hash=sha(x),labels_hash=sha(y),spike_count=int(x.sum()),
                           first_coords=torch.nonzero(x[0],as_tuple=False).tolist(),
                           all_rows_identical=bool(torch.equal(x,x[:1].expand_as(x))) if identical else None)
-    return dict(status="ok",elapsed_seconds=elapsed,params=safe(cfg),labels=labels.tolist(),splits=splits)
+    return dict(status="ok",elapsed_seconds=elapsed,params=json_params(cfg),labels=labels.tolist(),splits=splits)
 
 def boundary_cases(folder):
     cases=[]
@@ -197,7 +200,7 @@ def split_cases(folder):
                         group_ids=sorted(set((i-1)//10 for i in ids)),
                         label_counts=torch.bincount(y,minlength=3).tolist())
                 ids=[i for v in splits.values() for i in v["ids"]]
-                records.append(dict(seed=seed,selected=selected,params=safe(p),splits=splits,
+                records.append(dict(seed=seed,selected=selected,params=json_params(p),splits=splits,
                                     full_disjoint_coverage=sorted(ids)==list(range(1,N+1))))
             result.append(dict(encoding=enc,validation=validation,fixture_sha256=digest(path),runs=records))
     return result

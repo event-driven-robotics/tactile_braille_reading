@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b harness committed, measurements pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b W1 measured; W2 BPTT and follow-up pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** run P2b W1 on CPU and CUDA, review report before W2/W3 and profiling. P2c–P2g and P3 remain separately gated; no production edits or reference approval.
+**Next action:** run P2b W2 BPTT only on CPU/CUDA; defer e-prop scaling pending allocation investigation, and review before W3/profiling. P2c–P2g and P3 remain separately gated; no production edits or reference approval.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -173,3 +173,8 @@ poetry run python scripts/research/rsnn_noise_probe.py --device cuda:0 --output 
 ```
 
 Upload both JSON reports (including errors); keep existing Poetry lock and environment, use unique output paths. No real data. P2b remains in progress pending measurements and review.
+
+
+### P2b W1 results (2026-12-11)
+
+[Detailed W1 report](rsnn_performance_p2b_w1.md), commit 91ababd78d670394da93042d6fcba8a57fb1210b. Both complete, no exceptions, 48 oracle cases and 120 measured updates, shared fixture hashes. All 24 forward cases per device match L0 nominal reset; four noisy soft-reset cases/device differ from sampled-reset candidate by .125 voltage. A01 now demonstrates changed copied-model spikes with unchanged weights; A02 confirms actual scalar calls and subsequent shuffle differences; A06 confirmed. Six first-pair snapshots exact within device, 60 paired losses equal, all gradients finite. No accepted timing speedup. A25 extended: monotonically growing live CUDA allocations across fresh e-prop trials (not proof of normal training leak); defer e-prop workload scaling and investigate explicit gradient cleanup/no_grad in P2d. New A27: cross-device BPTT hidden gradient discrepancy despite matched inputs/weights/spikes/loss (relative L2 2.034% input, 1.490% recurrent), investigate near-zero linear dynamics and derivative in P2c; e-prop agrees within roundoff in this fixture. Do not silently relax tolerances. W2 BPTT only authorized under existing P2b scope, commands in report; W3 and production corrections remain gated. P2b not closed. No approved reference.

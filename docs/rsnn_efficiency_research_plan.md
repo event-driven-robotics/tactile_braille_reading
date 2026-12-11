@@ -1,10 +1,10 @@
 # Accuracy and spike efficiency: regularization research plan
 
-Status: R07A joint coefficient design approved by user, 2026-12-11; implementation/verification tracked in R07. R07B alternative objectives remain proposals. The research goal is a final
+Status (2026-12-11): R07A initial 12-cell grid is running; user approved expanding the unchanged objective to a weekend 120-cell LR x L1 x L2 campaign. Continuation launch is not yet confirmed. R07B alternative objectives remain proposals. The research goal is a final
 network with the highest feasible classification accuracy and the fewest
 emitted spikes. Neither loss magnitude nor hidden spikes per neuron alone is
 the final deployment objective. This design supersedes the earlier L2-only
-R07 proposal; it does not authorize a GPU launch or change training behavior.
+R07 proposal; the approved campaign is specified below. No change to training behavior.
 See the [tracker](rsnn_research_followup_plan.md), [metrics reference](RSNN_METRICS.md)
 and [gradient diagnostics](gradient_diagnostics.md).
 
@@ -122,7 +122,7 @@ target hardware. Spike count is the stated primary efficiency proxy,
 not measured energy or identical per-spike cost. Avoid treating training
 wall time or GPU power as neuromorphic inference energy.
 
-## 4. R07A: proposed joint coefficient experiment, current objective
+## 4. R07A: initial joint coefficient experiment, current objective
 
 Use the current BPTT loss unchanged; hold LR=.07944159 fixed initially.
 A 4 x 3 factorial is more informative than another L2-only sweep because it
@@ -198,6 +198,133 @@ Keep both output loss terms disabled for R07A. Include output spikes
 in the validation efficiency metric from the existing full-window scores.
 R07B can compare a properly normalized full-network objective or
 independent readout coefficient, with separate controls and versioning.
+
+### R07A-W: approved weekend expansion (2026-12-11)
+
+The user approved a roughly 48-hour research budget and full three-factor
+coverage instead of the smaller proposed supplementary LR/L2 grid. Leave
+the running initial R07A scheduler and its checkout untouched. No new
+objective, output regularization, early stopping, checkpoint policy,
+architecture, quantization or dataset change.
+
+| Factor | Exact levels |
+|---|---|
+| Learning rate | .01, .03, .05, .07944159, .12, .20 |
+| L1 (reg_spikes) | 0, .0015, .015, .15 |
+| L2 (reg_neurons) | 0, .001, .003, .01, .02 |
+
+Primary design: 120 unique cells, 3 seeds per cell, 30 epochs per seed.
+Same fixed split42, letters G H I J K L, 12 hidden, batch128, 8-bit,
+BPTT normalized L2 v2, expected validation accuracy, train-eval interval0,
+sample and weight telemetry on, first-batch gradients at 1/5/10/15/20/25/30.
+The current running grid uses GPU0 A6000 with four workers, not the
+originally proposed GPU1 single slot. Reuse its results rather than
+restarting. GPU1 Quadro RTX6000 uses three workers, subject to resource
+availability. Execution pin remains CI-passed
+ff4983476b1799848d6b364a040701c598e3a4bb; recorded dataset SHA-256 must equal
+2d55f8bf03043c4f07fd9f16e0631e3b1c0394f3aff800335fb5b6c84a5116c7.
+
+| Lane/stage | GPU | Cells | Seeds | Repetitions | Epochs |
+|---|---|---:|---|---:|---:|
+| Existing R07A (running) | 0:4 | 12 | 42,43,44 | 36 | 1080 |
+| gpu0_missing_l2, LR=.07944159, L2=.001/.02 | 0:4 | 8 | 42,43 | 16 | 480 |
+| gpu0_remaining_grid, five other LR levels | 0:4 | 100 | 42,43 | 200 | 6000 |
+| gpu1_full_grid, all six LR levels | 1:3 | 120 | 44 | 120 | 3600 |
+| Total (including original run) | | 120 unique | | 372 | 11160 |
+
+Primary seeds42/43 are always on GPU0; seed44 is always on GPU1 in the
+primary analysis. The 12 existing GPU0 seed44 repetitions are additional
+hardware bridges, never a fourth independent seed. Primary budget 360
+repetitions/10800 epochs; bridge budget 12/360; combined 2604 gradient
+measurements and expected 1339200 validation observations at 120 per epoch.
+Seed/GPU association confounds their main effects; paired comparisons
+within a seed use the same GPU model. Bridge cells test portability
+locally, not equivalence over the entire landscape. Compare bridge curves
+and selected/final accuracy, activity, losses, gradient/weight diagnostics
+separately. Do not mix primary and bridge rows when aggregating.
+
+Operator-local wrapper proposed in chat: /tmp/rsnn_weekend_20261211/run_lane.sh,
+with isolated worktrees, GPU1 full lane immediately if free; GPU0 continuation
+waits for successful completion of the existing scheduler (12h wait limit),
+then runs missing L2 and remaining grid sequentially. If the smaller
+supplementary grid was already started, GPU1 must wait for it; it is not
+part of the primary campaign budget. Each stage checks plan counts, clean
+pin and dataset hash, captures GPU resource samples, exports aggregate
+and sample companion archives and runs their analyzers. On scheduler failure,
+retain partial evidence and stop the lane; investigate rather than silently
+dropping cells. Wrapper not executed or verified by assistant; launch and
+completion require operator confirmation. Local scripts and results are not
+committed to the repository. Preserve all stage archives separately.
+
+At the 12:54 monitor snapshot (212/1080 epochs, 3.10 epochs/min), remaining
+GPU0 work was 7348 epochs (~39.5h at observed throughput; ~47.1h at 2.6).
+GPU1's 3600 epochs at hypothetical 2–2.5/min take 24–30h. These exclude
+stage/export overhead and scheduling tails; seven-worker contention and
+GPU1 gradient concurrency not benchmarked. 48h is a planning target, not
+an enforced cutoff or guarantee. Respect shared-workstation availability;
+Isaac Sim remains on GPU0 and its performance under load is unquantified.
+Do not start competing schedulers on occupied devices or modify the
+running checkout. Preserve data and reports if timing exceeds the target.
+
+### Interim R07A evidence (12:56 CET, 2026-12-11)
+
+Reopened user-provided research.zip, run
+controlled_rsnn_20261211_114536_744235_1580662, export
+2026-12-11T11:56:29.847816Z. All five payload hashes match, 217/1080
+unique observed epochs, four exact full-budget seed42 repetitions,
+97 partial seed43 epochs, 50 sampled gradients, no export issues.
+Verified factor coefficients and gradient cadence for all observed rows;
+clean execution pin above, A6000, identical split fingerprint and
+stat-based dataset identity, full-window output spike counts. Dataset
+bytes/hash not independently verified from this snapshot; sample
+companion absent. Mean observed epoch duration 76.384s.
+
+| L1 | L2 | Seed42 best accuracy % | Seed42 final accuracy % | Seed42 final total spikes/sample |
+|---:|---:|---:|---:|---:|
+| 0 | 0 | 53.89 | 42.50 | 4935.14 |
+| 0 | .003 | 86.25 | 82.50 | 481.58 |
+| 0 | .01 | 87.64 | 87.08 | 248.60 |
+| .0015 | 0 | 56.81 | 56.81 | 4505.44 |
+
+For L1=.0015 alone versus neither, matched epochs (30 seed42, 23 seed43):
+mean accuracy differences +.147/+.200 pp; relative reduction of
+mean total spikes 2.30/3.62% (ratio of trajectory means, not mean of
+epoch-wise relative reductions, which is 2.13/3.23%). Fewer spikes in
+28/30 and 16/23 epochs. Final shared-epoch reductions 8.71/14.14%.
+Median sampled weighted L1/classification gradient norm ratios input/
+recurrent are 2.242/1.779% for seed42 and .045/.064% for partial seed43.
+This suggests weak, seed-dependent L1 at the historical coefficient,
+not that L1 is unnecessary. At matched epoch23 across both seeds,
+accuracy/total spikes for neither, L2-only .003, L2-only .01, L1-only
+.0015 are 52.33%/2687.34, 73.26%/577.57, 71.28%/260.39,
+55.21%/2598.58. These are exploratory partial results, no complete
+three-seed cell and no larger L1 values yet. No final ranking or
+checkpoint decision; no test outcomes used.
+
+### Cross-archive analysis acceptance gate (not yet implemented)
+
+Validate each archive with its existing strict analyzer, verify companion
+SHA links and exact epoch/sample coverage. Join by canonical experiment/
+trial/repetition/epoch identities while mapping factors from explicit
+LR/L1/L2 metadata, never trial ID alone; maintain a separate semantic
+key (factor triple, seed, GPU role), validate exact planned membership,
+dataset hash/identifier, split fingerprint, actual coefficients, clean
+revision, objective/window, fixed settings and 30-epoch completion.
+Reconcile overlapping snapshots without double counting; reject
+conflicting exact values and unexpected duplicates. Prefer primary
+seed44 on GPU1 even if the GPU0 bridge scores better. Never fill missing
+primary rows with bridges or select only successful-looking cells.
+Publish missing/failed cells explicitly, only calculate full-grid rankings
+when all planned primary repetitions are valid. For exploratory partial
+analysis clearly identify complete matched blocks and avoid full-grid claims.
+Report selected/final accuracy/spike landscapes, 3-factor paired contrasts
+and interactions (including L1 x L2 at each LR), per-seed uncertainty,
+worst-class and sample efficiency tails, NLL/margins/ties/silence, sparse
+gradient alignment/weight movement, 0/1/2pp sensitivity and global Pareto.
+Do not concatenate precomputed per-stage ranks or treat epochs/samples
+as independent training replicates. Report bridge differences separately.
+One split remains a limitation. R07B and final efficiency-aware checkpoint
+retention still deferred until coefficient evidence is reviewed.
 
 ## 5. R07B: distinguish regularizer structure from coefficient size
 

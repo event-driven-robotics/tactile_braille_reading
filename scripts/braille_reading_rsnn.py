@@ -77,6 +77,7 @@ from utils.neuron_models import configure_weight_quantization, normalize_quantiz
 from utils.run_ids import create_run_directories
 from utils.research_provenance import capture_runtime_provenance, utc_now, write_repetition_timing
 from utils.classification_metrics import history_metadata, epoch_jsonl_writer
+from utils.validation_samples import validation_sample_writer
 from utils.train_snn import (
     _validate_eprop_decay_mode,
     build_and_train,
@@ -262,6 +263,8 @@ def parse_arguments(argv=None):
                         help='Symmetric weight quantization (1-64 bits; 1 is binary). '
                              'Default: None (disabled); bare flag means 8. '
                              'Use None to disable when resuming.')
+    parser.add_argument('--validation-samples', action='store_true', default=False,
+                        help='Opt-in per-sample expected validation scores and diagnostics')
     parser.add_argument('--weight-telemetry', action='store_true', default=False,
                         help='Opt-in epoch master/effective weight-change diagnostics')
     parser.add_argument('--train-eval-interval', '--train_eval_interval', dest='train_eval_interval',
@@ -1204,6 +1207,11 @@ if __name__ == '__main__':
                 logger.error(str(e))
                 sys.exit(1)
 
+    if params.get("validation_samples", False) and (
+            not params.get("validation") or params.get("inference_only") or
+            params.get("evaluation_metric") != "expected_accuracy"):
+        raise ValueError("--validation-samples requires expected-accuracy validation training.")
+
     for repetition in range(params['repetitions']):
         repetition_started = time.perf_counter()
         repetition_started_at = utc_now()
@@ -1335,6 +1343,11 @@ if __name__ == '__main__':
                 epoch_writer = epoch_jsonl_writer(
                     os.path.join(results_dir, f"epoch_metrics_rep_{repetition + 1:03d}.jsonl"),
                     params, repetition + 1, params.get('seed'))
+                sample_kwargs = {}
+                if params.get("validation_samples", False):
+                    sample_kwargs["validation_sample_callback"] = validation_sample_writer(
+                        os.path.join(results_dir, f"validation_samples_rep_{repetition + 1:03d}.jsonl"),
+                        ds_validation, params, repetition + 1)
                 loss_hist_epochs, accs_hist, best_layers, _eprop_decays, initial_weights = build_and_train(
                     params=params,
                     ds_train=ds_train,
@@ -1343,6 +1356,7 @@ if __name__ == '__main__':
                     ds_validation=ds_validation if params["validation"] else None,
                     metric_history=metric_history,
                     epoch_callback=epoch_writer,
+                    **sample_kwargs,
                 )
             except Exception as e:
                 logger.error(

@@ -93,6 +93,45 @@ def load_archive(path):
             payload["repetitions.json"], payload["epochs.jsonl"], payload["issues.json"])
 
 
+SPIKE_FIELDS = ("validation_hidden_spikes_total_mean", "validation_output_spikes_total_mean",
+                "validation_emitted_spikes_total_mean")
+
+
+def spike_totals(row, fixed):
+    """Only explicit full-window spike-count scores are total output spikes."""
+    hidden, correct, wrong = (exact_value(row, k) for k in (
+        "validation_hidden_spikes_mean", "validation_score_correct_mean",
+        "validation_score_incorrect_total_mean"))
+    h = row.get("nb_hidden", fixed.get("nb_hidden"))
+    hidden_total = h * hidden if type(h) is int and h > 0 and number(hidden) and hidden >= 0 else None
+    output_total = (correct + wrong if row.get("score_type") == "output_spike_count"
+                    and row.get("classification_window_steps") == 0
+                    and number(correct) and number(wrong) and min(correct, wrong) >= 0 else None)
+    return dict(zip(SPIKE_FIELDS, (hidden_total, output_total,
+                hidden_total + output_total if hidden_total is not None and output_total is not None else None)))
+
+
+def pareto_summary(summaries, phase, complete):
+    acc = phase + "_acc_validation_mean"
+    spikes = phase + "_validation_emitted_spikes_total_mean_mean"
+    coverage = phase + "_validation_emitted_spikes_total_mean_n"
+    if not complete or not summaries or any(
+            not number(c.get(acc)) or not number(c.get(spikes))
+            or c.get(coverage) != len(c["exact_seeds"]) for c in summaries):
+        return {"available": False, "frontier": [], "accuracy_tolerances": []}
+    frontier = [c["trial_id"] for c in summaries if not any(
+        d[acc] >= c[acc] and d[spikes] <= c[spikes] and
+        (d[acc] > c[acc] or d[spikes] < c[spikes]) for d in summaries)]
+    best = max(c[acc] for c in summaries)
+    choices = []
+    for tolerance in (0, 1, 2):
+        eligible = [c for c in summaries if c[acc] >= best - tolerance/100 - 1e-12]
+        chosen = min(eligible, key=lambda c: (c[spikes], -c[acc], c["trial_id"]))
+        choices.append({"tolerance_pp": tolerance, "trial_id": chosen["trial_id"],
+                        "accuracy": chosen[acc], "spikes_per_sample": chosen[spikes]})
+    return {"available": True, "frontier": frontier, "accuracy_tolerances": choices}
+
+
 def analyze(path, allow_incomplete=False):
     manifest, plan, conditions, repetitions, rows, issues = load_archive(path)
     exp = manifest["experiment_id"]
@@ -105,7 +144,13 @@ def analyze(path, allow_incomplete=False):
             "Invalid planned budget, classes or seeds")
     by_trial = {c["trial_id"]: c for c in conditions}
     require(len(by_trial) == len(conditions) == manifest["condition_count"], "Duplicate/missing conditions")
-    require(len({(c["learning_rate"], c["reg_neurons"]) for c in conditions}) == len(conditions),
+    joint = any("reg_spikes" in c for c in conditions)
+    def l1(c):
+        return c.get("reg_spikes", fixed.get("reg_spikes"))
+    if joint:
+        require("reg_spikes" not in fixed and all(number(c.get("reg_spikes")) and c["reg_spikes"] >= 0
+                for c in conditions), "Invalid joint L1 factor")
+    require(len({(c["learning_rate"], l1(c), c["reg_neurons"]) for c in conditions}) == len(conditions),
             "Duplicate factor cells")
     require(plan["planned_epochs"] == len(conditions)*len(seeds)*budget
             and plan["planned_repetitions"] == len(conditions)*len(seeds), "Plan totals inconsistent")
@@ -121,6 +166,12 @@ def analyze(path, allow_incomplete=False):
                 and eid not in seen and r["seed"] == seeds[rep-1], f"Identity conflict: {eid}")
         require(r.get("learning_rate") == by_trial[t]["learning_rate"]
                 and r.get("reg_neurons") == by_trial[t]["reg_neurons"], f"Factor mismatch: {eid}")
+        if joint:
+            require(r.get("reg_spikes") == l1(by_trial[t]), f"L1 factor mismatch: {eid}")
+            if r.get("source") in EXACT:
+                require(r.get("reg_spikes_coefficient") == l1(by_trial[t])
+                        and r.get("reg_neurons_coefficient") == by_trial[t]["reg_neurons"],
+                        f"Executed regularization coefficient mismatch: {eid}")
         seen.add(eid)
         groups[rid].append(r)
     declared = {r["repetition_id"]: r for r in repetitions}
@@ -169,19 +220,26 @@ def analyze(path, allow_incomplete=False):
             require(all(number(v) and 0<=v<=1 for n,v in zip(counts,acc) if n)
                     and math.isclose(sum(n*v for n,v in zip(counts,acc) if n)/sum(counts),a,abs_tol=1e-12),
                     f"Class accuracy disagreement: {r['epoch_id']}")
+            totals = spike_totals(r, fixed)
+            if joint:
+                require(all(number(v) for v in totals.values()), "Joint grid requires exact full-window spike totals")
             curves.append({"trial_id":trial,"seed":seed,"epoch":r["epoch"],
+                           "learning_rate":by_trial[trial]["learning_rate"], "reg_spikes":l1(by_trial[trial]),
+                           "reg_neurons":by_trial[trial]["reg_neurons"], **totals,
                            **{k:exact_value(r,k) for k in SCALARS},
                            **{k:exact_value(r,k) for k in GRADIENT_FIELDS if k in r}})
         best = max(curve,key=lambda r:(r["acc_validation"],r["epoch"]))
         final = curve[-1]
         first_best = next(r["epoch"] for r in curve if r["acc_validation"]==best["acc_validation"])
         result = {"repetition_id":rid,"trial_id":trial,"seed":seed,"gpu":by_trial[trial].get("gpu"),
-                  "learning_rate":by_trial[trial]["learning_rate"],"reg_neurons":by_trial[trial]["reg_neurons"],
+                  "learning_rate":by_trial[trial]["learning_rate"],"reg_spikes":l1(by_trial[trial]),"reg_neurons":by_trial[trial]["reg_neurons"],
                   "first_best_epoch":first_best,"selected_epoch":best["epoch"],"budget":budget}
         for phase,r in (("selected",best),("final",final)):
             result.update({phase+"_"+k:exact_value(r,k) for k in SCALARS})
+            result.update({phase+"_"+k:v for k,v in spike_totals(r, fixed).items()})
             for i,label in enumerate(labels):
-                record = {"trial_id":trial,"seed":seed,"phase":phase,"label":label}
+                record = {"trial_id":trial,"seed":seed,"phase":phase,"label":label,
+                          "learning_rate":by_trial[trial]["learning_rate"],"reg_spikes":l1(by_trial[trial]),"reg_neurons":by_trial[trial]["reg_neurons"]}
                 for key in CLASS_METRICS:
                     values = exact_value(r,key)
                     require(values is None or isinstance(values,list) and len(values)==len(labels),
@@ -196,31 +254,32 @@ def analyze(path, allow_incomplete=False):
     for t,c in sorted(by_trial.items()):
         reps = by_cell[t]
         complete = set(reps)==set(seeds) and c["status"]=="SUCCEEDED"
-        summary={"trial_id":t,"learning_rate":c["learning_rate"],"reg_neurons":c["reg_neurons"],
+        summary={"trial_id":t,"learning_rate":c["learning_rate"],"reg_spikes":l1(c),"reg_neurons":c["reg_neurons"],
                  "gpu":c.get("gpu"),"condition_status":c["status"],"exact_seeds":sorted(reps),
                  "complete_condition":complete}
         for field in ("selected_acc_validation","final_acc_validation","selected_epoch","first_best_epoch",
                       "selected_validation_hidden_spikes_mean","final_validation_hidden_spikes_mean",
                       "selected_validation_margin_mean","final_validation_margin_mean",
                       "selected_loss_validation_classification","final_loss_validation_classification",
-                      "final_loss_train_reg_neurons","final_loss_train_classification","final_loss_train_reg_spikes"):
+                      "final_loss_train_reg_neurons","final_loss_train_classification","final_loss_train_reg_spikes",
+                      *(phase+"_"+k for phase in ("selected","final") for k in SPIKE_FIELDS)):
             stats=describe(r.get(field) for r in reps.values())
             summary.update({field+"_"+k:v for k,v in stats.items()})
         summary["validation_objective"]=summary["selected_acc_validation_mean"] if complete else None
         summaries.append(summary)
     for a,b in itertools.combinations(summaries,2):
-        same_lr=a["learning_rate"]==b["learning_rate"]
-        same_l2=a["reg_neurons"]==b["reg_neurons"]
-        if not (same_lr or same_l2):
+        differences = [k for k in ("learning_rate","reg_spikes","reg_neurons") if a[k] != b[k]]
+        if len(differences) != 1:
             continue
-        factor="reg_neurons" if same_lr else "learning_rate"
+        factor = differences[0]
         if a[factor]>b[factor]:
             a,b=b,a
         left,right=by_cell[a["trial_id"]],by_cell[b["trial_id"]]
         shared=sorted(left.keys() & right.keys())
         for field in ("selected_acc_validation","final_acc_validation","selected_validation_hidden_spikes_mean",
                       "final_validation_hidden_spikes_mean","selected_validation_margin_mean","final_validation_margin_mean",
-                      "selected_loss_validation_classification","final_loss_validation_classification"):
+                      "selected_loss_validation_classification","final_loss_validation_classification",
+                      *(phase+"_"+k for phase in ("selected","final") for k in SPIKE_FIELDS)):
             pairs=[(s,left[s].get(field),right[s].get(field)) for s in shared]
             pairs=[(s,x,y) for s,x,y in pairs if number(x) and number(y)]
             delta=[y-x for _,x,y in pairs]
@@ -279,10 +338,12 @@ def analyze(path, allow_incomplete=False):
             "training_accuracy_gap_fixed_minus_online":describe(gaps),
             "training_accuracy_absolute_gap":describe(abs(x) for x in gaps),
             "conditions":summaries,"ranking":[c["trial_id"] for c in rank],
+            "spike_efficiency":{phase:pareto_summary(summaries,phase,complete) for phase in ("selected","final")},
             "limitations":["Seeds share one split; descriptive sample SD/ranges are not independent-data confidence intervals.",
                            "Cross-GPU contrasts are confounded. Activity is not measured energy; loss share is not gradient share.",
                            "Selected epoch is the last exact validation maximum; no test outcomes or stopping replay.",
-                           "Partial grid has no overall ranking. Missing optional diagnostics stay null."]}
+                           "Partial grid has no overall ranking or Pareto selection. Missing optional diagnostics stay null.",
+                           "Full-window emitted spikes exclude external input events; tolerances are descriptive sensitivity analysis, not a new checkpoint rule."]}
     return report,accepted,per_class,contrasts,curves
 
 

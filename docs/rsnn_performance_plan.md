@@ -2,7 +2,7 @@
 
 Updated: 2026-12-11 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **none**. Current authorization: P2a isolated harness and user-run laptop WSL smoke measurements.
+Approved reference: **none**. Current authorization: P2a approved; P2b noise/copy/RNG harness and laptop WSL measurements.
 Read [AGENTS.md](../AGENTS.md) before proceeding. No production changes, no remote workstation jobs, no merge.
 
 ## Objective
@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a smoke complete; user review / P2b approval pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b harness committed, measurements pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** user reviews P2a results and authorizes P2b focused threshold noise/copy/RNG measurements. No production edits or reference approval. P2b–P2g and P3 remain separately gated.
+**Next action:** run P2b W1 on CPU and CUDA, review report before W2/W3 and profiling. P2c–P2g and P3 remain separately gated; no production edits or reference approval.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -153,4 +153,23 @@ P2a acceptance: reports readable, pinned L0 check passes, observed vs independen
 
 ### P2a results and gate (2026-12-11)
 
-[Detailed results and provenance](rsnn_performance_p2a_wsl.md), commit 6b249e064d4318d1968579713d06909b8351d5e2. Both reports COMPLETE, 15 cases per device, zero exceptions, clean pinned checkout, finite gradients. Five independent scalar forward fixtures and regularizers match, both A04 fixtures reproduce unintended membrane oscillations; A01 copy loses threshold noise; A02 zero-percent noise consumes CPU RNG on both devices; A06 copying consumes device RNG; A25 both e-prop modes track manual gradient graphs. All six within-device/mode zero-vs-None comparisons match input/initial/final weight hashes and all recorded loss values; no full-training RNG equivalence established. Timing observations are noisy and not accepted speedup estimates. P2a smoke evidence meets infrastructure criteria; close/advance approval pending. Retain existing laptop Poetry environment and original evidence. No production changes, no P3 or R1 approval.
+[Detailed results and provenance](rsnn_performance_p2a_wsl.md), commit 6b249e064d4318d1968579713d06909b8351d5e2. Both reports COMPLETE, 15 cases per device, zero exceptions, clean pinned checkout, finite gradients. Five independent scalar forward fixtures and regularizers match, both A04 fixtures reproduce unintended membrane oscillations; A01 copy loses threshold noise; A02 zero-percent noise consumes CPU RNG on both devices; A06 copying consumes device RNG; A25 both e-prop modes track manual gradient graphs. All six within-device/mode zero-vs-None comparisons match input/initial/final weight hashes and all recorded loss values; no full-training RNG equivalence established. Timing observations are noisy and not accepted speedup estimates. P2a smoke evidence meets infrastructure criteria; user explicitly approved closure and P2b on 2026-12-11. Retain existing laptop Poetry environment and original evidence. No production changes, no P3 or R1 approval.
+
+
+## P2b — threshold noise, checkpoint copying and RNG (authorized 2026-12-11)
+
+User approved P2a and proceeding with P2b. AGENTS updated at 3e1c01b; new isolated harness `scripts/research/rsnn_noise_probe.py` at d062194. Hypotheses: zero noise causes avoidable CPU sampling and scalar overhead, but omitting it changes global CPU RNG; copying drops noise and changes initialization RNG; noisy soft reset currently subtracts nominal rather than realized threshold. A01/A02/A06/A11, S01/S02, with A12 gradient correction reserved for P2d. No changes to legacy production sources or dependencies.
+
+Protocol: CPU-seeded shared FP64 fixture transferred to both devices, seed 42, H=12, 24 inputs/6 outputs, 8-bit STE, two CPU threads; same fixed weights/input and fresh Adamax state for every trial, one training update (not full training). BPTT linear decay, e-prop exponential, lower bound -1, refractory 3. Three warmups per arm, ten measured paired trials per mode, counterbalanced order. GPU synchronized phase timing, peak allocated bytes and pre-update allocation; explicit GC/cache cleanup outside timed region. Record RNG hashes for all arms, next shuffle and uniform draws in scalar tests, actual sampled thresholds and injected threshold sequence separately. Instrumentation separate from timing. First measured pair per mode records numerical gradients/master/effective weights/optimizer state and output/trace hashes; remaining pairs record loss, finite flags, timing and RNG, not all tensor values. No claim of full-training equivalence.
+
+Independent cases: 24 combinations of two layer types, two reset modes, BPTT/e-prop threshold paths, noise None/0/10%; nominal threshold 1.5, deterministic threshold-adjacent input and binary-exact injected thresholds for 10% cases. Retain both nominal and sampled reset oracle, actual scalar draw shapes/devices, compare spikes and voltage separately. Three checkpoint noise configurations; compare weight hashes, RNG and observed forward traces with same seed/injection. Injected draw recording calls original sampler then substitutes a specified value, thus not a candidate production implementation. These tests are not a statistical validation of the Gaussian distribution or exact selected-model path; those remain follow-up if needed.
+
+Acceptance: pinned production check passes, no silent fallback, reports complete with zero exceptions (discrepancies retained), compare same-device first-pair snapshots and all recorded losses/RNG; quantify paired timing spread, no speedup accepted if noisy. No correction authorized; discuss RNG policy, checkpoint semantics and sampled reset after evidence. Profile optional separate run, operator summaries and Chrome traces local. W1 first, W2 B=16/T=256 and W3 B=16/T=1024 only after review and memory check; laptop 4 GiB GPU. Do not extrapolate to whole-epoch speed or claim algorithm superiority. Harness statically reviewed, not executed before user WSL smoke.
+
+```bash
+git pull --ff-only
+poetry run python scripts/research/rsnn_noise_probe.py --device cpu --output /tmp/rsnn_p2b_w1_cpu.json
+poetry run python scripts/research/rsnn_noise_probe.py --device cuda:0 --output /tmp/rsnn_p2b_w1_cuda.json
+```
+
+Upload both JSON reports (including errors); keep existing Poetry lock and environment, use unique output paths. No real data. P2b remains in progress pending measurements and review.

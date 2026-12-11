@@ -32,8 +32,9 @@ class ClassificationMetrics:
     present in this split have equal weight). Absent classes are NaN.
     """
 
-    def __init__(self, *, eprop):
+    def __init__(self, *, eprop, capture_samples=False):
         self.eprop = eprop
+        self.capture_samples = capture_samples
         self.batches = []
         self.num_classes = None
 
@@ -63,19 +64,34 @@ class ClassificationMetrics:
         nll = -log_probs.gather(1, targets[:, None]).squeeze(1)
         hidden = hidden_spikes.detach().sum(1).to(torch.float64).mean(1)
         silent = (scores == 0).all(1)
-        self.batches.append(torch.stack([
+        stats = torch.stack([
             correct, incorrect_max, margin, tie, expected, hidden, silent,
             incorrect_total, entropy, nll, targets,
-        ], dim=1).to(torch.float64))
+        ], dim=1).to(torch.float64)
+        if self.capture_samples:
+            # Preserve actual scores in the existing single epoch host transfer.
+            stats = torch.cat((stats, scores.to(torch.float64)), dim=1)
+        self.batches.append(stats)
         return expected
 
-    def summarize(self):
+    def summarize(self, sample_callback=None):
         if not self.batches:
             raise ValueError("No samples collected for classification diagnostics.")
         a = torch.cat(self.batches).cpu().numpy()
         if not np.isfinite(a).all():
             raise FloatingPointError("Non-finite classification diagnostics.")
-        correct, competitor, margin, tie, expected, hidden, silent, incorrect, entropy, nll, target = a.T
+        correct, competitor, margin, tie, expected, hidden, silent, incorrect, entropy, nll, target = a[:, :11].T
+        if sample_callback is not None:
+            if not self.capture_samples:
+                raise ValueError("Sample callback requires score capture.")
+            sample_callback({
+                "targets": target.astype(int).tolist(),
+                "scores": a[:, 11:].tolist(),
+                "expected_correctness": expected.tolist(),
+                "margin": margin.tolist(),
+                "nll": nll.tolist(),
+                "hidden_spikes_mean": hidden.tolist(),
+            })
         c = self.num_classes
         counts = np.bincount(target.astype(int), minlength=c)
         per_class_accuracy = np.full(c, np.nan)
@@ -123,7 +139,7 @@ def runtime_metadata(params):
     keys = ("repository_commit", "repository_dirty", "gpu_model", "split_fingerprint",
             "dataset_identifier", "repetition_seed", "split_seed", "quantize_weights",
             "linear_decay", "lower_bound", "eprop", "eprop_mode", "nb_hidden",
-            "batch_size", "learning_rate", "epochs", "run_id", "data_steps", "weight_telemetry")
+            "batch_size", "learning_rate", "epochs", "run_id", "data_steps", "weight_telemetry", "validation_samples")
     return {key: params[key] for key in keys if params.get(key) is not None}
 
 

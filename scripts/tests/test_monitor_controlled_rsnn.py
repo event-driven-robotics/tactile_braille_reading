@@ -196,3 +196,26 @@ def test_monitor_eta_display_in_minutes_preserves_export_hours(tmp_path, capsys)
     log.unlink()
     monitor.main([str(run)])
     assert capsys.readouterr().out.splitlines()[1].split()[-1] == "-"
+
+
+def test_gradient_scalar_export_does_not_expose_raw_arrays(tmp_path):
+    import zipfile
+    run, folder = make_run(tmp_path)
+    plan=json.loads((run/"experiment_plan.json").read_text())
+    plan["fixed_parameters"]["gradient_sample_interval"]=5
+    (run/"experiment_plan.json").write_text(json.dumps(plan))
+    np.savez(folder/"braille_reading_rsnn_12_rep_1.npz",repetition=1,
+             acc_validation=[1/3,.38,.45],gradient_sample_interval=5,
+             gradient_sampled=[True,False,True],
+             gradient_input_classification_l2_norm=[1.,np.nan,2.],
+             gradient_input_classification_l2_cosine=[-.5,np.nan,np.nan],
+             gradient_input_raw_tensor=np.ones((3,2,2)))
+    out=tmp_path/"gradient.zip"
+    monitor.export_research(run,out)
+    with zipfile.ZipFile(out) as z:
+        rows=[json.loads(line) for line in z.read("epochs.jsonl").splitlines()]
+        plan=json.loads(z.read("experiment_plan.json"))
+    assert plan["fixed_parameters"]["gradient_sample_interval"]==5
+    assert [r["gradient_sampled"] for r in rows]==[True,False,True]
+    assert [r["gradient_input_classification_l2_norm"] for r in rows]==[1.,None,2.]
+    assert all("gradient_input_raw_tensor" not in r for r in rows)

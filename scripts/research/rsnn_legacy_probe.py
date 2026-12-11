@@ -185,7 +185,15 @@ def timed_arm(args, mode, noise):
     return dict(id="timing",mode=mode,noise_percent=noise,input_sha256=input_hash,
                 initial_weight_sha256=initial,final_weight_sha256=[digest(t) for t in w],
                 rows=rows,median_total_seconds=statistics.median(r["total_seconds"] for r in measured),
-                note="Evolving optimizer trajectory, synthetic repeated batch; not full training or kernel profile.")
+                note="Evolving optimizer trajectory, synthetic repeated batch; not full training or kernel profile. None-noise arm is an existing low-level constructor option, not the CLI default; RNG streams may differ.")
+
+def json_safe(obj):
+    """Preserve nonfinite observations explicitly instead of dropping a report."""
+    if isinstance(obj, float) and not math.isfinite(obj):
+        return {"nonfinite": str(obj)}
+    if isinstance(obj, dict): return {k: json_safe(v) for k,v in obj.items()}
+    if isinstance(obj, (tuple,list)): return [json_safe(v) for v in obj]
+    return obj
 
 def main():
     global DEVICE,DTYPE,TOL
@@ -223,8 +231,8 @@ def main():
     # Reserve path before expensive execution, never overwrite existing evidence.
     with a.output.open("x",encoding="utf-8") as f:
         f.write('{"status":"RUNNING"}\n')
-    report=dict(schema_version=1,status="COMPLETE",legacy_sha=L0,head=git("rev-parse","HEAD"),
-                git_status=git("status","--porcelain"),config={**vars(a),"output":str(a.output)},
+    report=dict(schema_version=1,status="RUNNING",legacy_sha=L0,head=git("rev-parse","HEAD"),
+                git_status=git("status","--porcelain"),harness_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),config={**vars(a),"output":str(a.output)},
                 environment=dict(platform=platform.platform(),python=sys.version,torch=str(torch.__version__),
                     cuda_build=torch.version.cuda,device=str(DEVICE),threads=torch.get_num_threads(),
                     gpu=torch.cuda.get_device_name(DEVICE) if DEVICE.type=="cuda" else None,
@@ -247,15 +255,15 @@ def main():
         for mode in modes:
             for noise in (0.,None):
                 jobs.append((f"timing_{mode}_{noise}",lambda m=mode,n=noise:timed_arm(a,m,n)))
-    for name,fn in jobs:
+    for index,(name,fn) in enumerate(jobs):
         print(name,flush=True)
         try: report["cases"].append(fn())
         except Exception:
             report["errors"].append(dict(case=name,traceback=traceback.format_exc()))
-            report["status"]="ERROR"
+        report["status"]=("ERROR" if report["errors"] else "COMPLETE") if index==len(jobs)-1 else "RUNNING"
         # Write partial evidence atomically after each case.
         tmp=a.output.with_suffix(a.output.suffix+".tmp")
-        tmp.write_text(json.dumps(report,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+        tmp.write_text(json.dumps(json_safe(report),indent=2,allow_nan=False)+"\n",encoding="utf-8")
         tmp.replace(a.output)
     print(a.output,flush=True)
     return 1 if report["errors"] else 0

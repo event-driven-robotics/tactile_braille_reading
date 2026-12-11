@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b W1/W2/W3 measured; W2 profile and noise-policy follow-up pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b W1/W2/W3 and W2 profiles complete; replay/selection and policy review pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** obtain separate W2 BPTT operation profiles on CPU/CUDA; W3 completed. Defer e-prop scaling pending allocation investigation. Save report ZIPs under /tmp, with permanent evidence retained separately. P2c–P2g and P3 remain separately gated; no production edits or reference approval.
+**Next action:** execute P2b two-layer noise/replay and actual selected-model/reload diagnostics on CPU/CUDA; then review RNG/reset/inference policy. W1–W3 and profiles completed. E-prop scaling deferred; save ZIPs under /tmp and retain in results/rsnn_performance/. P2c–P2g and P3 remain separately gated; no production edits or reference approval.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -193,3 +193,8 @@ Upload both JSON reports (including errors); keep existing Poetry lock and envir
 ### Local evidence retention convention (2026-12-11)
 
 User agreed to permanent local evidence storage inside the WSL tactile_braille_reading project folder. Use `results/rsnn_performance/{p2a,p2b,p2c,...}` and `results/rsnn_performance/environment/` for retained reports, ZIPs, profiler traces and environment snapshots; existing `.gitignore` covers `results/*`. Keep temporary measurement outputs and upload ZIPs under `/tmp/`, copy originals to the corresponding local evidence directory without overwriting existing evidence, and retain an external backup for final evidence. No raw evidence committed. Reuploaded W3 CPU/CUDA JSONs exactly match recorded SHA256 checksums in W3 report; both have profile=false, so W2 profiler reports still outstanding. No new experiments or production changes.
+
+
+### P2b W2 profiles (2026-12-11)
+
+[Profile analysis and remaining P2b protocol](rsnn_performance_p2b_profiles.md), commit 377e386456188b5acb4a74d3bbdbc87c2dc9f055. Four profiles complete, W2 fixture exact, no exceptions. Both CUDA arms 23804 kernel launch calls, 1024 stream syncs, 2563 async memcpy calls; 512 surrogate forward/backward calls, 1024 nonzero, 512 index, 1536 index_put_, 772 bmm. CUDA runtime API self CPU aggregate 274.970/325.839 ms (35.08%/39.59% of recorded self CPU time, not elapsed time fraction). Zero noise adds 512 CPU normal calls plus 2560 empty, 2048 to, 1024 copy_ and 1024 item calls, no change to GPU runtime counts. Device timings highly variable; no speedup accepted. Fixed-shape spike/refractory operations are leading eager optimization candidates, not proven callsite attribution or approved changes; preserve semantics and establish independent equivalence after R1. Raw profiler traces retained locally. New P2b replay/selection harness commit 31380314ec5f4065350a4dbaf4c177e6ea559e9a, static review only, user-run WSL commands in report. P2b still open for actual measurements and policy approval. No production changes, no P3 or R1 approval.

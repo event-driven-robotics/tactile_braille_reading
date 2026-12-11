@@ -2,7 +2,7 @@
 
 Updated: 2026-12-11 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **none**. Current authorization: P2a approved; P2b noise/copy/RNG harness and laptop WSL measurements.
+Approved reference: **none**. Current authorization: P2a/P2b closed; D01–D08 approved; P2c membrane dynamics and A27 diagnostics on laptop WSL.
 Read [AGENTS.md](../AGENTS.md) before proceeding. No production changes, no remote workstation jobs, no merge.
 
 ## Objective
@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b measurement objectives complete; policy and closure approval pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c diagnostics authorized, initial measurements pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -45,7 +45,7 @@ Independent oracle design: write equations and hand-computable small examples be
 
 ## P2: evidence protocol
 
-Before executing each case, finish its remaining static test-body, encoding/source or hardware-export consumer inspection as appropriate. Record expected vs observed L0 outcomes separately, including failures. User-confirmed requirements S01–S09 guide oracle design; sampled-threshold soft reset is tentative, e-prop normalization and nonpositive Gaussian tails require case review, refractory semantics and binning policy remain deferred. Prioritize zero-noise/copy RNG and e-prop graph overhead, then monotone linear leak, clamp eligibility, realized-threshold surrogate and binning. All measurements precede production fixes. P2 authorization must cover only benchmark/oracle harness work and approved execution, not modifications to model behavior.
+Before executing each case, finish its remaining static test-body, encoding/source or hardware-export consumer inspection as appropriate. Record expected vs observed L0 outcomes separately, including failures. User-confirmed requirements S01–S09 guide oracle design; sampled-threshold soft reset is approved (D04), e-prop normalization and nonpositive Gaussian tails require case review, refractory semantics and binning policy remain deferred. Prioritize zero-noise/copy RNG and e-prop graph overhead, then monotone linear leak, clamp eligibility, realized-threshold surrogate and binning. All measurements precede production fixes. P2 authorization must cover only benchmark/oracle harness work and approved execution, not modifications to model behavior.
 
 Keep L0 immutable; use separate checkout/worktree or equivalent revision-pinned environment when approved. A proposed correction/optimization must have relevant L0 and immediate approved-reference measurements under the same protocol; if L0 fails, record failure instead of inventing a baseline. If an earlier result is reused, prove matching configuration and environment. If correctness changed, present L0-to-corrected and corrected-to-optimized comparisons separately, and identify non-equivalent workloads rather than computing misleading speed ratios.
 
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** review P2b evidence and approve or revise proposed RNG, noise/reset and checkpoint policies, then explicitly authorize P2b closure and P2c. W1–W3 and profiles completed. E-prop scaling deferred; save ZIPs under /tmp and retain in results/rsnn_performance/. P2c–P2g and P3 remain separately gated; no production edits or reference approval.
+**Next action:** execute initial P2c scalar/tangent and matched CPU/CUDA W1–W3 diagnostics; review A04/A27 and refractory/reset/clamp semantics. P2d–P2g and P3 remain separately gated. No production changes or reference approval.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -203,3 +203,30 @@ User agreed to permanent local evidence storage inside the WSL tactile_braille_r
 ### P2b replay and selection results (2026-12-11)
 
 [Final replay evidence and proposed policy decisions](rsnn_performance_p2b_replay.md), commit 52dc561cc2226003ac526c31a35dcac67028b4c5. Both COMPLETE, four cases/device, no top-level errors, six recorded CLI reload exceptions. 8192 actual scalar CPU draws/device identical across devices; 4096/layer, mean .998981/1.001135, std .100195/.099140; lag-one -.010316/.007793, cross-layer -.009496, consistent with Gaussian and no appreciable statistical correlation in fixture. All replay checks true, all 16 hidden/output spike hashes match cross-device, membrane hashes differ (A27). Actual one-epoch selection preserves weights but loses noise std 0/.1 to None and eliminates 512 draws/validation; trusted serialization preserves selected configuration including defect (A01). No copied-model accuracy difference in four-sample fixture. Expected-accuracy evaluation restores RNG in every case; legacy changes CPU RNG even without noise (A23). All six actual CLI inference reloads fail with weights-only UnpicklingError on torch 2.13; all six explicit trusted self-generated full-object reloads work (A09 confirmed). Safe versioned checkpoint migration proposed for P3; P2f additional coverage pending. Measurement objectives complete; policy decisions and explicit P2b closure/P2c authorization pending. No production changes, no approved speedups or R1.
+
+
+### P2b approval and P2c authorization (2026-12-11)
+
+User explicitly agreed to all proposed decisions, documentation and continuing with suggested P2c investigations. P2b closed. Accepted intended requirements for future corrected reference (performance-branch decision IDs, distinct from metric-diagnostics plan IDs):
+
+| ID | Approved policy |
+|---|---|
+| D01 | Gaussian noise, standard deviation percentage of nominal threshold. |
+| D02 | One scalar per layer/timestep shared over neurons and batch samples; separate draws across time/layers, preserve existing sampling convention rather than introduce statistical autocorrelation. |
+| D03 | Zero-percent noise consumes no random numbers. |
+| D04 | Soft reset subtracts realized threshold; hard reset unchanged. |
+| D05 | Copy all model semantics and weights without RNG consumption. |
+| D06 | Selected/reloaded model retains configured noise; noise-disabled evaluation explicit and labeled. |
+| D07 | Independent RNG streams for initialization, data order, training noise, evaluation noise, metric tie-breaking; documented seed derivation and serializable states. |
+| D08 | Versioned safely loadable checkpoint, opt-in trusted legacy compatibility; no blanket unsafe load. |
+
+D01–D08 supersede tentative S02 and clarify S01. Existing reset-detach convention retained for diagnostics; nonpositive Gaussian surrogate policy, stochastic validation seed/repetition policy, exact RNG implementation, migration schema and multibatch/persistence baseline remain to be reviewed before P3. Historical seed equivalence not promised. Approval is of intended policy, not production edits or R1.
+
+P2c protocol [independent dynamics and A27](rsnn_performance_p2c_protocol.md), commit 42672dc; isolated script `scripts/research/rsnn_dynamics_probe.py`, commit 32fa125. AGENTS authorization cc05970. 32 tiny cases/device (8 fixtures x 2 layer types x 2 spike paths; direct e-prop neuron path only, not e-prop training or claim that unsupported modes are supported). Independent scalar recurrence, forward tangents to drive and recurrent weights for BPTT, exact discrete and prespecified numeric comparisons, repeat/partial batch counter check. W1–W3 original fixtures, FP64 BPTT linear/exponential, CPU/CUDA same initial tensors, capture full projection/preclamp/synaptic/pre/post-reset/spike/mask arrays and gradients/effective/master weights, first divergence and sign/gate neighborhoods. Each network arm also records a separate uninstrumented second update after warmup (different optimizer state from first-update trace capture); timing descriptive only. Candidate saturating decay evaluated independently in tiny oracle, not production. Full report may be large; ZIP retained locally. Static review only, no execution here. Run initial W1 to smoke, then W2/W3 in fresh report after checking W1; commands:
+
+```bash
+git pull --ff-only
+poetry run python scripts/research/rsnn_dynamics_probe.py --workloads w1 --output /tmp/rsnn_p2c_w1.json
+```
+
+Later `--workloads w2 w3 --output /tmp/rsnn_p2c_w23.json` after W1 review. Zip under /tmp, archive in results/rsnn_performance/p2c. No real data/test evaluation, no production edits, no P2d/P3 authorization. Existing P2a/P2b harnesses have narrow pinned-diff exclusions and may reject subsequent research scripts; do not modify historical harnesses silently. No new approved speedup.

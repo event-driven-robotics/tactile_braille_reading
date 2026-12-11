@@ -272,7 +272,7 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                         assert rows[0]["acc_train"] == pytest.approx(metrics["acc_train"][0])
                         assert rows[0]["acc_validation"] == pytest.approx(metrics["acc_validation"][0])
                         assert "test_accuracy" not in rows[0]
-                        sample_path = file.parent / f"validation_samples_rep_{int(metrics[\'repetition\']):03d}.jsonl"
+                        sample_path = file.parent / f"validation_samples_rep_{int(metrics['repetition']):03d}.jsonl"
                         if capture_samples:
                             sample_rows = [json.loads(line) for line in sample_path.read_text().splitlines()]
                             assert [r["epoch"] for r in sample_rows] == [1, 2]

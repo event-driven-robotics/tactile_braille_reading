@@ -78,7 +78,7 @@ Use a reviewed feature revision instead of main if the tools have not yet been m
 Use the monitor and analyzer from the same reviewed revision (set TOOLS to the repository root or isolated worktree):
 
 ```bash
-TOOLS="$ROOT"
+TOOLS="${TOOLS:-$ROOT}"
 STAMP=$(date +%Y%m%d_%H%M%S)
 ZIP="/tmp/rsnn_research_$STAMP.zip"
 OUT="/tmp/rsnn_analysis_$STAMP"
@@ -90,7 +90,7 @@ zip -j "${OUT}.zip" "$OUT"/*.csv "$OUT"/summary.json
 
 Choose new paths; the tools refuse to overwrite existing outputs. For a running experiment add `--allow-incomplete` to the analyzer only. This yields preliminary statistics for complete exact repetitions without an overall grid ranking. Never interpret incomplete data as a final ranking. The live export is a best-effort snapshot across workers, not an atomic transaction. Use a final archive after all workers finish. Keep the original ZIP as the canonical input; the analysis ZIP is a derived view. Both can be analyzed on a CPU-only machine with the appropriate Python environment.
 
-The strict controlled-grid analyzer accepts schema-v1 research ZIPs containing expected-accuracy full-budget BPTT grid results with the required class/loss diagnostics. It checks hashes, identity uniqueness, coverage, metric semantics, per-class weighted accuracy and loss decomposition. It does not accept arbitrary ordinary-training or legacy NNI ZIPs as controlled grids. For NNI training HPO use `scripts/analyze_training_hpo.py --experiment-id YOUR_NNI_ID` or `--snapshot PATH_TO_SNAPSHOT.zip` (see README). For ordinary runs and general HPO folders the monitor's research export supports available historical artifacts, with explicit missingness; there is no universal final-grid analyzer for every artifact type.
+The strict controlled-grid analyzer is intended for schema-v1 research ZIPs from the controlled expected-accuracy BPTT runner, with the required class/loss diagnostics. It checks hashes, identity uniqueness, coverage, metric semantics, per-class weighted accuracy and loss decomposition. It does not accept arbitrary ordinary-training or legacy NNI ZIPs as controlled grids. For NNI training HPO use `scripts/analyze_training_hpo.py --experiment-id YOUR_NNI_ID` or `--snapshot PATH_TO_SNAPSHOT.zip` (see README). For ordinary runs and general HPO folders the monitor's research export supports available historical artifacts, with explicit missingness; there is no universal final-grid analyzer for every artifact type.
 
 The monitor also supports `--output NEW_DIRECTORY --plots` for live/offline CSVs and figures (Matplotlib needed). Its `paired_l2_comparisons.csv` compares each L2 arm against L2=0 at the same learning rate. The stricter archive analyzer has the following outputs:
 
@@ -126,7 +126,7 @@ The complete six-class pilot used three paired seeds and a 30-epoch budget. At L
 
 The benchmark planner is non-executing. The orchestration script is explicitly gated and currently designed for the six-class pilot configuration described above (single-condition LR .01/L2 .001 for cadence, the same nine-cell LR/L2 grid for concurrency, GPU indices 0 and 1). It validates arm parameters against the completed pilot. It is not a general-purpose scheduler for arbitrary custom grids.
 
-Use a completed controlled pilot and a clean, pinned worktree with the new instrumentation. The original pilot must have all successful conditions and scheduler completion evidence. For legacy schema v3 without scheduler_timing.json, the orchestrator checks final ranking, exact full histories, coverage and objective agreement; it does not invent old wall timing. A modern run without scheduler timing is rejected. Use the same encoded data file and an environment with PyTorch/CUDA and nvidia-smi.
+Use a completed controlled pilot and a clean, pinned worktree with the new instrumentation. The original pilot must have all successful conditions and scheduler completion evidence. For legacy schema v3 without scheduler_timing.json, the orchestrator checks final ranking, exact full histories, coverage and objective agreement; it does not invent old wall timing. A modern run without scheduler timing is rejected. The orchestration preflight checks an exact Git HEAD and a clean worktree, so do not edit the runner in place to bypass a missing artifact. Use the same encoded data file and an environment with PyTorch/CUDA and nvidia-smi.
 
 ```bash
 ROOT="$PWD"
@@ -165,7 +165,7 @@ export WORKTREE
 watch -n 10 'run=$(ls -dt "$WORKTREE"/results/controlled_rsnn_*/ 2>/dev/null | head -1); if [ -n "$run" ]; then python "$WORKTREE/scripts/monitor_controlled_rsnn.py" "$run"; else echo "No run yet"; fi'
 ```
 
-Use this newest-directory shortcut only when that dedicated worktree contains no unrelated concurrent runs; during transitions it may show the preceding completed arm. Watch and tail -f keep waiting even after training finishes. Ctrl+C exits monitoring. Ctrl+C in the **orchestration** terminal instead stops the current scheduler and later arms; normal SIGTERM also requests cleanup. Do not use SIGKILL unless unavoidable.
+Set WORKTREE explicitly in the monitoring terminal if it was not inherited. Use this newest-directory shortcut only when that dedicated worktree contains no unrelated concurrent runs; during transitions it may show the preceding completed arm. Watch and tail -f keep waiting even after training finishes. Ctrl+C exits monitoring. Ctrl+C in the **orchestration** terminal instead stops the current scheduler and later arms; normal SIGTERM also requests cleanup. Do not use SIGKILL unless unavoidable.
 
 ### Interpret benchmark outputs
 

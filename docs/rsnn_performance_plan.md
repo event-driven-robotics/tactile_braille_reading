@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d W1, paper-equation/trace-shape and actual train integration measured; epoch RNG isolation and policy review pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d initial measurement objectives complete, including epoch RNG isolation; policy and closure review pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** isolate epoch-two batch-order divergence (A06/A23) using copy-RNG diagnostic; review D12–D17 and paper-fidelity scope before P2d closure. P2e–P2g and P3 remain gated.
+**Next action:** review D12–D17 and publication-alignment scope, then explicitly authorize P2d closure/P2e. P2f–P2g and P3 remain gated.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -327,3 +327,8 @@ cp --update=none /tmp/rsnn_p2d_copy_rng_cpu.json /tmp/rsnn_p2d_copy_rng_cuda.jso
 ```
 
 Proposed D12 pre-clamp eligibility gate, D13 no-grad e-prop, D14 omit frozen gradients while preserving fixed-weight math, D15 distinguish neuron-factorized Frenkel from extended dynamics and preserve algorithm distinction, D16 retain gradient sum/layer multipliers (normalization separate), D17 realized threshold surrogate normalization open including near-zero positive/zero/negative samples (no arbitrary floor, preserve Gaussian). Paper-forward/HDL scope remains for user review. No new decisions approved, P2d remains open, no R1/P2e/P3 authorization.
+
+
+### P2d copy RNG isolation results (2026-12-11)
+
+[Checkpoint-copy RNG isolation evidence](rsnn_performance_p2d_copy_rng_results.md), commit 9705bf4. Both COMPLETE, eight training cases, 32 updates. Reuploaded W1/paper/train archives match prior archive and member SHA256 checksums exactly (duplicates, not independent samples). All 16 copies preserve weight hashes; all eight isolated copies restore exact observed CPU/active CUDA RNG hashes. CPU copy consumes CPU RNG, CUDA copy consumes CUDA RNG. CPU legacy epoch-two batch order differs from all other arms; isolated CPU matches CUDA across all four batches, targets, CPU RNG and hidden spikes in both modes. Max matched gradient abs differences 2.842e-13 Bellec/3.411e-13 Frenkel; master <=6.662e-16; loss <=3.56e-15, accuracy histories exact. Causal intervention confirms A06/A23 mechanism in fixture, distinct from A27; supports D05/D07 already approved. No production correction. Initial P2d measurements complete; D12–D16 and D17 normalization still pending. D17 candidate nominal width/amplitude centered at realized threshold avoids singularity while preserving Gaussian draws; differs from sampled-relative width and requires user decision and tests. Paper-forward/HDL scope remains unresolved, no claim of chip equivalence. P2d not closed, no P2e/P3 or R1 approval. No new runs required before policy review.

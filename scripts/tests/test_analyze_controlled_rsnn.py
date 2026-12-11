@@ -11,7 +11,7 @@ from scripts import analyze_controlled_rsnn as analysis
 from scripts import plan_rsnn_benchmarks as benchmarks
 
 
-def fixture_archive(path, partial=False, corrupt=False, duplicate=False):
+def fixture_archive(path, partial=False, corrupt=False, duplicate=False, gradient=False, wrong_mask=False):
     exp="controlled_test"
     labels=["G","H","I"]
     seeds=[42,43]
@@ -44,6 +44,14 @@ def fixture_archive(path, partial=False, corrupt=False, duplicate=False):
                              "validation_accuracy_expected_per_class":[acc]*3,
                              "validation_margin_mean":float(ep),"validation_hidden_spikes_mean":10.,
                              "train_online_accuracy_expected":.4,"train_epoch_accuracy_expected":.5})
+    if gradient:
+        plan["fixed_parameters"]["gradient_sample_interval"]=5
+        for row in rows:
+            row.update(gradient_sampled=not wrong_mask,gradient_batch_index=1,
+                       gradient_batch_size=128,gradient_measurement_seconds=.2,
+                       gradient_input_classification_l2_norm=1.,gradient_input_l1_l2_norm=0.,
+                       gradient_input_l2_l2_norm=2.,gradient_input_total_l2_norm=1.,
+                       gradient_input_classification_l2_cosine=-1.,gradient_input_sum_residual_l2_norm=0.)
     if duplicate:
         rows.append(rows[0])
     payload={"experiment_plan.json":json.dumps(plan),"conditions.json":json.dumps(conditions),
@@ -105,3 +113,16 @@ def test_benchmark_plan_no_execution():
     assert plan["planned_epochs_if_all_run"]==240
     assert all(a["dry_run_command"].endswith("--dry-run") for a in plan["arms"])
     assert [a["planned_epochs"] for a in plan["arms"] if a["study"]=="concurrency"]==[54]*4
+
+
+def test_gradient_diagnostics_survive_offline_analysis(tmp_path):
+    p=tmp_path/"gradient.zip"
+    fixture_archive(p,gradient=True)
+    report,_,_,_,curves=analysis.analyze(p)
+    assert report["gradient_sampled_epochs"]==8
+    assert report["gradient_measurement_seconds"]["mean"]==pytest.approx(.2)
+    assert all(r["gradient_input_classification_l2_cosine"]==-1 for r in curves)
+    bad=tmp_path/"bad_gradient.zip"
+    fixture_archive(bad,gradient=True,wrong_mask=True)
+    with pytest.raises(ValueError,match="Gradient sample mask mismatch"):
+        analysis.analyze(bad)

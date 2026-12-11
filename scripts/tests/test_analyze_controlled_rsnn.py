@@ -126,3 +126,74 @@ def test_gradient_diagnostics_survive_offline_analysis(tmp_path):
     fixture_archive(bad,gradient=True,wrong_mask=True)
     with pytest.raises(ValueError,match="Gradient sample mask mismatch"):
         analysis.analyze(bad)
+
+
+def joint_archive(path, bad=None):
+    fixture_archive(path)
+    with zipfile.ZipFile(path) as z:
+        manifest=json.loads(z.read("manifest.json"))
+        plan=json.loads(z.read("experiment_plan.json"))
+        conditions=json.loads(z.read("conditions.json"))
+        reps=json.loads(z.read("repetitions.json"))
+        rows=[json.loads(line) for line in z.read("epochs.jsonl").splitlines()]
+    # Two L1 levels crossed with both original L2 levels. All cells share GPU.
+    all_conditions, all_reps, all_rows = [], [], []
+    for i,l1 in enumerate((0.,.015)):
+        for j,c in enumerate(conditions):
+            t=f"fixed_{i*2+j+1:03d}"
+            all_conditions.append({**c,"trial_id":t,"reg_spikes":l1,"gpu":"1"})
+            for old in reps:
+                if old["trial_id"]!=c["trial_id"]:
+                    continue
+                rid=analysis.identity(manifest["experiment_id"],t,plan["seeds"].index(old["seed"])+1)
+                all_reps.append({**old,"trial_id":t,"repetition_id":rid})
+            for old in rows:
+                if old["trial_id"]!=c["trial_id"]:
+                    continue
+                acc=.5+.1*j-.05*i
+                all_rows.append({**old,"trial_id":t,
+                    "repetition_id":analysis.identity(manifest["experiment_id"],t,old["repetition"]),
+                    "epoch_id":analysis.identity(manifest["experiment_id"],t,old["repetition"],old["epoch"]),
+                    "reg_spikes":l1,"reg_spikes_coefficient":l1,"reg_neurons_coefficient":c["reg_neurons"],
+                    "score_type":"output_spike_count","classification_window_steps":0,
+                    "acc_validation":acc,"validation_accuracy_expected":acc,
+                    "validation_accuracy_expected_per_class":[acc]*3,
+                    "validation_hidden_spikes_mean":10.-3*i-2*j,
+                    "validation_score_correct_mean":5.,"validation_score_incorrect_total_mean":3.})
+    plan["fixed_parameters"]["nb_hidden"]=12
+    plan.update(planned_epochs=len(all_rows),planned_repetitions=len(all_reps))
+    if bad=="coefficient":
+        all_rows[0]["reg_spikes_coefficient"]=.1
+    if bad=="window":
+        all_rows[0]["classification_window_steps"]=10
+    payload={"experiment_plan.json":json.dumps(plan),"conditions.json":json.dumps(all_conditions),
+             "repetitions.json":json.dumps(all_reps),"epochs.jsonl":"\n".join(map(json.dumps,all_rows)),
+             "issues.json":"[]"}
+    manifest.update(observed_epochs=len(all_rows),observed_repetitions=len(all_reps),condition_count=len(all_conditions),
+                    sha256={k:hashlib.sha256(v.encode()).hexdigest() for k,v in payload.items()})
+    with zipfile.ZipFile(path,"w") as z:
+        z.writestr("manifest.json",json.dumps(manifest))
+        for k,v in payload.items():
+            z.writestr(k,v)
+
+
+def test_joint_factor_and_total_spike_pareto(tmp_path):
+    p=tmp_path/"joint.zip"
+    joint_archive(p)
+    report,reps,classes,contrasts,curves=analysis.analyze(p)
+    assert report["complete_grid"] and len(reps)==8
+    assert report["spike_efficiency"]["final"]["frontier"]==["fixed_002","fixed_004"]
+    assert report["spike_efficiency"]["selected"]["accuracy_tolerances"][0]["trial_id"]=="fixed_002"
+    assert curves[0]["validation_emitted_spikes_total_mean"]==128
+    assert {r["factor"] for r in contrasts}=={"reg_spikes","reg_neurons"}
+    pair=next(r for r in contrasts if r["factor"]=="reg_spikes" and r["reference"]=="fixed_001"
+              and r["metric"]=="final_validation_emitted_spikes_total_mean")
+    assert pair["seed_deltas"]==[-36.,-36.]
+
+
+@pytest.mark.parametrize("bad,message",[("coefficient","Executed regularization"),("window","full-window spike totals")])
+def test_joint_rejects_bad_coefficient_or_window(tmp_path,bad,message):
+    p=tmp_path/"bad.zip"
+    joint_archive(p,bad)
+    with pytest.raises(ValueError,match=message):
+        analysis.analyze(p)

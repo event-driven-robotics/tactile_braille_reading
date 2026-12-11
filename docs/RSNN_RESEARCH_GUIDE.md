@@ -179,6 +179,19 @@ Each arm has a local scheduler log, GPU samples and standardized research ZIP. T
 
 The first real-GPU timing pilot (one seed, GPU1, six epochs) measured 261.1 s at interval 0 vs 365.1 s at interval 1 (28.5% less wall time); interval 5 took 282.1 s. The four cadence/telemetry arms had exactly matching recorded validation and training-loss curves. Telemetry was faster in this single round, but the optimization phase was also faster, so its overhead is not established precisely. These are workstation-specific results, not promised speedups. Keep the current HPO default 0 and research default 5. The concurrency investigation remains separate from scientific model selection.
 
+### Worked concurrency benchmark (December 2026)
+
+On the A6000 + Quadro RTX 6000 workstation, a complete matched nine-condition workload (six epochs per condition, seed 42, train-eval interval 0) produced:
+
+| Slots | Aggregate epochs/min | Mean epoch core s | Wall min |
+|---|---:|---:|---:|
+| 1+1 | 2.596 | 37.09 | 20.80 |
+| 2+2 | 3.683 | 49.68 | 14.66 |
+| 4+2 | 4.185 | 61.03 | 12.90 |
+| 5+3 | 4.362 | 76.92 | 12.38 |
+
+All 216 epochs were exact and all four arms had identical recorded training loss and validation accuracy at matched condition/epoch, including conditions assigned to different GPUs. Higher concurrency improved total throughput while slowing individual trials. 5+3 was fastest in this round, but only 4.24% faster in aggregate throughput than 4+2. The latter is a reasonable provisional operating choice, not a universal scheduler default. Peak GPU0 temperature reached 84 C in both higher-concurrency arms, and VRAM remained well below capacity. No thermal throttling or energy conclusion is established by these sampled observations. Repeat close comparisons if selecting permanent defaults; longer HPO jobs may behave differently. See the [dated results](rsnn_research_followup_plan.md#completed-gpu-concurrency-benchmark--2026-12-11-0949-cet).
+
 ## 6. Reproducibility checklist
 
 Before reporting a result, retain the original plan, exact training revision and environment, dataset/split metadata, class order, paired seeds and GPU assignment. Preserve the validation-only research archive and analysis outputs; label all preliminary snapshots. Include the evaluation metric, objective version, aggregation and checkpoint selection rule in figures/tables. Record missing measurements and confounds. Preserve the benchmark report separately. Do not publish private paths, raw data or test artifacts inadvertently.

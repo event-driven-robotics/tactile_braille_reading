@@ -285,3 +285,62 @@ def test_validation_sample_capture_preserves_seeded_optimizer_and_checkpoint(cpu
     assert [r["epoch"] for r in rows] == [1,2,3]
     assert all(r["sample_ids"]==val_set.validation_sample_ids for r in rows)
     np.testing.assert_array_equal([np.mean(r["expected_correctness"]) for r in rows],results[1][1][1])
+
+
+@pytest.mark.parametrize("bits", [None, 4])
+def test_gradient_telemetry_preserves_actual_bptt_updates(cpu_loaders, monkeypatch, bits):
+    train_set, val_set, test_set = _dataset(), _dataset(), _dataset()
+    results = []
+    actual_step = torch.optim.Adamax.step
+    steps = []
+    def observe(optimizer, *args, **kwargs):
+        steps.append([w.grad.detach().clone() for g in optimizer.param_groups for w in g["params"]])
+        return actual_step(optimizer,*args,**kwargs)
+    monkeypatch.setattr(torch.optim.Adamax,"step",observe)
+    for interval in (0, 3):
+        params = _params("bptt",bits)
+        params.update(epochs=4, batch_size=2, train_eval_interval=0,
+                      evaluation_metric="expected_accuracy", random_tie_breaking=True,
+                      reg_spikes=.0015, reg_neurons=.01,
+                      gradient_sample_interval=interval)
+        history = {}
+        steps.clear()
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(7)
+            losses, accuracy, best, _, _ = training.build_and_train(
+                params, train_set,test_set,resume_weights=_weights(),
+                ds_validation=val_set,metric_history=history)
+        results.append((losses,accuracy,training.save_weights(best),list(steps),history))
+    a,b=results
+    np.testing.assert_array_equal(a[0],b[0])
+    np.testing.assert_array_equal(a[1],b[1])
+    for key in a[2]:
+        np.testing.assert_array_equal(a[2][key],b[2][key])
+    assert len(a[3])==len(b[3])==8
+    for step_a,step_b in zip(a[3],b[3]):
+        for ga,gb in zip(step_a,step_b):
+            torch.testing.assert_close(ga,gb,rtol=0,atol=0)
+    for key in a[4]:
+        if not key.startswith("timing_"):
+            np.testing.assert_equal(a[4][key],b[4][key])
+    hist=b[4]
+    assert hist["gradient_sampled"]==[True,False,True,True]
+    assert "gradient_sampled" not in a[4]
+    mask=np.array(hist["gradient_sampled"])
+    assert np.isnan(np.asarray(hist["gradient_batch_index"])[~mask]).all()
+    assert np.asarray(hist["gradient_batch_index"])[mask].tolist()==[1,1,1]
+    assert np.asarray(hist["gradient_batch_size"])[mask].tolist()==[2,2,2]
+    assert np.isnan(hist["gradient_recurrent_total_l2_norm"]).all()
+    for matrix in ("input","output"):
+        total=np.asarray(hist[f"gradient_{matrix}_total_l2_norm"])[mask]
+        residual=np.asarray(hist[f"gradient_{matrix}_sum_residual_l2_norm"])[mask]
+        assert np.all(residual <= 1e-10 + 1e-8 * total)
+    assert np.asarray(hist["gradient_output_l2_l2_norm"])[mask].tolist()==[0,0,0]
+
+
+def test_gradient_telemetry_rejects_eprop(cpu_loaders):
+    params=_params("bellec",None)
+    params["gradient_sample_interval"]=1
+    with pytest.raises(ValueError,match="requires BPTT"):
+        training.build_and_train(params,_dataset(),_dataset(),resume_weights=_weights(),
+                                 ds_validation=_dataset(),metric_history={})

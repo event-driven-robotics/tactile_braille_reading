@@ -205,7 +205,7 @@ def test_gradient_scalar_export_does_not_expose_raw_arrays(tmp_path):
     plan["fixed_parameters"]["gradient_sample_interval"]=5
     (run/"experiment_plan.json").write_text(json.dumps(plan))
     np.savez(folder/"braille_reading_rsnn_12_rep_1.npz",repetition=1,
-             acc_validation=[1/3,.38,.45],gradient_sample_interval=5,
+             loss_train=[2.,1.8,1.7],acc_validation=[1/3,.38,.45],gradient_sample_interval=5,
              gradient_sampled=[True,False,True],
              gradient_input_classification_l2_norm=[1.,np.nan,2.],
              gradient_input_classification_l2_cosine=[-.5,np.nan,np.nan],

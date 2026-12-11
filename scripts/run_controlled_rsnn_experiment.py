@@ -34,6 +34,8 @@ def parse_arguments(argv=None):
     parser.add_argument("--nb-hidden", type=int, default=12)
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--quantize-weights", type=int, default=8)
+    parser.add_argument("--validation-samples", action="store_true",
+                        help="Opt-in per-sample validation scores and diagnostics")
     parser.add_argument("--weight-telemetry", action="store_true",
                         help="Opt-in epoch master/effective weight-change diagnostics")
     parser.add_argument("--train-eval-interval", type=int, default=5,
@@ -118,6 +120,7 @@ def build_plan(args):
         "batch_size": args.batch_size, "quantize_weights": args.quantize_weights,
         "reg_spikes": args.reg_spikes, "evaluation_metric": "expected_accuracy",
         "train_eval_interval": args.train_eval_interval, "weight_telemetry": args.weight_telemetry,
+        "validation_samples": args.validation_samples,
         "random_tie_breaking": True, "early_stop_epochs": 0, "validation": True,
         "eprop": False, "linear_decay": True, "lower_bound": -1.0,
         "save_artifacts_for": "none", "cuda": not args.cpu,

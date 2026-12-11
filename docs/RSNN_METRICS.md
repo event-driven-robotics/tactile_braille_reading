@@ -119,6 +119,20 @@ Enable `--weight-telemetry` with ordinary training, controlled grids or learning
 
 The first reference is the initialized weights; later references are the preceding epoch-end values. Effective values use the actual fixed symmetric software quantizer, not nominal integer codes. When quantization is disabled, effective fields are unavailable. This is net epoch-to-epoch change, not total within-epoch movement or gradient magnitude. Master weights may change without crossing a quantization boundary; effective values can also change and return within an epoch without appearing in the net delta. No extra inference or gradients, one small scalar host transfer per enabled epoch, O(number of weights) previous snapshots. A first six-epoch GPU pilot verified the fields and identical observed learning trajectories, but a precise overhead estimate needs repeats. Do not infer convergence or activate early stopping solely from unchanged weights.
 
+## Optional component-gradient telemetry
+
+`--gradient-sample-interval N` (default 0, BPTT only) measures the first
+actual optimization batch of epoch 1, multiples of N and the final scheduled
+epoch. For input/recurrent/output master tensors, it records coefficient-weighted
+classification, L1 and L2 gradient norms, actual total norm, pairwise cosine
+similarities and the residual of the component sum versus normal backward.
+Frozen matrices, undefined zero-norm cosines and unsampled epochs are missing.
+Zero-weight or disconnected terms on trainable matrices are zero. Up to three
+extra backward traversals; original optimizer gradient remains authoritative.
+See the [complete gradient reference](gradient_diagnostics.md) for all field
+definitions, costs and interpretation. Raw gradient norms are not Adamax
+update magnitudes.
+
 ## Timing, identities and artifacts
 
 | Field / artifact | Scope |

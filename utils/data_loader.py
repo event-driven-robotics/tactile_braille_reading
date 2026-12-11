@@ -366,6 +366,9 @@ def load_and_extract(params: dict, file_name: str, letter_written: list) -> tupl
         digest.update(tag)
         digest.update(np.sort(indices).astype('<i8', copy=False).tobytes())
     params['split_fingerprint'] = 'filtered-membership-v1:' + digest.hexdigest()
+    if ds_validation is not None and params.get('validation_samples', False):
+        # Preserve loader order without changing TensorDataset's (x, y) interface.
+        ds_validation.validation_sample_ids = validation_ids.tolist()
 
     if params['debug']:
         print(f"\n=== Label Distribution After Split ===")

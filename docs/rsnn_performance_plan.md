@@ -14,8 +14,8 @@ Reduce end-to-end training time and memory consumption of the existing framework
 | ID | Status | Work item | Exit evidence |
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
-| P1 | Static audit documented; review and remaining checks pending | Inventory and mathematical specification | Complete parser/implementation/test crosswalk; independent equations, intended semantics, supported combinations and unresolved questions |
-| P2 | Blocked by P1 approval | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
+| P2 | Awaiting approval of legacy-only evidence protocol | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -28,7 +28,7 @@ Stages may be revisited. Each optimization has its own approval checkpoint befor
 
 ## P1: inventory and scientific review
 
-See [P1 static audit and candidate mathematical specification](rsnn_performance_p1_audit.md). Findings A01–A26 are source-derived discrepancies, modelling decisions and hypotheses, not measured outcomes. P0 explicitly approved. P1 remains documentation-only; no R1 promotion.
+See [P1 static audit and candidate mathematical specification](rsnn_performance_p1_audit.md). Findings A01–A26 are source-derived discrepancies, modelling decisions and hypotheses, not measured outcomes. P0 explicitly approved. P1 initial audit accepted and closed with user-confirmed requirements S01–S09 in section 9 of the audit. Remaining detailed static coverage is assigned to relevant P2 case preparation; no exhaustive verification or R1 promotion.
 
 Start at scripts/braille_reading_rsnn.py (parse_arguments), utils/neuron_models.py, utils/snn.py, utils/train_snn.py, utils/validate_snn.py, classification_metrics, data loading, telemetry, HPO backbone and controlled runner. Read tests and developer/metric plans. Map each argument and non-CLI parameter to actual call paths, defaults, valid combinations, rejected combinations, output contracts, tests, and an independent expected-behavior source. Confirm CLI/runner defaults separately; do not assume advertised support works.
 
@@ -44,6 +44,8 @@ Initial inventory (not yet verified exhaustively):
 Independent oracle design: write equations and hand-computable small examples before inspecting corresponding legacy outputs where feasible; include boundary thresholds, noise-disabled and injected-noise cases, refractory off-by-one, signed decay crossing zero, synaptic integration order, self-connection exclusion, reset gradient, tie handling, batch duplication, quantizer endpoints and half steps, finite precision and frozen matrices. For surrogate gradients compare the explicitly defined derivative, not finite differences of hard spikes. For e-prop compare independent eligibility-trace derivations and tiny worked examples, not assume equality to BPTT. Record references and distinguish intended behavior from observed behavior. Audit existing tests for circular expectations.
 
 ## P2: evidence protocol
+
+Before executing each case, finish its remaining static test-body, encoding/source or hardware-export consumer inspection as appropriate. Record expected vs observed L0 outcomes separately, including failures. User-confirmed requirements S01–S09 guide oracle design; sampled-threshold soft reset is tentative, e-prop normalization and nonpositive Gaussian tails require case review, refractory semantics and binning policy remain deferred. Prioritize zero-noise/copy RNG and e-prop graph overhead, then monotone linear leak, clamp eligibility, realized-threshold surrogate and binning. All measurements precede production fixes. P2 authorization must cover only benchmark/oracle harness work and approved execution, not modifications to model behavior.
 
 Keep L0 immutable; use separate checkout/worktree or equivalent revision-pinned environment when approved. A proposed correction/optimization must have relevant L0 and immediate approved-reference measurements under the same protocol; if L0 fails, record failure instead of inventing a baseline. If an earlier result is reused, prove matching configuration and environment. If correctness changed, present L0-to-corrected and corrected-to-optimized comparisons separately, and identify non-equivalent workloads rather than computing misleading speed ratios.
 
@@ -107,4 +109,6 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User explicitly approved P0 and authorized deep P1 audit. P1 report committed at d5c7f28325b54b667d2fc4c38e498941c4603dc4, with follow-up A25–A26 in the subsequent documentation commit. Independent equations, hand examples, functional crosswalk, test gap analysis and 26 findings recorded. No tests or benchmarks executed; no code changes.
 
-**Next action:** review P1 findings and model semantics; finish remaining downstream consumer/test-body checks where needed (ReckOn preprint figures 3–4 now reviewed). Agree the P2 legacy-only oracle and profiling plan before implementing or running anything. P2 remains blocked pending P1 review/approval; no gold standard approved.
+- 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
+
+**Next action:** approve a scoped P2 legacy-only oracle/profiling harness and measurement protocol, then implement the harness and run approved cases in isolated environments. Until P2 is explicitly authorized, documentation only. P3 fixes remain separately gated.

@@ -611,15 +611,16 @@ def main(argv=None):
         print(json.dumps(export_research(run,args.research_zip),indent=2))
         return
     plan, conditions, rows, issues = collect(run)
-    print(f"{'Trial':<12} {'GPU':<4} {'Status':<10} {'Epochs':<9} {'s/batch':>8} {'s/epoch':>8} {'Val %':>8} {'ETA h':>8}")
+    print(f"{'Trial':<12} {'GPU':<4} {'Status':<10} {'Epochs':<9} {'s/batch':>8} {'s/epoch':>8} {'Val %':>8} {'ETA min':>8}")
     def fmt(x):
         return "-" if x is None else f"{x:.2f}"
     for c in conditions:
         v = c["latest_validation"]
+        eta_hours = c["remaining_hours_at_current_rate"]
         print(f"{c['trial_id']:<12} {str(c['gpu'] or '-'):<4} {c['status']:<10} "
               f"{c['completed_epochs']}/{c['planned_epochs']:<6} {fmt(c['seconds_per_batch']):>8} "
               f"{fmt(c['seconds_per_epoch']):>8} {fmt(100*v if v is not None else None):>8} "
-              f"{fmt(c['remaining_hours_at_current_rate']):>8}")
+              f"{fmt(60 * eta_hours if eta_hours is not None else None):>8}")
     print(f"Progress: {len(rows)}/{plan['planned_epochs']} epochs")
     rates = throughput(rows,args.window_minutes)
     print(f"Observed epochs/min over last {args.window_minutes:g} min: {rates}; total={sum(rates.values()):.2f}")

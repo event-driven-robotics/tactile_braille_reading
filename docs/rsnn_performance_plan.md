@@ -13,8 +13,8 @@ Reduce end-to-end training time and memory consumption of the existing framework
 
 | ID | Status | Work item | Exit evidence |
 |---|---|---|---|
-| P0 | Documentation created; review pending | Branch, rules and roadmap | User approves scope and next stage |
-| P1 | Proposed | Inventory and mathematical specification | Complete parser/implementation/test crosswalk; independent equations, intended semantics, supported combinations and unresolved questions |
+| P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
+| P1 | Static audit documented; review and remaining checks pending | Inventory and mathematical specification | Complete parser/implementation/test crosswalk; independent equations, intended semantics, supported combinations and unresolved questions |
 | P2 | Blocked by P1 approval | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
@@ -27,6 +27,8 @@ Reduce end-to-end training time and memory consumption of the existing framework
 Stages may be revisited. Each optimization has its own approval checkpoint before acceptance. A newly discovered defect can invalidate an approved reference; stop affected comparisons, document and re-approve a corrected version. P3 may conclude that no fixes are needed, but must still be reviewed.
 
 ## P1: inventory and scientific review
+
+See [P1 static audit and candidate mathematical specification](rsnn_performance_p1_audit.md). Findings A01–A26 are source-derived discrepancies, modelling decisions and hypotheses, not measured outcomes. P0 explicitly approved. P1 remains documentation-only; no R1 promotion.
 
 Start at scripts/braille_reading_rsnn.py (parse_arguments), utils/neuron_models.py, utils/snn.py, utils/train_snn.py, utils/validate_snn.py, classification_metrics, data loading, telemetry, HPO backbone and controlled runner. Read tests and developer/metric plans. Map each argument and non-CLI parameter to actual call paths, defaults, valid combinations, rejected combinations, output contracts, tests, and an independent expected-behavior source. Confirm CLI/runner defaults separately; do not assume advertised support works.
 
@@ -103,4 +105,6 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 - 2026-12-11: Branch created from current main at L0. AGENTS.md committed at 629580f57b56d81e862b27bc27bb3ebcef0a77cf. Existing developer and metrics plans consulted; no changes to them or other branches.
 - Proposed workload, branch name, stage numbering, candidate order and artifact protocol are planning decisions subject to review. No profiling, correctness testing, benchmark execution, code modification or reference approval has occurred.
 
-**Next action:** review P0 documentation with user, then obtain approval to carry out P1 static audit and independent mathematical specification. Do not begin P2 or change code yet.
+- 2026-12-11: User explicitly approved P0 and authorized deep P1 audit. P1 report committed at d5c7f28325b54b667d2fc4c38e498941c4603dc4, with follow-up A25–A26 in the subsequent documentation commit. Independent equations, hand examples, functional crosswalk, test gap analysis and 26 findings recorded. No tests or benchmarks executed; no code changes.
+
+**Next action:** review P1 findings and model semantics; finish open literature/consumer/test-body checks where needed. Agree the P2 legacy-only oracle and profiling plan before implementing or running anything. P2 remains blocked pending P1 review/approval; no gold standard approved.

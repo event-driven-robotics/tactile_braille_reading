@@ -1,17 +1,20 @@
-# RSNN research export schema v1 (draft for adapter coordination)
+# RSNN research export schema v1
+
+User-facing workflow: [research guide](RSNN_RESEARCH_GUIDE.md). Variable semantics: [metrics reference](RSNN_METRICS.md). Schema v1 has been exercised on live and final controlled pilot archives and new GPU benchmark archives. Compatibility with the separate early-stopping adapter remains a coordination task.
 
 ## Usage
 
-Keep the active experiment checkout unchanged. Retrieve the monitor alone from the diagnostics branch, and run it using the repository's existing NumPy environment:
+Keep the active experiment checkout unchanged. Retrieve the monitor alone from a reviewed revision containing the exporter (use a reviewed feature commit if the tools are not in main), and run it using the repository's existing NumPy environment:
 
 ```bash
 git fetch origin
-git show origin/feature/rsnn-metric-diagnostics:scripts/monitor_controlled_rsnn.py > /tmp/monitor_controlled_rsnn.py
-RUN=results/controlled_rsnn_20261210_112212_827979_545064
+TOOL_SHA=$(git rev-parse origin/main)
+git show "$TOOL_SHA":scripts/monitor_controlled_rsnn.py > /tmp/monitor_controlled_rsnn.py
+RUN=results/controlled_rsnn_YOUR_RUN_ID
 python /tmp/monitor_controlled_rsnn.py "$RUN" --research-zip "/tmp/rsnn_research_$(date +%Y%m%d_%H%M%S).zip"
 ```
 
-This new flag does not change the existing watch/CSV/plot interface. Point it at the original controlled grid root, ordinary result directory, or grouped learning-rate HPO result root. Export destination must not already exist or be inside the result root. The command needs NumPy for NPZ histories, but does not import training, torch or NNI. No extra inference. The archive is a best-effort live snapshot, not an atomic transaction spanning all workers. Export IDs must be preserved across snapshots; use the same original experiment root name and scope. No automatic import/merge into the early-stopping branch has been performed.
+Replace the example RUN with the actual results directory. This flag does not change the existing watch/CSV/plot interface. Point it at the original controlled grid root, ordinary result directory, or grouped learning-rate HPO result root. Export destination must not already exist or be inside the result root. The command needs NumPy for NPZ histories, but does not import training, torch or NNI. No extra inference. The archive is a best-effort live snapshot, not an atomic transaction spanning all workers. Export IDs must be preserved across snapshots; use the same original experiment root name and scope. The export itself never imports or merges into the early-stopping branch.
 
 ## Members
 
@@ -65,7 +68,11 @@ Actual training entry points now capture Git HEAD, dirty status (including untra
 
 Schema v4 is extended additively: existing fields retain their definitions. Per-class NLL (loss_classification_per_class) is mean score NLL among examples of that class; margin_median_per_class and margin_positive_fraction_per_class are class-specific; margin_p10/p25 use NumPy's default linear percentile of true-class minus strongest competitor score. Prefixes train_online_, train_epoch_, validation_ retain their meanings; missing classes NaN in NPZ/null in JSON. These derive from the same existing detached sample statistics, no new network pass or objective.
 
-Optional --weight-telemetry records 12 scalar fields per epoch, weight_{input,recurrent,output}_{master_relative_l2_change,master_mean_abs_change,effective_changed_fraction,effective_mean_abs_change}. Epoch 1 reference is initialized master and effective weights; later reference is previous epoch end. Relative norm is ||delta||2/||previous||2 (null when denominator zero); absolute means are elementwise; effective comparison uses the actual quantize_weight fixed symmetric grid (no dynamic scale) and representable forward values, not nominal integer codes. This distinction matters at high bit widths. Quantized-only fields are null when unquantized. Disabled by default, including HPO. No extra forward, gradients or random draws; one scalar host transfer per enabled epoch. Persistent state is O(W) master copy, plus O(W) effective copy when quantized (16 W bytes at float64; temporary current/delta arrays add more). For 1,000 weights that is about 16 kB retained, plus temporaries; actual wall-time and memory overhead need a matched benchmark before routine enabling. No stop decision follows from unchanged forward weights.
+Optional --weight-telemetry records 12 scalar fields per epoch, weight_{input,recurrent,output}_{master_relative_l2_change,master_mean_abs_change,effective_changed_fraction,effective_mean_abs_change}. Epoch 1 reference is initialized master and effective weights; later reference is previous epoch end. Relative norm is ||delta||2/||previous||2 (null when denominator zero); absolute means are elementwise; effective comparison uses the actual quantize_weight fixed symmetric grid (no dynamic scale) and representable forward values, not nominal integer codes. This distinction matters at high bit widths. Quantized-only fields are null when unquantized. Disabled by default, including HPO. No extra forward, gradients or random draws; one scalar host transfer per enabled epoch. Persistent state is O(W) master copy, plus O(W) effective copy when quantized (16 W bytes at float64; temporary current/delta arrays add more). For 1,000 weights that is about 16 kB retained, plus temporaries; the first matched six-epoch GPU benchmark verified collection and identical observed learning trajectories, but a precise overhead estimate requires repeated measurements before routine enabling. No stop decision follows from unchanged forward weights.
+
+## Controlled-grid analysis and benchmark consumers
+
+The strict `scripts/analyze_controlled_rsnn.py` consumer validates a controlled expected-accuracy grid archive and emits derived condition, repetition, per-class, paired-contrast and curve CSVs plus summary.json. It requires exact full budgets and necessary metric semantics; `--allow-incomplete` permits exploratory analysis without overall ranking. It is not a generic NNI or ordinary-run analyzer. Keep the original ZIP as canonical evidence. `scripts/run_rsnn_benchmarks.py` uses the exporter for each completed benchmark arm and packages its nested archive in benchmark_report.zip with measured timing and GPU samples; raw logs and test outcomes are excluded. GPU process observations may contain local process names and PIDs. See the [research guide](RSNN_RESEARCH_GUIDE.md) for executable examples and interpretation.
 
 ## Deferred instrumentation
 

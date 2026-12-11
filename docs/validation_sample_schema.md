@@ -1,6 +1,6 @@
 # Validation-sample companion schema v1
 
-Status: opt-in implementation on the research follow-up branch; CPU regression and real-workstation verification tracked in the [research progress tracker](rsnn_research_followup_plan.md). Consumer agreement with the separate early-stopping workstream remains open. This contract does **not** change the six members, version or required fields of the [aggregate research ZIP](research_export_schema.md). The aggregate archive adds only optional validation_samples provenance. Do not mix the companion data into the older adapter without explicit version/consumer validation.
+Status: opt-in implementation on the research follow-up branch; CPU regression and first matched real-GPU smoke verified. All 720 observations were valid, and aggregate learning histories matched exactly. The companion was 15,956 bytes compressed (61,303 bytes uncompressed JSONL); measured validation time increased by 0.19 s/epoch in one sequential pair. Precise causal overhead and peak memory are not established. See the [research progress tracker](rsnn_research_followup_plan.md) for detailed evidence. Consumer agreement with the separate early-stopping workstream remains open. This contract does **not** change the six members, version or required fields of the [aggregate research ZIP](research_export_schema.md). The aggregate archive adds only optional validation_samples provenance. Do not mix the companion data into the older adapter without explicit version/consumer validation.
 
 ## Scope and identity
 

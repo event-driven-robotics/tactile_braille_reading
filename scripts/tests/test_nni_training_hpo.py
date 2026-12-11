@@ -226,6 +226,7 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                     overrides={"epochs": 2, "max_time": 8, "selected_channels": [0],
                                "batch_size": 5, "cuda": False, "letters": ["G", "H", "I"],
                                "evaluation_metric": evaluation_metric, "validation_samples": capture_samples,
+                               "reg_spikes": .015 if trial == "a" else 0., "reg_neurons": .003,
                                "train_eval_interval": 0 if eprop_mode == "bellec" else (1 if evaluation_metric == "legacy_accuracy" else 5),
                                "eprop": eprop_mode is not None, "eprop_mode": eprop_mode or "frenkel",
                                "linear_decay": eprop_mode is None, "synapse": False,
@@ -271,6 +272,10 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                         assert rows[0]["train_epoch_evaluated"] == bool(mask[0])
                         assert rows[0]["acc_train"] == pytest.approx(metrics["acc_train"][0])
                         assert rows[0]["acc_validation"] == pytest.approx(metrics["acc_validation"][0])
+                        assert rows[0]["reg_spikes_coefficient"] == float(metrics["reg_spikes_coefficient"]) == (.015 if trial == "a" else 0.)
+                        assert rows[0]["reg_neurons_coefficient"] == float(metrics["reg_neurons_coefficient"]) == .003
+                        assert rows[0]["classification_window_steps"] == int(metrics["classification_window_steps"])
+                        assert json.loads((file.parent/"experiment_parameters.json").read_text())["reg_spikes"] == (.015 if trial == "a" else 0.)
                         assert "test_accuracy" not in rows[0]
                         sample_path = file.parent / f"validation_samples_rep_{int(metrics['repetition']):03d}.jsonl"
                         if capture_samples:

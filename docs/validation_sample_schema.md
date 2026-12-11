@@ -54,6 +54,7 @@ Send both original ZIPs together. The original aggregate archive is canonical fo
 | sample_selected_final.csv | Per repetition/sample at selected and final epochs, expected correctness, NLL, margin, activity, scores, exact maximum tie classes |
 | expected_confusion.csv | Per repetition/phase/true/predicted class: expected count and row-normalized fraction (null when class absent) |
 | sample_across_seeds.csv | Per condition/split/sample/phase: seed count, mean expected correctness, number of seeds with zero or unique-correct result, mean/min margin and mean NLL |
+| sample_spike_summary.csv | Full-window BPTT only: selected/final hidden, output and total spike means, total p50/p90/p95, by class and expected-correctness category |
 | summary.json | Coverage, checksums and interpretation limitations |
 
 Expected confusion assigns 1/k of a sample to each of k maximum-score classes, including incorrect-only ties and all-zero scores. Rows sum to class count before normalization; diagonal expected fractions reproduce per-class expected accuracy. It is not a discrete sampled confusion matrix. A sample with repeated negative margins and zero expected correctness across seeds deserves investigation, but repeated epoch observations of the same sample are not independent statistical replicates. Use validation diagnostics to guide follow-up research, not to infer unbiased test performance.

@@ -2,7 +2,7 @@
 
 Updated: 2026-12-11 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **none**. Current authorization: P2a–P2c closed; D01–D11 approved; P2d e-prop correctness and graph/memory diagnostics on laptop WSL.
+Approved reference: **none**. Current authorization: P2a–P2d closed; D01–D17 approved; P2e data loading, encoder compatibility and temporal discretization diagnostics on laptop WSL.
 Read [AGENTS.md](../AGENTS.md) before proceeding. No production changes, no remote workstation jobs, no merge.
 
 ## Objective
@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d initial measurement objectives complete, including epoch RNG isolation; policy and closure review pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e diagnostics authorized, initial measurements pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** review D12–D17 and publication-alignment scope, then explicitly authorize P2d closure/P2e. P2f–P2g and P3 remain gated.
+**Next action:** execute P2e synthetic data/encoder/split diagnostics on CPU; review historical schema provenance before proposing data corrections. P2f–P2g and P3 remain gated.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -332,3 +332,31 @@ Proposed D12 pre-clamp eligibility gate, D13 no-grad e-prop, D14 omit frozen gra
 ### P2d copy RNG isolation results (2026-12-11)
 
 [Checkpoint-copy RNG isolation evidence](rsnn_performance_p2d_copy_rng_results.md), commit 9705bf4. Both COMPLETE, eight training cases, 32 updates. Reuploaded W1/paper/train archives match prior archive and member SHA256 checksums exactly (duplicates, not independent samples). All 16 copies preserve weight hashes; all eight isolated copies restore exact observed CPU/active CUDA RNG hashes. CPU copy consumes CPU RNG, CUDA copy consumes CUDA RNG. CPU legacy epoch-two batch order differs from all other arms; isolated CPU matches CUDA across all four batches, targets, CPU RNG and hidden spikes in both modes. Max matched gradient abs differences 2.842e-13 Bellec/3.411e-13 Frenkel; master <=6.662e-16; loss <=3.56e-15, accuracy histories exact. Causal intervention confirms A06/A23 mechanism in fixture, distinct from A27; supports D05/D07 already approved. No production correction. Initial P2d measurements complete; D12–D16 and D17 normalization still pending. D17 candidate nominal width/amplitude centered at realized threshold avoids singularity while preserving Gaussian draws; differs from sampled-relative width and requires user decision and tests. Paper-forward/HDL scope remains unresolved, no claim of chip equivalence. P2d not closed, no P2e/P3 or R1 approval. No new runs required before policy review.
+
+
+### P2d approval and P2e authorization (2026-12-11)
+
+User explicitly approved D12–D17 and continuation. P2d closed at initial synthetic measurement scope; published learning-rule algebra verified, no chip-exact ReckOn or complete paper-forward reproduction claim. D15 requires explicit distinction rather than permission to ignore clamp/reset derivatives. Approved policies:
+
+| ID | Approved policy |
+|---|---|
+| D12 | Pre-clamp derivative gates the entire local eligibility update in both e-prop modes, including the direct input term (D11). |
+| D13 | Disable unnecessary autograd during e-prop forward/manual gradient/update; preserve BPTT graph and verify parity. |
+| D14 | Skip frozen gradient computation/accumulation while retaining fixed weights in forward and learning signal. |
+| D15 | Explicitly distinguish neuron-factorized Frenkel (compatible shared soft-reset eligibility) from extended reset/clamp-aware Frenkel; preserve Bellec filtering versus Frenkel instantaneous hidden update. |
+| D16 | Initially retain batch/time gradient summation and per-layer multipliers; normalization separate. |
+| D17 | Center triangular surrogate on realized Gaussian threshold theta_t with fixed nominal positive width theta_0: max(0,1-abs(v-theta_t)/theta_0). Bellec amplitude .3/theta_0, Frenkel gamma; retain refractory gate and Gaussian distribution including nonpositive draws. Supersedes sampled-relative width/amplitude proposal; validate near-zero and negative sample cases before/after in P3. |
+
+No P3 correction or R1 approval. Supplement/HDL not exhaustively audited; do not describe software as chip-exact, and separately scope such reproduction if needed. No accepted speedup.
+
+P2e [protocol and source crosswalk](rsnn_performance_p2e_protocol.md), commit 9a5c274; AGENTS authorization 942503e. A05 differing allocation/simulation/filter lengths, asymmetric time rounding and unchecked negative/late indices. New A28 encoder/loader channel-base incompatibility: current RA-I and SA-II zero-based IDs preserved by producer, loader subtracts one. Historical file base/provenance unknown; do not infer actual historical impact from current source. A29 modern sigma-delta ON_spikes/OFF_spikes vs legacy nested events schema, and current producer empty stream shape (0,) vs loader Nx2 indexing. Existing one-taxel test uses one-based IDs, even 8ms/1ms and safe interior events. A17 validation/zip truncation, A18 source/session provenance and membership fingerprint limitations, A15 delayed_output overwritten. Preserve original data and no real test-set access. Candidate half-open floor and nearest-even policies not approved. New isolated `scripts/research/rsnn_data_probe.py` commits 5d29cb1/1472785. Synthetic CPU-only boundary/schema cases, actual NNI encoder integration from generated raw DataFrame, silent producer and unique trial-ID split tests for both validation modes. Report expected legacy exceptions as observations, no production fallback. One descriptive loader time per case, no speedup; later repeated matched measurements before corrections. Static review only, not executed here. Commands:
+
+```bash
+git pull --ff-only
+poetry run python scripts/research/rsnn_data_probe.py --output /tmp/rsnn_p2e_initial.json
+zip -j /tmp/rsnn_p2e_initial.zip /tmp/rsnn_p2e_initial.json
+mkdir -p results/rsnn_performance/p2e
+cp --update=none /tmp/rsnn_p2e_initial.json /tmp/rsnn_p2e_initial.zip results/rsnn_performance/p2e/
+```
+
+P2e remains active. Before closure review historical trusted schema/base provenance and intended time origin/bin policy, input validation, split identity and group-level independence. No claims of actual group leakage or historical training invalidity. No P2f/P3 authorization or R1. All production code unchanged.

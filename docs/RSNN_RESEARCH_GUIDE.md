@@ -56,9 +56,9 @@ The example RUN must be replaced with the actual directory. Ctrl+C stops watch, 
 | s/batch | Recent median batch interval, including host and data loading effects |
 | s/epoch | Recent median epoch duration, measured when available or estimated from logs |
 | Val % | Latest observed configured validation accuracy, not the condition objective |
-| ETA h | Remaining condition epochs at the recent rate, not full scheduler makespan |
+| ETA min | Estimated remaining minutes for the condition at the recent epoch rate, not full scheduler makespan |
 
-ETA is unavailable for queued conditions without a rate, and does not include all setup/finalization/queue overhead. A fixed rolling observation window can understate current throughput during startup or after the last epoch. Inspect the final grid timing for actual end-to-end throughput. A single nvidia-smi snapshot is not a continuous utilization measurement.
+The display uses minutes; the existing exported field `remaining_hours_at_current_rate` retains hours for compatibility. ETA is unavailable for queued conditions without a rate, and does not include all setup/finalization/queue overhead. A fixed rolling observation window can understate current throughput during startup or after the last epoch. Inspect the final grid timing for actual end-to-end throughput. A single nvidia-smi snapshot is not a continuous utilization measurement.
 
 If a newer monitor is needed, obtain it from a reviewed Git revision without changing the training checkout:
 

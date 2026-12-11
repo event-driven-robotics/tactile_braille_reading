@@ -15,6 +15,7 @@ Documentation:
 - [RSNN research guide](docs/RSNN_RESEARCH_GUIDE.md): controlled experiments, live monitoring, offline analysis, interpretation and performance benchmarks.
 - [Metrics and variable reference](docs/RSNN_METRICS.md): scores, ties, losses, accuracy aggregation, class diagnostics, weight telemetry and timing.
 - [Research export schema](docs/research_export_schema.md): portable validation/training-only archives, provenance and compatibility.
+- [Validation-sample companion schema](docs/validation_sample_schema.md): opt-in sample scores, persistent errors and fractional confusion analysis.
 - [Developer guide](docs/DEVELOPER_GUIDE.md): implementation and testing.
 - [Research progress tracker](docs/rsnn_research_followup_plan.md): dated pilot results, decisions and ongoing work.
 
@@ -331,6 +332,7 @@ is additionally zero on refractory steps.
 | `--reg_neurons <float>` | `0.001` | L2 coefficient for squared batch-mean hidden spike counts per neuron. |
 | `--quantize_weights [BITS]` | `None` | Symmetric weight quantization, 1-64 bits (1 is binary); bare flag selects 8. |
 | `--weight-telemetry` | off | Record epoch-to-epoch master and effective quantized weight changes for each weight matrix. |
+| `--validation-samples` | off | Record per-epoch validation scores, stable split-scoped sample IDs and diagnostics; requires expected-accuracy validation training. |
 
 **Hidden-spike regularization (BPTT).** With hidden spike counts
 \(n_{ih}\) summed over the full sequence, L1 is the mean of \(n_{ih}\)
@@ -464,6 +466,7 @@ Important files include:
 - `results/<run_id>/braille_reading_rsnn_*_rep_*.npz`
 - `results/<run_id>/epoch_metrics_rep_NNN.jsonl` (incremental training/validation history)
 - `results/<run_id>/repetition_timing_NNN.json` (measured repetition phase timing)
+- `results/<run_id>/validation_samples_rep_NNN.jsonl` (only with `--validation-samples`)
 - `models/<run_id>/best_model_*_rep_*.pt`, when artifact saving is enabled
 - `results/<run_id>/best_model_weights_*_rep_*.npz`, when artifact saving is enabled
 - `results/<run_id>/best_model_traces_*_rep_*.npz`, when trace saving is enabled
@@ -651,6 +654,20 @@ changes once per epoch, without extra inference. It is disabled by default. A fi
 and unchanged observed validation/loss curves; repeated measurements are
 needed to quantify overhead precisely. HPO retains training-evaluation
 interval 0, research interval 5. No stopping policy is implemented here.
+
+### Optional per-sample validation analysis
+
+For a research grid, add `--validation-samples` to the controlled runner.
+The flag is off by default; it records only the existing epoch-end validation
+pass, without extra inference or random predictions. It retains all class
+scores, expected correctness, margins, NLL and hidden activity per sample.
+For a complete opt-in controlled BPTT grid, first create the standard research
+ZIP, then use `scripts/analyze_validation_samples.py export` and `analyze` to
+create a linked companion ZIP and offline sample persistence, cross-seed and
+fractional expected-confusion CSVs. See [the companion schema](docs/validation_sample_schema.md)
+for exact commands and interpretation. The aggregate research archive retains
+its original member layout; no sample-dependent stopping policy is implemented.
+Real-workstation overhead and early-stopping adapter acceptance remain to be verified.
 
 ### Performance benchmarks
 

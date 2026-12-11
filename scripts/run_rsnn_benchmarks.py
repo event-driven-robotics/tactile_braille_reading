@@ -150,6 +150,8 @@ def prepare_arm(arm, dataset, pilot):
     require(planned["fixed_parameters"]["epochs"]>=6, "Benchmark requires >=6 epochs")
     name = arm["arm"]
     fixed = planned["fixed_parameters"]
+    require(not fixed.get("validation_samples") and not fixed.get("gradient_sample_interval"),
+            "Cadence/concurrency benchmarks exclude sample and gradient instrumentation")
     if name in STAGES["cadence"]:
         interval = 0 if name=="enabled" else int(name.split("_")[1])
         require(fixed["train_eval_interval"]==interval and fixed["weight_telemetry"]==(name=="enabled"),

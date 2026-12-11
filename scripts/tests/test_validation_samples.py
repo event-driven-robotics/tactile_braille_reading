@@ -208,5 +208,5 @@ def test_companion_rejects_bad_sample_records(tmp_path,error,match):
 
 def test_capture_is_opt_in(monkeypatch):
     monkeypatch.delenv("CUDA_VISIBLE_DEVICES",raising=False)
-    assert runner.build_plan(runner.parse_arguments(["--cpu"]))["fixed_parameters"]["validation_samples"] is False
-    assert runner.build_plan(runner.parse_arguments(["--cpu","--validation-samples"]))["fixed_parameters"]["validation_samples"] is True
+    assert runner.build_plan(runner.parse_arguments(["--letters","G","H","I","--cpu"]))["fixed_parameters"]["validation_samples"] is False
+    assert runner.build_plan(runner.parse_arguments(["--letters","G","H","I","--cpu","--validation-samples"]))["fixed_parameters"]["validation_samples"] is True

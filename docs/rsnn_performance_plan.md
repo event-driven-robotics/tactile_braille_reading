@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b W1/W2 measured; W3 BPTT, W2 profile and noise-policy follow-up pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b W1/W2/W3 measured; W2 profile and noise-policy follow-up pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** run P2b W3 BPTT and separate W2 BPTT operation profiles on CPU/CUDA; defer e-prop scaling pending allocation investigation. P2c–P2g and P3 remain separately gated; no production edits or reference approval.
+**Next action:** obtain separate W2 BPTT operation profiles on CPU/CUDA; W3 completed. Defer e-prop scaling pending allocation investigation. Save report ZIPs under /tmp, with permanent evidence retained separately. P2c–P2g and P3 remain separately gated; no production edits or reference approval.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -183,3 +183,8 @@ Upload both JSON reports (including errors); keep existing Poetry lock and envir
 ### P2b W2 results (2026-12-11)
 
 [Detailed W2 report](rsnn_performance_p2b_w2.md), commit 656d726b046425f6c0851ff7fe498bfddc21d763. Both COMPLETE, zero exceptions, 40 measured BPTT updates and 48 repeated oracle cases. First-pair snapshots exact within device, all 20 paired losses equal, gradients finite; CPU RNG differs in every pair. Median total zero/None CPU 100.775/89.322 ms, CUDA 625.640/577.779 ms; paired median saving 12.854/46.004 ms, faster pairs 9/10 CPU and 6/10 CUDA. Variable measurements, no accepted speedup. CUDA pre-update and peak allocation constant 17.007/21.562 MiB. A27 reproduced with smaller relative L2 discrepancy (.003823%, .002906%, .000095% for input/recurrent/output gradients); hidden/output spike hashes and loss equal, membrane hashes differ. Different W1/W2 fixtures, no inference that larger workloads fix A27. W3 BPTT and separate W2 profiling may proceed within P2b; commands in report. E-prop scaling remains deferred; P2c–P2g, production corrections and R1 gated. P2b remains open for noisy two-layer sampling/replay, selected-model/reload path, RNG and reset policy review. No production changes.
+
+
+### P2b W3 results (2026-12-11)
+
+[Detailed W3 report](rsnn_performance_p2b_w3.md), commit 966ee7175db7f0fef1e2d8044e4b411a5292de57. Both COMPLETE, 40 measured BPTT updates, no exceptions, matching fixtures across devices, exact within-device first-pair snapshots and all 20 paired losses, differing CPU RNG in every pair. Median total zero/None CPU 442.240/424.266 ms, CUDA 2792.195/2644.685 ms; median paired total savings 11.662/126.344 ms, positive 5/10 and 8/10. Forward median reduction 11.08% CPU and 9.47% CUDA, 9/10 positive pairs both devices; backward medians effectively unchanged in this noisy sample. No accepted speedup. CUDA live allocation constant before/peak 19.257/37.453 MiB. A27 reproduced, relative L2 .086678% input, .118910% recurrent, 5.595e-9% output. W1–W3 regenerate fixtures, no isolated scaling inference. Uploaded ZIP contains W3 reports only, W2 profiles still pending. P2a archive now supplied with poetry.lock checksum (see W3 report). User requested ZIP exports under /tmp; preserve permanent copies. No production changes, no P2b closure or R1 approval.

@@ -329,7 +329,7 @@ is additionally zero on refractory steps.
 | `--train_rec_ff <bool>` | `true` | Train recurrent-layer input weights. |
 | `--train_rec_rec <bool>` | `true` | Train recurrent-layer recurrent weights. |
 | `--train_out_ff <bool>` | `true` | Train readout-layer feed-forward weights. |
-| `--reg_spikes <float>` | `0.0015` | L1 spike regularization coefficient. |
+| `--reg_spikes <float>` | `0.0015` | Linear hidden spike-count penalty, mean over samples and hidden neurons (not a weight norm). |
 | `--reg_neurons <float>` | `0.001` | L2 coefficient for squared batch-mean hidden spike counts per neuron. |
 | `--quantize_weights [BITS]` | `None` | Symmetric weight quantization, 1-64 bits (1 is binary); bare flag selects 8. |
 | `--weight-telemetry` | off | Record epoch-to-epoch master and effective quantized weight changes for each weight matrix. |
@@ -488,7 +488,7 @@ for later analysis.
 
 ### Multiclass training diagnostics (schema v4)
 
-The [metrics and variable reference](docs/RSNN_METRICS.md) defines every diagnostic family, including worked tie examples, units, missingness and historical compatibility. The [research guide](docs/RSNN_RESEARCH_GUIDE.md) explains how to analyze them.
+The [metrics and variable reference](docs/RSNN_METRICS.md) defines every diagnostic family, including worked tie examples, units, missingness and historical compatibility. The [research guide](docs/RSNN_RESEARCH_GUIDE.md) explains how to analyze them. The [accuracy and spike efficiency research plan](docs/rsnn_efficiency_research_plan.md) explains the joint L1/L2 design and deployment-relevant accuracy/spike Pareto objectives.
 
 Loss histories: `loss_train` (total), `loss_train_classification` (NLL),
 `loss_train_reg_spikes` and `loss_train_reg_neurons` (weighted terms),

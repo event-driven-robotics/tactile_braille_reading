@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c diagnostics authorized, initial measurements pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c W1 measured; W2/W3 and dynamics-policy review pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute initial P2c scalar/tangent and matched CPU/CUDA W1–W3 diagnostics; review A04/A27 and refractory/reset/clamp semantics. P2d–P2g and P3 remain separately gated. No production changes or reference approval.
+**Next action:** execute P2c W2/W3 matched CPU/CUDA diagnostics; review A27 mechanism across workloads and refractory/reset/clamp semantics. P2d–P2g and P3 remain separately gated. No production changes or reference approval.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -230,3 +230,8 @@ poetry run python scripts/research/rsnn_dynamics_probe.py --workloads w1 --outpu
 ```
 
 Later `--workloads w2 w3 --output /tmp/rsnn_p2c_w23.json` after W1 review. Zip under /tmp, archive in results/rsnn_performance/p2c. No real data/test evaluation, no production edits, no P2d/P3 authorization. Existing P2a/P2b harnesses have narrow pinned-diff exclusions and may reject subsequent research scripts; do not modify historical harnesses silently. No new approved speedup.
+
+
+### P2c W1 results (2026-12-11)
+
+[Detailed W1 dynamics and numerical divergence report](rsnn_performance_p2c_w1.md), commit 8f9f8273105811d6e0eeeeaa28baf424d7c5c1ff. COMPLETE, no exceptions, 64 tiny cases agree with L0 scalar/tangent oracle (max drive gradient error 4.44e-16), 64 repeat traces exact, 40 final counter checks exact. Saturating candidate differs in 24 linear cases across devices; max voltage .125, drive gradient 2.058438, recurrent gradient 1.391896; no spike differences in tiny fixtures. A04 is forward and gradient correction, not performance-only. A27 W1 mechanism directly observed: hidden sample0/neuron8/t11 opposite near-zero signs (-8.67e-17 CPU,+1.35e-16 CUDA), t12 voltage difference .0333333=2delta, all seven meaningful differences confined to t12..18 in same neuron, hard reset at t18 removes discrepancy. No threshold/clamp gate or spike differences. Gradient relative L2 2.034%/1.490% input/recurrent reproduces prior W1; exponential comparison all voltage and gradient max differences <=9.58e-16. Initial effective weights differ by roundoff despite identical master fixture; no exact kernel attribution. Saturating decay would remove this particular sign amplification mathematically, not yet tested on full network. W2/W3 next, no A27 global closure or R1 approval. Single uninstrumented timing per arm descriptive only. User observed cp -n warning; use cp --update=none for future local archival. No production changes.

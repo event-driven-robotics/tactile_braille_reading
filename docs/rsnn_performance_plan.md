@@ -2,7 +2,7 @@
 
 Updated: 2026-12-11 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **none**. Current authorization: P2a/P2b closed; D01–D08 approved; P2c membrane dynamics and A27 diagnostics on laptop WSL.
+Approved reference: **none**. Current authorization: P2a–P2c closed; D01–D11 approved; P2d e-prop correctness and graph/memory diagnostics on laptop WSL.
 Read [AGENTS.md](../AGENTS.md) before proceeding. No production changes, no remote workstation jobs, no merge.
 
 ## Objective
@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c W1–W3 measured; dynamics-policy and closure approval pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d diagnostics authorized, initial measurements pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -45,7 +45,7 @@ Independent oracle design: write equations and hand-computable small examples be
 
 ## P2: evidence protocol
 
-Before executing each case, finish its remaining static test-body, encoding/source or hardware-export consumer inspection as appropriate. Record expected vs observed L0 outcomes separately, including failures. User-confirmed requirements S01–S09 guide oracle design; sampled-threshold soft reset is approved (D04), e-prop normalization and nonpositive Gaussian tails require case review, refractory semantics and binning policy remain deferred. Prioritize zero-noise/copy RNG and e-prop graph overhead, then monotone linear leak, clamp eligibility, realized-threshold surrogate and binning. All measurements precede production fixes. P2 authorization must cover only benchmark/oracle harness work and approved execution, not modifications to model behavior.
+Before executing each case, finish its remaining static test-body, encoding/source or hardware-export consumer inspection as appropriate. Record expected vs observed L0 outcomes separately, including failures. User-confirmed requirements S01–S09 guide oracle design; sampled-threshold soft reset is approved (D04), e-prop normalization and nonpositive Gaussian tails require case review, refractory semantics approved (D10–D11); binning policy remains deferred. Prioritize zero-noise/copy RNG and e-prop graph overhead, then monotone linear leak, clamp eligibility, realized-threshold surrogate and binning. All measurements precede production fixes. P2 authorization must cover only benchmark/oracle harness work and approved execution, not modifications to model behavior.
 
 Keep L0 immutable; use separate checkout/worktree or equivalent revision-pinned environment when approved. A proposed correction/optimization must have relevant L0 and immediate approved-reference measurements under the same protocol; if L0 fails, record failure instead of inventing a baseline. If an earlier result is reused, prove matching configuration and environment. If correctness changed, present L0-to-corrected and corrected-to-optimized comparisons separately, and identify non-equivalent workloads rather than computing misleading speed ratios.
 
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** review P2c evidence and proposed D09–D11, approve or revise dynamics policies and explicitly authorize P2c closure/P2d. No production changes or reference approval.
+**Next action:** execute P2d independent eligibility and W1 process-isolated autograd/memory diagnostics on CPU/CUDA; review before scaling. P2e–P2g and P3 remain separately gated. No production changes or reference approval.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -240,3 +240,28 @@ Later `--workloads w2 w3 --output /tmp/rsnn_p2c_w23.json` after W1 review. Zip u
 ### P2c W2/W3 results (2026-12-11)
 
 [Detailed W2/W3 dynamics and independent replay report](rsnn_performance_p2c_w23.md), commit 16a773af38a2e690aad7b762f87602bf49a28672. COMPLETE, no exceptions, matching historical fixtures, 64 repeated tiny cases and 40 final counters pass. All 21 contiguous significant voltage-difference interval starts in W2/W3 linear arms preceded by near-zero sign disagreements; 18 opposite signs and 3 zero/nonzero yield 2delta/delta amplification. W2 hidden/readout significant entries 14/28; W3 173/2. All spikes/masks exact cross-device, no clamp/threshold gate disagreements. Exponential arms voltage max <=6.67e-16 and gradient max <=8.89e-15, including two W3 hidden sign disagreements without amplification. A27 mechanism established for tested W1–W3, not universally. Independent offline NumPy forward replay from each device's recorded projection and effective weights reproduces legacy (hidden exact, readout <=4.45e-16, spikes/masks exact). Saturating replay cross-origin voltage differences <=1e-15, spikes/masks exact; compared to legacy changes 48/26 W2 and 167/182 W3 hidden/readout spike entries. Both offline replays executed on analysis CPU; not corrected CPU/CUDA implementation or gradient validation. No accuracy or speedup claim. Proposed D09 signed saturating leak with zero derivative at/inside dead zone, D10 preserve documented refractory semantics, D11 preserve operation ordering and clamp equality derivative. User approval pending; P2d/P3 remain gated. No production changes, no approved R1. A04/A27 require before/after validation on actual correction.
+
+
+### P2c approval and P2d authorization (2026-12-11)
+
+User explicitly approved D09–D11 and continuing with P2d. P2c closed. A04/A27 mechanism established for tested W1–W3; actual corrected implementation and gradients require before/after validation in P3. Approved policies, additional to D01–D08:
+
+| ID | Approved policy |
+|---|---|
+| D09 | Signed saturating linear decay sign(m)*max(abs(m)-delta,0), delta>=0; derivative zero for abs(m)<=delta, one outside (including explicit kink convention). |
+| D10 | Emitted spike suppresses next R timesteps of spike emission, but integration continues; reset only on emitted spikes; clear state at start of independent forward passes; future hardware alternative explicit. |
+| D11 | Current + previous off-diagonal recurrent spikes, optional synaptic filter, decay/integration, lower clamp, strict threshold/refractory gate, detached emitted-spike reset; clamp derivative zero below and one at/above bound. |
+
+D09–D11 supersede deferred dynamics decisions; D04 realized-threshold soft reset retained. P2d to verify local eligibility with D11, realized-threshold surrogate for positive samples, graph retention and frozen gradients. No approval of nonpositive threshold surrogate policy, stochastic validation schedule, or production implementations.
+
+[Independent e-prop and memory protocol](rsnn_performance_p2d_protocol.md), commit 5641894; isolated harness `scripts/research/rsnn_eprop_probe.py`, commit d6f0504. AGENTS authorization 0efedc1. 24 tiny cases per device (both modes, hard/soft, clamp/noise factorial, delayed+refractory and boundary/frozen cases). Independent forward and local sensitivity oracle, L0 vs clamp-only vs threshold-only vs combined candidates on fixed L0 trajectories; positive injected thresholds, no reset change. Test accumulated gradients and diagonal. Actual manual gradients run under no_grad for mathematical cases; graph effects independently studied. Memory experiment uses W1 fixture, 7 fresh-process arms per mode/device, 8 updates per arm (first update separately), fresh model, explicit grad cleanup, reused optimizer, frozen recurrent matrix and matched grad-enabled/no_grad cases. Record RSS, allocated/reserved/peak GPU memory, graph flags, optimizer hashes, all numerical gradients/master weights and trace hashes. Parent process may hold its CUDA context if running both phases; recommend separate oracle and memory commands; memory stats are per child process. No production fixes, no W2/W3 e-prop scaling, no actual Braille data/test access. Script statically reviewed, not run here. Initial commands (user WSL):
+
+```bash
+git pull --ff-only
+for dev in cpu cuda:0; do
+    tag=${dev%%:*}
+    poetry run python scripts/research/rsnn_eprop_probe.py --device "$dev" --phase oracle --output "/tmp/rsnn_p2d_oracle_${tag}.json" || break
+done
+```
+
+Review oracle output before memory runs if errors or discrepancies. For memory use same loop with `--phase memory --output "/tmp/rsnn_p2d_memory_${tag}.json"`; independent process for each arm. ZIPs under /tmp, cp --update=none to results/rsnn_performance/p2d. No approved speedup or R1.

@@ -296,6 +296,8 @@ def parse_arguments(argv: Sequence[str] | None = None):
                              'Use None to disable when resuming.')
     parser.add_argument('--validation-samples', action='store_true', default=False,
                         help='Opt-in per-sample expected validation scores and diagnostics')
+    parser.add_argument('--gradient-sample-interval', type=int, default=0,
+                        help='BPTT only: first batch at epoch 1, multiples of N, and final scheduled epoch; 0 disables')
     parser.add_argument('--weight-telemetry', action='store_true', default=False,
                         help='Opt-in epoch master/effective weight-change diagnostics')
     parser.add_argument('--train-eval-interval', '--train_eval_interval', dest='train_eval_interval',
@@ -1330,6 +1332,11 @@ def run_training(
                     f"Failed to load model layers for inference from: {resume_path}")
                 logger.error(str(e))
                 raise RuntimeError("Resume loading failed; see the preceding error message.")
+
+    gradient_interval = params.get("gradient_sample_interval", 0)
+    if type(gradient_interval) is not int or gradient_interval < 0 or (
+            gradient_interval and (params.get("eprop") or params.get("inference_only"))):
+        raise ValueError("--gradient-sample-interval requires a nonnegative integer and BPTT training when enabled.")
 
     if params.get("validation_samples", False) and (
             not params.get("validation") or params.get("inference_only") or

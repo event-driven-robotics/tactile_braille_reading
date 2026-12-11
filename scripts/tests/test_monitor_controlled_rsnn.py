@@ -219,3 +219,26 @@ def test_gradient_scalar_export_does_not_expose_raw_arrays(tmp_path):
     assert [r["gradient_sampled"] for r in rows]==[True,False,True]
     assert [r["gradient_input_classification_l2_norm"] for r in rows]==[1.,None,2.]
     assert all("gradient_input_raw_tensor" not in r for r in rows)
+
+
+def test_joint_l1_export_keeps_factor_and_actual_coefficient(tmp_path):
+    import zipfile
+    run, folder = make_run(tmp_path)
+    path=run/"experiment_plan.json"
+    plan=json.loads(path.read_text())
+    plan["conditions"][0]["reg_spikes"]=.015
+    path.write_text(json.dumps(plan))
+    (folder/"experiment_parameters.json").write_text(json.dumps({"reg_spikes":.015}))
+    journal=folder/"epoch_metrics_rep_001.jsonl"
+    journal.write_text(json.dumps({"repetition":1,"seed":42,"epoch":1,"acc_validation":.4,
+                                   "reg_spikes_coefficient":.015,"reg_neurons_coefficient":0})+"\n")
+    _,conditions,rows,issues=monitor.collect(run)
+    assert not issues and conditions[0]["reg_spikes"]==.015
+    assert all(r["reg_spikes"]==.015 for r in rows)
+    out=tmp_path/"joint.zip"
+    monitor.export_research(run,out)
+    with zipfile.ZipFile(out) as z:
+        assert json.loads(z.read("conditions.json"))[0]["reg_spikes"]==.015
+        assert json.loads(z.read("epochs.jsonl").splitlines()[0])["reg_spikes_coefficient"]==.015
+    journal.write_text(journal.read_text().replace("0.015","0.15"))
+    assert any("reg_spikes_coefficient mismatch" in i for i in monitor.collect(run)[3])

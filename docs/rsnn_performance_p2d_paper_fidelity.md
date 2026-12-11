@@ -36,3 +36,16 @@ Count persistent trace families only (exclude z_prev, transient psi/e/learning s
 4. Actual train path integration for freeze and no_grad; compare same algorithm/matched trajectory, no graph-enabled frozen scaling. Positive/nonpositive noise, normalization and stochastic selection policies still open.
 
 See W1 measurement report. Neither mode is yet fully publication-validated; primary-source equation structure confirmed, model/optimizer extensions and direct numerical checks still pending. No production changes.
+
+
+## Offline finite-sum comparison on W1 (completed)
+Recomputed directly from measured W1 fixed traces, no clamp/no noise/soft reset, using finite geometric sums rather than recursive eligibility. Both beta and kappa .5; apply recorded layer multipliers. q_rec[t]=z[t-1], zero at t0. For each t, Bellec uses sum_s<=t kappa^(t-s)*psi_j[s]*sum_r<=s alpha^(s-r)*q_i[r]; Frenkel uses psi_j[t]*sum_r<=t alpha^(t-r)*q_i[r]. Output uses sum_r<=t kappa^(t-r)*z_j[r]. Multiply by measured softmax error/feedback and sum batch/time; zero recurrent diagonal. Maximum absolute differences from observed gradients:
+
+| Device/mode | Input | Recurrent | Output |
+|---|---:|---:|---:|
+| CPU Bellec | 5.55e-17 | 0 | 0 |
+| CUDA Bellec | 5.55e-17 | 0 | 0 |
+| CPU Frenkel | 3.55e-15 | 3.55e-15 | 0 |
+| CUDA Frenkel | 3.55e-15 | 0 | 0 |
+
+All within prespecified tolerance. This verifies equation-level structure on fixed L0 trajectories, with repository surrogate amplitudes, time alignment and error definition, not equivalence of complete paper forward dynamics or hardware updates. Archive/member checksums reverified from uploaded bytes; all 128 graph-arm comparisons rechecked exact in recorded hashes and RNG. Zero-kappa control and allocation shapes remain to be measured with targeted script.

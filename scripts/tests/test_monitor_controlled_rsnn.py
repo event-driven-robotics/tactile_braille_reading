@@ -180,3 +180,19 @@ def test_duplicate_and_corrupt_journal(tmp_path):
     p.write_text(line+"{broken}\n")
     _,_,_,issues = monitor.collect(run)
     assert issues
+
+
+def test_monitor_eta_display_in_minutes_preserves_export_hours(tmp_path, capsys):
+    run, _ = make_run(tmp_path)
+    _, conditions, _, _ = monitor.collect(run)
+    assert conditions[0]["remaining_hours_at_current_rate"] == pytest.approx(30 / 3600)
+    monitor.main([str(run)])
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].endswith("ETA min")
+    assert lines[1].split()[-1] == "0.50"
+
+    # No timing observations: retain the missing-value marker.
+    log = tmp_path / "logs" / run.name / "fixed_001" / "training_log_fixed_001.txt"
+    log.unlink()
+    monitor.main([str(run)])
+    assert capsys.readouterr().out.splitlines()[1].split()[-1] == "-"

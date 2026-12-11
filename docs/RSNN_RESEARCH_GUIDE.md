@@ -10,6 +10,10 @@ A fixed data split controls membership variation, but multiple initialization se
 
 Record the Git commit, clean/dirty status, dataset identifier and split fingerprint where available. Hardware differences and background workloads can confound results. For a strict paired comparison, repeat conditions on the same GPU model or balance device assignments explicitly. Numeric GPU indices are not proof of hardware equivalence across machines.
 
+### Accuracy and spike efficiency as joint research objectives
+
+For a deployable network, maximize expected validation accuracy and minimize total emitted hidden-plus-output spikes per sample, not the regularized loss or hidden spikes per neuron alone. Use a validation-only Pareto frontier, and agree any accuracy tolerance or spike budget before confirmatory training. The current L1/L2 terms both act on hidden spikes, with different aggregation order; see the [efficiency research plan](rsnn_efficiency_research_plan.md) for the source audit, recalculated pilot totals, proposed joint factorial and separate objective-structure comparisons. The existing runner currently crosses LR and L2 at a single scalar L1, and selects last-max-accuracy checkpoints; the joint factorial and efficiency-aware checkpoint selection require separate planning/verification before launch. The example below remains the historical pilot design, not the newly proposed experiment.
+
 ### Example: six classes, learning rate × L2
 
 From a clean checkout containing the research tools, activate the project's Python environment and use an absolute encoded dataset path:

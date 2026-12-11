@@ -145,3 +145,36 @@ def test_dynamic_scheduler_capacity_and_failure(monkeypatch, tmp_path, failed):
     assert active == {"0": 0, "1": 0}
     assert sum(row["status"] == "FAILED" for row in results) == int(failed)
     assert launched[:2] == [("fixed_001", "0"), ("fixed_002", "1")]
+
+
+def test_joint_grid_and_worker_coefficients(monkeypatch, tmp_path):
+    args = controlled.parse_arguments(["--letters","G","H","I","J","K","L",
+        "--learning-rates",".07944159","--reg-spikes-grid","0",".0015",".015",".15",
+        "--reg-neurons","0",".003",".01","--gradient-sample-interval","5","--cpu"])
+    plan = controlled.build_plan(args)
+    assert "reg_spikes" not in plan["fixed_parameters"]
+    assert plan["planned_epochs"] == 1080 and plan["planned_repetitions"] == 36
+    assert len({(r["reg_spikes"],r["reg_neurons"]) for r in plan["conditions"]}) == 12
+    monkeypatch.setattr(controlled,"REPO_ROOT",tmp_path)
+    monkeypatch.setattr(torch,"set_num_threads",lambda _:None)
+    monkeypatch.setattr(torch,"set_num_interop_threads",lambda _:None)
+    calls=[]
+    monkeypatch.setattr(backbone,"train_and_evaluate",lambda **kw:calls.append(kw))
+    p=tmp_path/"experiment_plan.json"
+    controlled.write_json(p,plan)
+    for condition in plan["conditions"]:
+        controlled.worker(p,condition["trial_id"])
+    assert [(r["overrides"]["reg_spikes"],r["overrides"]["reg_neurons"]) for r in calls] == [
+        (r["reg_spikes"],r["reg_neurons"]) for r in plan["conditions"]]
+    assert all(r["seeds"]==(42,43,44) and r["split_seed"]==42 for r in calls)
+
+
+@pytest.mark.parametrize("extra", [
+    ["--reg-spikes-grid","0","0"],
+    ["--reg-spikes-grid","-1"],
+    ["--reg-spikes-grid","nan"],
+    ["--reg-spikes",".01","--reg-spikes-grid","0",".01"],
+])
+def test_invalid_joint_l1(extra):
+    with pytest.raises(SystemExit):
+        controlled.parse_arguments(["--letters","G","H","I",*extra])

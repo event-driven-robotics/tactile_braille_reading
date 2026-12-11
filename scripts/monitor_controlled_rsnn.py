@@ -43,6 +43,14 @@ METRICS = {
 } | {prefix + field for prefix in ("train_online_", "train_epoch_", "validation_")
      for field in CLASSIFICATION_FIELDS} | {f"weight_{matrix}_{field}" for matrix in ("input","recurrent","output")
      for field in ("master_relative_l2_change","master_mean_abs_change","effective_changed_fraction","effective_mean_abs_change")}
+# Explicit allowlist; only scalar summaries, never gradient tensors.
+METRICS |= {"gradient_sampled", "gradient_batch_index", "gradient_batch_size",
+            "gradient_measurement_seconds"} | {
+    f"gradient_{matrix}_{suffix}" for matrix in ("input","recurrent","output")
+    for suffix in ("classification_l2_norm","l1_l2_norm","l2_l2_norm","total_l2_norm",
+                   "classification_l1_cosine","classification_l2_cosine","l1_l2_cosine",
+                   "sum_residual_l2_norm")
+}
 PROVENANCE_FIELDS = {
     "metrics_schema_version", "loss_objective_version", "score_type", "evaluation_metric",
     "class_labels", "classification_window_steps", "training_accuracy_aggregation",
@@ -51,7 +59,7 @@ PROVENANCE_FIELDS = {
     "nb_hidden", "batch_size", "learning_rate", "nb_epochs", "random_tie_breaking",
     "quantize_weights", "split_seed", "repository_commit", "repository_dirty", "gpu_model",
     "split_fingerprint", "dataset_identifier", "linear_decay", "lower_bound",
-    "repetition_seed", "epochs", "run_id", "data_steps", "weight_telemetry",
+    "repetition_seed", "epochs", "run_id", "data_steps", "weight_telemetry", "validation_samples", "gradient_sample_interval",
 }
 
 
@@ -248,6 +256,14 @@ def collect(run):
                 continue
             row.update(trial_id=trial, gpu=state.get("device"),
                        learning_rate=condition["learning_rate"], reg_neurons=condition["reg_neurons"])
+            if "reg_spikes" in condition:
+                l1 = condition["reg_spikes"]
+                row["reg_spikes"] = l1
+                if row.get("source") in {"npz", "journal"}:
+                    for key, expected in (("reg_spikes_coefficient", l1),
+                                          ("reg_neurons_coefficient", condition["reg_neurons"])):
+                        if row.get(key) != expected:
+                            issues.append(f"{trial} rep {rep} epoch {epoch}: {key} mismatch")
             valid.append(row)
         all_rows.extend(valid)
         measured = [r["timing_epoch_seconds"] for r in valid if r.get("timing_source") == "measured_epoch" and r.get("timing_epoch_seconds") is not None]
@@ -297,7 +313,7 @@ def repetition_summary(rows, plan):
         best = max(values, key=lambda r: (r["acc_validation"], r["epoch"]))
         final = curve[-1]
         complete = [r["epoch"] for r in curve] == list(range(1, budget+1))
-        record = {k: final.get(k) for k in ("trial_id", "repetition", "seed", "gpu", "learning_rate", "reg_neurons")}
+        record = {k: final.get(k) for k in ("trial_id", "repetition", "seed", "gpu", "learning_rate", "reg_neurons", "reg_spikes")}
         record.update(epochs_observed=len(curve), full_budget=complete,
                       exact_full_budget=complete and all(r["source"] in {"journal", "npz"} and not r.get("exact_conflict") and r.get("acc_validation") is not None and r.get("metric_sources", {}).get("acc_validation", r["source"]) in {"journal", "npz"} for r in curve),
                       best_epoch=best["epoch"], best_validation=best["acc_validation"],
@@ -317,17 +333,17 @@ def paired_comparisons(repetitions):
     groups = {}
     for row in repetitions:
         if row["exact_full_budget"]:
-            groups.setdefault((row["learning_rate"], row["reg_neurons"]), {})[row["seed"]] = row
+            groups.setdefault((row["learning_rate"], row.get("reg_spikes"), row["reg_neurons"]), {})[row["seed"]] = row
     contrasts = []
-    for (lr, l2), treated in sorted(groups.items()):
+    for (lr, l1, l2), treated in sorted(groups.items(), key=lambda item: (item[0][0], -1 if item[0][1] is None else item[0][1], item[0][2])):
         if l2 == 0:
             continue
-        baseline = groups.get((lr, 0), {})
+        baseline = groups.get((lr, l1, 0), {})
         shared = sorted(set(treated) & set(baseline))
         if not shared:
             continue
         deltas = [treated[s]["best_validation"] - baseline[s]["best_validation"] for s in shared]
-        contrasts.append({"learning_rate": lr, "reg_neurons": l2, "baseline_reg_neurons": 0,
+        contrasts.append({"learning_rate": lr, "reg_spikes": l1, "reg_neurons": l2, "baseline_reg_neurons": 0,
                           "shared_seeds": shared, "paired_count": len(shared),
                           "mean_best_validation_delta": mean(deltas), "seed_deltas": deltas,
                           "different_gpu_seeds": [s for s in shared if treated[s]["gpu"] != baseline[s]["gpu"]]})
@@ -341,7 +357,7 @@ PARAM_FIELDS = {
     "train_eval_interval", "learning_rate", "seed", "split_seed", "repetitions",
     "encoding_type", "delayed_output", "data_steps", "time_step", "dtype", "device",
     "repository_commit", "repository_dirty", "gpu_model", "split_fingerprint",
-    "dataset_identifier", "run_id", "timestamp", "repetition_seeds", "weight_telemetry",
+    "dataset_identifier", "run_id", "timestamp", "repetition_seeds", "weight_telemetry", "validation_samples", "gradient_sample_interval",
 }
 
 
@@ -463,6 +479,10 @@ def export_research(run, output):
                 observed_params = {}
             condition["parameters"] = {**safe_plan["fixed_parameters"], **observed_params,
                                        "learning_rate":condition["learning_rate"], "reg_neurons":condition["reg_neurons"]}
+            if "reg_spikes" in condition:
+                if observed_params.get("reg_spikes") != condition["reg_spikes"] and condition["status"] == "SUCCEEDED":
+                    issues.append(f"{condition['trial_id']}: executed L1 does not match plan")
+                condition["parameters"]["reg_spikes"] = condition["reg_spikes"]
             condition["seeds"] = plan["seeds"]
             condition["split_seed"] = plan.get("split_seed")
         timing_path = run / "scheduler_timing.json"
@@ -474,7 +494,7 @@ def export_research(run, output):
         conditions, rows, issues = discover_non_grid(run)
         safe_plan = {}
         kind = "ordinary_or_grouped_hpo"
-    safe_condition_fields = {"trial_id","learning_rate","reg_neurons","status","gpu",
+    safe_condition_fields = {"trial_id","learning_rate","reg_spikes","reg_neurons","status","gpu",
         "completed_epochs","planned_epochs","seed","latest_validation","latest_loss",
         "latest_margin","latest_tie","seconds_per_batch","seconds_per_epoch",
         "epoch_timing_source","batch_timing_source","remaining_hours_at_current_rate",
@@ -611,15 +631,16 @@ def main(argv=None):
         print(json.dumps(export_research(run,args.research_zip),indent=2))
         return
     plan, conditions, rows, issues = collect(run)
-    print(f"{'Trial':<12} {'GPU':<4} {'Status':<10} {'Epochs':<9} {'s/batch':>8} {'s/epoch':>8} {'Val %':>8} {'ETA h':>8}")
+    print(f"{'Trial':<12} {'GPU':<4} {'Status':<10} {'Epochs':<9} {'s/batch':>8} {'s/epoch':>8} {'Val %':>8} {'ETA min':>8}")
     def fmt(x):
         return "-" if x is None else f"{x:.2f}"
     for c in conditions:
         v = c["latest_validation"]
+        eta_hours = c["remaining_hours_at_current_rate"]
         print(f"{c['trial_id']:<12} {str(c['gpu'] or '-'):<4} {c['status']:<10} "
               f"{c['completed_epochs']}/{c['planned_epochs']:<6} {fmt(c['seconds_per_batch']):>8} "
               f"{fmt(c['seconds_per_epoch']):>8} {fmt(100*v if v is not None else None):>8} "
-              f"{fmt(c['remaining_hours_at_current_rate']):>8}")
+              f"{fmt(60 * eta_hours if eta_hours is not None else None):>8}")
     print(f"Progress: {len(rows)}/{plan['planned_epochs']} epochs")
     rates = throughput(rows,args.window_minutes)
     print(f"Observed epochs/min over last {args.window_minutes:g} min: {rates}; total={sum(rates.values()):.2f}")

@@ -180,3 +180,65 @@ def test_duplicate_and_corrupt_journal(tmp_path):
     p.write_text(line+"{broken}\n")
     _,_,_,issues = monitor.collect(run)
     assert issues
+
+
+def test_monitor_eta_display_in_minutes_preserves_export_hours(tmp_path, capsys):
+    run, _ = make_run(tmp_path)
+    _, conditions, _, _ = monitor.collect(run)
+    assert conditions[0]["remaining_hours_at_current_rate"] == pytest.approx(30 / 3600)
+    monitor.main([str(run)])
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].endswith("ETA min")
+    assert lines[1].split()[-1] == "0.50"
+
+    # No timing observations: retain the missing-value marker.
+    log = tmp_path / "logs" / run.name / "fixed_001" / "training_log_fixed_001.txt"
+    log.unlink()
+    monitor.main([str(run)])
+    assert capsys.readouterr().out.splitlines()[1].split()[-1] == "-"
+
+
+def test_gradient_scalar_export_does_not_expose_raw_arrays(tmp_path):
+    import zipfile
+    run, folder = make_run(tmp_path)
+    plan=json.loads((run/"experiment_plan.json").read_text())
+    plan["fixed_parameters"]["gradient_sample_interval"]=5
+    (run/"experiment_plan.json").write_text(json.dumps(plan))
+    np.savez(folder/"braille_reading_rsnn_12_rep_1.npz",repetition=1,
+             loss_train=[2.,1.8,1.7],acc_validation=[1/3,.38,.45],gradient_sample_interval=5,
+             gradient_sampled=[True,False,True],
+             gradient_input_classification_l2_norm=[1.,np.nan,2.],
+             gradient_input_classification_l2_cosine=[-.5,np.nan,np.nan],
+             gradient_input_raw_tensor=np.ones((3,2,2)))
+    out=tmp_path/"gradient.zip"
+    monitor.export_research(run,out)
+    with zipfile.ZipFile(out) as z:
+        rows=[json.loads(line) for line in z.read("epochs.jsonl").splitlines()]
+        plan=json.loads(z.read("experiment_plan.json"))
+    assert plan["fixed_parameters"]["gradient_sample_interval"]==5
+    assert [r["gradient_sampled"] for r in rows]==[True,False,True]
+    assert [r["gradient_input_classification_l2_norm"] for r in rows]==[1.,None,2.]
+    assert all("gradient_input_raw_tensor" not in r for r in rows)
+
+
+def test_joint_l1_export_keeps_factor_and_actual_coefficient(tmp_path):
+    import zipfile
+    run, folder = make_run(tmp_path)
+    path=run/"experiment_plan.json"
+    plan=json.loads(path.read_text())
+    plan["conditions"][0]["reg_spikes"]=.015
+    path.write_text(json.dumps(plan))
+    (folder/"experiment_parameters.json").write_text(json.dumps({"reg_spikes":.015}))
+    journal=folder/"epoch_metrics_rep_001.jsonl"
+    journal.write_text(json.dumps({"repetition":1,"seed":42,"epoch":1,"acc_validation":.4,
+                                   "reg_spikes_coefficient":.015,"reg_neurons_coefficient":0})+"\n")
+    _,conditions,rows,issues=monitor.collect(run)
+    assert not issues and conditions[0]["reg_spikes"]==.015
+    assert all(r["reg_spikes"]==.015 for r in rows)
+    out=tmp_path/"joint.zip"
+    monitor.export_research(run,out)
+    with zipfile.ZipFile(out) as z:
+        assert json.loads(z.read("conditions.json"))[0]["reg_spikes"]==.015
+        assert json.loads(z.read("epochs.jsonl").splitlines()[0])["reg_spikes_coefficient"]==.015
+    journal.write_text(journal.read_text().replace("0.015","0.15"))
+    assert any("reg_spikes_coefficient mismatch" in i for i in monitor.collect(run)[3])

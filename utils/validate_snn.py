@@ -39,7 +39,7 @@ from .classification_metrics import ClassificationMetrics, classification_window
 
 def compute_classification_accuracy(dataset: TensorDataset, layers: list, params: dict,
                                     *, diagnostics: dict | None = None,
-                                    return_predictions: bool = True) -> tuple:
+                                    return_predictions: bool = True, sample_callback=None) -> tuple:
     """Evaluate once, optionally collecting detached multiclass diagnostics.
 
     Legacy accuracy is discrete prediction accuracy; expected accuracy is the
@@ -49,6 +49,8 @@ def compute_classification_accuracy(dataset: TensorDataset, layers: list, params
     Both algorithms respect the final delayed_output classification window.
     """
     mode = params.get("evaluation_metric", "legacy_accuracy")
+    if sample_callback is not None and (mode != "expected_accuracy" or diagnostics is None or return_predictions):
+        raise ValueError("Sample capture requires internal expected-accuracy diagnostics without predictions.")
     if mode not in ("legacy_accuracy", "expected_accuracy"):
         raise ValueError(f"Unknown evaluation metric: {mode}")
     # Isolate evaluation RNG (including DataLoader initialization and any
@@ -58,19 +60,19 @@ def compute_classification_accuracy(dataset: TensorDataset, layers: list, params
         devices = [device.index if device.index is not None else torch.cuda.current_device()] if device.type == "cuda" else []
         with torch.random.fork_rng(devices=devices):
             return _evaluate_classification(dataset, layers, params, diagnostics,
-                                            return_predictions, mode)
+                                            return_predictions, mode, sample_callback)
     return _evaluate_classification(dataset, layers, params, diagnostics,
-                                    return_predictions, mode)
+                                    return_predictions, mode, sample_callback)
 
 
 @torch.no_grad()
 def _evaluate_classification(dataset, layers, params, diagnostics,
-                             return_predictions, mode):
+                             return_predictions, mode, sample_callback=None):
     logger = logging.getLogger('braille_training')
     generator = DataLoader(dataset=dataset, batch_size=params["batch_size"], pin_memory=True,
                            shuffle=False, num_workers=4)
     strict = params.get("strict_training", False) or diagnostics is not None or mode == "expected_accuracy"
-    collector = ClassificationMetrics(eprop=params["eprop"]) if diagnostics is not None else None
+    collector = ClassificationMetrics(eprop=params["eprop"], capture_samples=sample_callback is not None) if diagnostics is not None else None
     trues, preds, pending_scores, expected_batches = [], [], [], []
     seen = correct = 0
     for batch_count, (x_local, y_local) in enumerate(generator, 1):
@@ -118,7 +120,7 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
             predictions = predictions.numpy()
             preds.append(predictions)
             correct += int(np.sum(targets == predictions))
-    metrics = collector.summarize() if collector is not None else {}
+    metrics = collector.summarize(sample_callback=sample_callback) if collector is not None else {}
     if diagnostics is not None:
         diagnostics.update(metrics)
         if return_predictions or mode == "legacy_accuracy":

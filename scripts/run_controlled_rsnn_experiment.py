@@ -1,4 +1,4 @@
-"""Run a prespecified multiclass learning-rate x L2 experiment, without NNI."""
+"""Run a prespecified multiclass learning-rate x L1 x L2 experiment, without NNI."""
 from __future__ import annotations
 
 import argparse
@@ -27,13 +27,20 @@ def parse_arguments(argv=None):
     parser.add_argument("--learning-rates", nargs="+", type=float,
                         default=[0.00191660247, 0.01, 0.07944159])
     parser.add_argument("--reg-neurons", nargs="+", type=float, default=[0., .001, .01])
-    parser.add_argument("--reg-spikes", type=float, default=.0015)
+    l1 = parser.add_mutually_exclusive_group()
+    l1.add_argument("--reg-spikes", type=float, default=.0015)
+    l1.add_argument("--reg-spikes-grid", nargs="+", type=float,
+                    help="Explicit L1 grid; mutually exclusive with scalar --reg-spikes.")
     parser.add_argument("--seeds", nargs="+", type=int, default=[42, 43, 44])
     parser.add_argument("--split-seed", type=int, default=42)
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--nb-hidden", type=int, default=12)
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--quantize-weights", type=int, default=8)
+    parser.add_argument("--validation-samples", action="store_true",
+                        help="Opt-in per-sample validation scores and diagnostics")
+    parser.add_argument("--gradient-sample-interval", type=int, default=0,
+                        help="First training batch at epoch 1, multiples of N, and final scheduled epoch; 0 disables")
     parser.add_argument("--weight-telemetry", action="store_true",
                         help="Opt-in epoch master/effective weight-change diagnostics")
     parser.add_argument("--train-eval-interval", type=int, default=5,
@@ -55,9 +62,11 @@ def parse_arguments(argv=None):
         parser.error("Provide at least two distinct letters.")
     if any(not math.isfinite(x) or x <= 0 for x in args.learning_rates):
         parser.error("Learning rates must be finite and positive.")
-    if any(not math.isfinite(x) or x < 0 for x in [args.reg_spikes, *args.reg_neurons]):
+    l1_values = args.reg_spikes_grid if args.reg_spikes_grid is not None else [args.reg_spikes]
+    if any(not math.isfinite(x) or x < 0 for x in [*l1_values, *args.reg_neurons]):
         parser.error("Regularization coefficients must be finite and nonnegative.")
-    if len(set(args.learning_rates)) != len(args.learning_rates) or len(set(args.reg_neurons)) != len(args.reg_neurons):
+    if (len(set(args.learning_rates)) != len(args.learning_rates) or
+            len(set(args.reg_neurons)) != len(args.reg_neurons) or len(set(l1_values)) != len(l1_values)):
         parser.error("Do not duplicate grid conditions.")
     if len(set(args.seeds)) != len(args.seeds) or not all(0 <= s < 2**32 for s in [*args.seeds, args.split_seed]):
         parser.error("Provide distinct valid uint32 seeds.")
@@ -65,6 +74,8 @@ def parse_arguments(argv=None):
         parser.error("Epochs, hidden size and batch size must be positive.")
     if not 1 <= args.quantize_weights <= 64:
         parser.error("Quantization must be 1-64 bits.")
+    if args.gradient_sample_interval < 0:
+        parser.error("Gradient sample interval must be nonnegative.")
     if args.train_eval_interval < 0:
         parser.error('Training evaluation interval must be nonnegative.')
     if min(args.trials_per_gpu, args.cpu_jobs, args.threads_per_job) < 1:
@@ -118,6 +129,8 @@ def build_plan(args):
         "batch_size": args.batch_size, "quantize_weights": args.quantize_weights,
         "reg_spikes": args.reg_spikes, "evaluation_metric": "expected_accuracy",
         "train_eval_interval": args.train_eval_interval, "weight_telemetry": args.weight_telemetry,
+        "validation_samples": args.validation_samples,
+        "gradient_sample_interval": args.gradient_sample_interval,
         "random_tie_breaking": True, "early_stop_epochs": 0, "validation": True,
         "eprop": False, "linear_decay": True, "lower_bound": -1.0,
         "save_artifacts_for": "none", "cuda": not args.cpu,
@@ -126,6 +139,12 @@ def build_plan(args):
         {"trial_id": f"fixed_{i:03d}", "learning_rate": lr, "reg_neurons": l2}
         for i, (lr, l2) in enumerate(itertools.product(args.learning_rates, args.reg_neurons), 1)
     ]
+    if args.reg_spikes_grid is not None:
+        del fixed["reg_spikes"]
+        conditions = [
+            {"trial_id": f"fixed_{i:03d}", "learning_rate": lr, "reg_spikes": l1, "reg_neurons": l2}
+            for i, (lr, l1, l2) in enumerate(itertools.product(args.learning_rates, args.reg_spikes_grid, args.reg_neurons), 1)
+        ]
     return {
         "encoded_data": str(args.encoded_data.expanduser().resolve()),
         "seeds": args.seeds, "split_seed": args.split_seed,
@@ -160,7 +179,8 @@ def worker(plan_path, trial_id):
         learning_rate=condition["learning_rate"], encoded_data=Path(plan["encoded_data"]),
         repo_root=REPO_ROOT, group=plan_path.parent.name, trial_id=trial_id,
         seeds=tuple(plan["seeds"]), split_seed=plan["split_seed"],
-        overrides={**plan["fixed_parameters"], "reg_neurons": condition["reg_neurons"]},
+        overrides={**plan["fixed_parameters"], "reg_neurons": condition["reg_neurons"],
+                   **({"reg_spikes": condition["reg_spikes"]} if "reg_spikes" in condition else {})},
     )
 
 

@@ -51,7 +51,7 @@ PROVENANCE_FIELDS = {
     "nb_hidden", "batch_size", "learning_rate", "nb_epochs", "random_tie_breaking",
     "quantize_weights", "split_seed", "repository_commit", "repository_dirty", "gpu_model",
     "split_fingerprint", "dataset_identifier", "linear_decay", "lower_bound",
-    "repetition_seed", "epochs", "run_id", "data_steps", "weight_telemetry",
+    "repetition_seed", "epochs", "run_id", "data_steps", "weight_telemetry", "validation_samples",
 }
 
 
@@ -341,7 +341,7 @@ PARAM_FIELDS = {
     "train_eval_interval", "learning_rate", "seed", "split_seed", "repetitions",
     "encoding_type", "delayed_output", "data_steps", "time_step", "dtype", "device",
     "repository_commit", "repository_dirty", "gpu_model", "split_fingerprint",
-    "dataset_identifier", "run_id", "timestamp", "repetition_seeds", "weight_telemetry",
+    "dataset_identifier", "run_id", "timestamp", "repetition_seeds", "weight_telemetry", "validation_samples",
 }
 
 

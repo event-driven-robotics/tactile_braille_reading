@@ -165,6 +165,8 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                  "plot_confusion_matrix"):
         monkeypatch.setattr(pipeline, name, Mock())
     observations = []
+    sample_memberships = []
+    capture_samples = evaluation_metric == 'expected_accuracy' and eprop_mode is None
     actual = pipeline.build_and_train
     original_evaluate = training.compute_classification_accuracy
     evaluations = []
@@ -184,6 +186,15 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
         evaluations.clear()
         train_split, validation_split = kwargs["ds_train"], kwargs["ds_validation"]
         params = kwargs["params"]
+        assert not hasattr(train_split, "validation_sample_ids")
+        assert not hasattr(kwargs["ds_test"], "validation_sample_ids")
+        if capture_samples:
+            ids = validation_split.validation_sample_ids
+            assert len(ids) == len(set(ids)) == len(validation_split)
+            assert [labels[i] for i in ids] == [params["letters"][j] for j in validation_split.tensors[1].tolist()]
+            sample_memberships.append(list(ids))
+        else:
+            assert not hasattr(validation_split, "validation_sample_ids")
         # More than one optimization batch, so this catches accidental M^2 evaluation.
         assert math.ceil(len(train_split) / params["batch_size"]) > 1
         result = actual(**kwargs)
@@ -214,7 +225,7 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                     group="actual", trial_id=trial, seeds=(42, 43), split_seed=42,
                     overrides={"epochs": 2, "max_time": 8, "selected_channels": [0],
                                "batch_size": 5, "cuda": False, "letters": ["G", "H", "I"],
-                               "evaluation_metric": evaluation_metric,
+                               "evaluation_metric": evaluation_metric, "validation_samples": capture_samples,
                                "train_eval_interval": 0 if eprop_mode == "bellec" else (1 if evaluation_metric == "legacy_accuracy" else 5),
                                "eprop": eprop_mode is not None, "eprop_mode": eprop_mode or "frenkel",
                                "linear_decay": eprop_mode is None, "synapse": False,
@@ -261,6 +272,17 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                         assert rows[0]["acc_train"] == pytest.approx(metrics["acc_train"][0])
                         assert rows[0]["acc_validation"] == pytest.approx(metrics["acc_validation"][0])
                         assert "test_accuracy" not in rows[0]
+                        sample_path = file.parent / f"validation_samples_rep_{int(metrics[\'repetition\']):03d}.jsonl"
+                        if capture_samples:
+                            sample_rows = [json.loads(line) for line in sample_path.read_text().splitlines()]
+                            assert [r["epoch"] for r in sample_rows] == [1, 2]
+                            assert all(r["sample_ids"] == sample_memberships[0] for r in sample_rows)
+                            assert all(r["split_fingerprint"] == rows[0]["split_fingerprint"] for r in sample_rows)
+                            assert all(r["seed"] == rows[0]["seed"] for r in sample_rows)
+                            assert rows[0]["validation_samples"] is True
+                            np.testing.assert_array_equal([np.mean(r["expected_correctness"]) for r in sample_rows], metrics["acc_validation"])
+                        else:
+                            assert not sample_path.exists()
                         assert metrics["class_labels"].tolist() == ["G", "H", "I"]
                         assert metrics["validation_accuracy_expected_per_class"].shape == (2, 3)
                         assert metrics["train_online_margin_mean_per_class"].shape == (2, 3)
@@ -292,6 +314,11 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                 handler.close()
         logger.handlers, logger.level, logger.propagate = old_handlers, old_level, old_propagate
     assert len(observations) == 4
+    if capture_samples:
+        assert len(sample_memberships) == 4
+        assert all(m == sample_memberships[0] for m in sample_memberships)
+    else:
+        assert not sample_memberships
     assert not torch.equal(observations[0][0], observations[1][0])
     assert torch.equal(observations[0][0], observations[2][0])
     assert torch.equal(observations[1][0], observations[3][0])

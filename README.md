@@ -15,6 +15,7 @@ Documentation:
 - [RSNN research guide](docs/RSNN_RESEARCH_GUIDE.md): controlled experiments, live monitoring, offline analysis, interpretation and performance benchmarks.
 - [Metrics and variable reference](docs/RSNN_METRICS.md): scores, ties, losses, accuracy aggregation, class diagnostics, weight telemetry and timing.
 - [Research export schema](docs/research_export_schema.md): portable validation/training-only archives, provenance and compatibility.
+- [Gradient diagnostics](docs/gradient_diagnostics.md): optional sparse component norms and directional alignment on BPTT master weights.
 - [Validation-sample companion schema](docs/validation_sample_schema.md): opt-in sample scores, persistent errors and fractional confusion analysis.
 - [Developer guide](docs/DEVELOPER_GUIDE.md): implementation and testing.
 - [Research progress tracker](docs/rsnn_research_followup_plan.md): dated pilot results, decisions and ongoing work.
@@ -332,6 +333,7 @@ is additionally zero on refractory steps.
 | `--reg_neurons <float>` | `0.001` | L2 coefficient for squared batch-mean hidden spike counts per neuron. |
 | `--quantize_weights [BITS]` | `None` | Symmetric weight quantization, 1-64 bits (1 is binary); bare flag selects 8. |
 | `--weight-telemetry` | off | Record epoch-to-epoch master and effective quantized weight changes for each weight matrix. |
+| `--gradient-sample-interval N` | `0` | BPTT only; measure first training batch at epoch 1, every N epochs and final scheduled epoch. 0 disables. |
 | `--validation-samples` | off | Record per-epoch validation scores, stable split-scoped sample IDs and diagnostics; requires expected-accuracy validation training. |
 
 **Hidden-spike regularization (BPTT).** With hidden spike counts
@@ -668,6 +670,18 @@ fractional expected-confusion CSVs. See [the companion schema](docs/validation_s
 for exact commands and interpretation. The aggregate research archive retains
 its original member layout; no sample-dependent stopping policy is implemented.
 The first matched six-epoch GPU smoke verified all 720 observations and identical learning metrics; validation took about 0.19 s more per epoch. This is a preliminary timing observation, not a precise causal overhead estimate. Early-stopping adapter acceptance remains open.
+
+### Optional component-gradient diagnostics
+
+For controlled BPTT research, add `--gradient-sample-interval 5` to sample
+the first actual optimization batch at epoch 1, multiples of 5 and the
+final scheduled epoch. Default is off. Measure weighted classification,
+L1 and L2 norms, pairwise cosine similarities and component-sum residual
+against the original total gradient per master-weight matrix. This incurs
+up to three additional backward traversals on sampled batches, not extra
+forward passes. See [gradient diagnostics](docs/gradient_diagnostics.md)
+for interpretation, export fields, caveats and the GPU smoke plan.
+CPU/GPU verification status is tracked separately; no HPO default changes.
 
 ### Performance benchmarks
 

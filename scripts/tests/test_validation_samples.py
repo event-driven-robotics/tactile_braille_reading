@@ -131,6 +131,7 @@ def make_grid(tmp_path):
                "loss_objective_version":"bptt_batch_mean_l2_v2","class_labels":params["letters"],
                "repository_commit":params["repository_commit"],"split_fingerprint":params["split_fingerprint"],
                "dataset_identifier":params["dataset_identifier"],"score_type":"output_spike_count",
+               "classification_window_steps":0,"nb_hidden":2,
                "learning_rate":.01,"reg_neurons":.001,"acc_validation":metrics["accuracy_expected"],
                "loss_train":2.,"loss_train_classification":1.,"loss_train_reg_spikes":.25,
                "loss_train_reg_neurons":.75,
@@ -166,6 +167,7 @@ def test_companion_round_trip_and_fractional_confusion(tmp_path):
     out=tmp_path/"analysis"
     summary=samples.analyze_samples(research,output,out)
     assert summary["sample_repetition_count"]==4 and summary["phase_sample_count"]==8
+    assert summary["spike_summary_count"]>0
     import csv
     with (out/"expected_confusion.csv").open() as f:
         rows=list(csv.DictReader(f))
@@ -174,6 +176,12 @@ def test_companion_round_trip_and_fractional_confusion(tmp_path):
     assert float(gg["expected_count"])==.5
     assert float(gh["expected_count"])==1
     assert float(gg["expected_fraction"])==.25
+    with (out/"sample_spike_summary.csv").open() as f:
+        spike_rows=list(csv.DictReader(f))
+    all_samples=next(r for r in spike_rows if r["phase"]=="selected" and r["group"]=="all")
+    assert float(all_samples["hidden_spikes_mean"])==4.
+    assert float(all_samples["output_spikes_mean"])==4.
+    assert float(all_samples["emitted_spikes_mean"])==8.
     with pytest.raises(FileExistsError):
         samples.export_samples(root,research,output)
     with pytest.raises(ValueError,match="outside source"):

@@ -3,7 +3,7 @@
 ## Scope and authority
 This branch investigates acceleration of the existing RSNN without loss of supported functionality or scientific validity. Read [the performance roadmap and tracker](docs/rsnn_performance_plan.md), [Developer Guide](docs/DEVELOPER_GUIDE.md), and [metric diagnostics plan](docs/rsnn_metric_diagnostics_plan.md) before working. The performance tracker is the branch-specific source of truth; historical plans are context, not authority to change other workstreams. Follow the user's latest explicit decisions.
 
-Current authorization: **documentation only**. Do not edit executable code, tests, dependencies, defaults, CI, datasets or artifacts; do not launch experiments or merge/rebase/cherry-pick other branches. Obtain approval before entering a new implementation or experiment stage. The user runs workstation jobs unless explicitly agreed otherwise. Do not stop or interfere with other jobs.
+Current authorization (2026-12-11): **P2a isolated measurement harness and laptop WSL smoke runs by the user**. Documentation and dedicated research scripts under scripts/research/ are permitted. Do not edit production code, existing tests, dependencies, defaults, CI, datasets or historical artifacts; no correctness fixes yet. Obtain approval before expanding to P2b–P2g or P3. User runs laptop jobs; no remote workstation experiment or merge/rebase/cherry-pick other branches. Do not stop or interfere with other jobs.
 
 ## Legacy is not ground truth
 - Preserve the original main revision, raw data, run artifacts and observed outputs. Refer to it as L0 (legacy), never as verified correctness.

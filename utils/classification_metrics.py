@@ -139,7 +139,7 @@ def runtime_metadata(params):
     keys = ("repository_commit", "repository_dirty", "gpu_model", "split_fingerprint",
             "dataset_identifier", "repetition_seed", "split_seed", "quantize_weights",
             "linear_decay", "lower_bound", "eprop", "eprop_mode", "nb_hidden",
-            "batch_size", "learning_rate", "epochs", "run_id", "data_steps", "weight_telemetry", "validation_samples")
+            "batch_size", "learning_rate", "epochs", "run_id", "data_steps", "weight_telemetry", "validation_samples", "gradient_sample_interval")
     return {key: params[key] for key in keys if params.get(key) is not None}
 
 

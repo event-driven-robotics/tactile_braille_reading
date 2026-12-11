@@ -2,8 +2,8 @@
 
 Updated: 2026-12-11 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **none**. Current authorization: documentation only.
-Read [AGENTS.md](../AGENTS.md) before proceeding. No changes to training code, no experiments, no merge.
+Approved reference: **none**. Current authorization: P2a isolated harness and user-run laptop WSL smoke measurements.
+Read [AGENTS.md](../AGENTS.md) before proceeding. No production changes, no remote workstation jobs, no merge.
 
 ## Objective
 
@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | Awaiting approval of legacy-only evidence protocol | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a authorized; initial harness committed; WSL smoke pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,4 +111,38 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** approve a scoped P2 legacy-only oracle/profiling harness and measurement protocol, then implement the harness and run approved cases in isolated environments. Until P2 is explicitly authorized, documentation only. P3 fixes remain separately gated.
+**Next action:** run P2a smoke on the user's laptop WSL, inspect JSON report, and review before expanding case coverage. P2b–P2g and P3 remain separately gated.
+
+## P2a — initial WSL harness and historical evidence (2026-12-11)
+
+User authorized starting the work on a laptop running WSL and supplied 17 ZIP archives. AGENTS authorization updated; production code stays pinned to L0. Added `scripts/research/rsnn_legacy_probe.py` (bddc088, f5a7bca). It rejects tracked production differences from L0 and unexpected untracked source files, captures environment/config/git/harness identity and RNG hashes, and writes separate JSON evidence. CPU default, float64, 2 threads, synthetic 4x64x24 input, 12 hidden, 6 outputs; 1 warmup + 3 measured iterations per mode/noise arm. Compare independently calculated scalar forward traces (strict threshold, hard/soft, synaptic integration, refractory, clamp, saturating linear candidate), noise/copy RNG and regularization, and synchronized forward/loss+gradient/optimizer timings for BPTT and both manual learning modes with zero-percent versus None constructor noise. The latter is a diagnostic configuration contrast, not an accepted optimization or seed-equivalence claim. E-prop uses exponential leak, BPTT linear, both lower bound -1 and 8-bit STE; these are synthetic microbenchmarks, not real training or matched algorithm comparisons. GPU allocation/reservation peaks and graph flags recorded. Existing stage P2a is infrastructure, not a complete P2 audit; additional independent e-prop, data and export oracles plus profiler instrumentation remain P2b–P2g work.
+
+Run in a clean WSL checkout, with an existing PyTorch environment (or install requirements in a dedicated venv). Prefer the WSL Linux filesystem. No dataset needed.
+
+```bash
+git fetch origin
+git worktree add --detach ~/code/rsnn-performance-wsl origin/research/rsnn-performance
+cd ~/code/rsnn-performance-wsl
+python scripts/research/rsnn_legacy_probe.py --device cpu --output /tmp/rsnn_p2a_cpu.json
+# optional only if torch.cuda.is_available():
+python scripts/research/rsnn_legacy_probe.py --device cuda:0 --output /tmp/rsnn_p2a_cuda.json
+```
+
+Choose unused output filenames each invocation; upload reports even if discrepancies/errors occur. No full-size run yet. Harness implementation reviewed statically, not executed here; first WSL run is a smoke validation. No real test data or production fixes.
+
+### Uploaded evidence (context only, not L0)
+
+All 17 ZIP directories inspected, manifest hashes verified for seven top-level research archives with epoch JSONL; no raw archives committed. Later source versions and workstation environment are not transferable as L0 performance. Relevant archive provenance:
+- benchmark_report(2).zip SHA256 a1b26f0ee4698451ed4d9fc3b06f0116bff70b8bbea3f52a66cce6f5fce22758; commit 80dbb38358beccc59e3185014e793d22ae545029, one round per arm, 54 epochs per arm. Dataset SHA256 2d55f8bf03043c4f07fd9f16e0631e3b1c0394f3aff800335fb5b6c84a5116c7. Host scheduler timings, not kernel timings:
+  - slots 1+1: 2.596 epochs/min, mean individual epoch 37.085 s.
+  - slots 2+2: 3.683 epochs/min, mean 49.676 s.
+  - slots 4+2: 4.185 epochs/min, mean 61.032 s.
+  - slots 5+3: 4.362 epochs/min, mean 76.924 s.
+  - All 54 matched (trial,seed,epoch) recorded loss, validation accuracy and split fingerprints equal across arms; does not prove weight/trace equality. Aggregate throughput +68% despite slower individual jobs; motivates profiling launch overhead/utilization but does not establish cause.
+- gradient_smoke_report(1).zip SHA256 f26eb5f0d3cd3593aa40e938653e4f0485c5aa5d8662b877f6677517a306ade8; both arms commit adace03b0d57b472691f4dad3548258ea2370dbd, same recorded 30 losses/validation accuracies/split fingerprints, best 84.0278%; wall 1100.825 vs 1331.877 s (+21.0%), 16 gradient measurements averaging 8.522 s (interval 2). Single seed and sequential runs; no inference of causal overhead beyond observed contrast. Gradient diagnostics must remain available, separate timing enabled vs disabled.
+- off_research/on_research: commit e2fd017407344416dd5ba7680587bd7fb28b0840, 6 epochs, sample validation recording off/on, identical recorded loss and accuracy. Wall 250.085 vs 243.085 s; one pair not proof of speedup or zero overhead.
+- rsnn_research_final_20261210_153300(1).zip SHA256 9acda2f84e99fd608ff919023dc4775553eb4b6abcd0d1c1256bcdd53da4d899: 810/810 epochs, 27 repetitions, no issues, missing per-epoch commit provenance; earlier snapshots 635/708/722 are same experiment, not independent samples.
+- research(1).zip SHA256 47e8d5205b5295ac3d87636abd14468031a0456c3f91dd9c6cc833d402597864: partial 217/1080 epochs, 8 observed repetitions, commit ff4983476b1799848d6b364a040701c598e3a4bb; not complete. Includes weight, validation sample and gradient monitoring settings.
+- Remaining analysis, historical HPO and early-stop replay archives are contextual; no new stop policy, no test-data analysis. No transfer of observed timings or scientific conclusions to R1.
+
+P2a acceptance: reports readable, pinned L0 check passes, observed vs independent values retained (discrepancies expected), no silent fallback or code modification; environment/seed and timing coverage visible. Review laptop hardware and data availability after smoke. Full P2 protocol, acceptance tolerances and workload expansion pending.

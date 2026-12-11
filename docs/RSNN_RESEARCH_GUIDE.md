@@ -105,6 +105,29 @@ The monitor also supports `--output NEW_DIRECTORY --plots` for live/offline CSVs
 
 The raw export includes more fields than the derived CSVs (e.g. all timing fields, telemetry, metadata and class vectors). Use epochs.jsonl when additional variables are needed. Do not use a rounded-log estimate in place of an exact diagnostic. Check the per-field metric_sources, exact_conflict and missing_metrics flags. Empty CSV fields/JSON null/NPZ NaN mean unavailable, not zero. Preserve the experiment root basename and scope; merge repeated snapshots by epoch_id, not by concatenating rows. Exact conflicts require investigation. See the [archive schema](research_export_schema.md).
 
+### Optional validation-sample diagnostics
+
+For investigations of persistent difficult examples, add `--validation-samples`
+to a controlled expected-accuracy grid. Do not enable by default for HPO:
+sample JSON serialization/storage overhead is additional, even though no
+extra inference is performed. Keep the aggregate ZIP unchanged and generate
+a separate linked companion after a complete controlled BPTT run:
+
+```bash
+SAMPLES="/tmp/rsnn_samples_$STAMP.zip"
+SAMPLE_OUT="/tmp/rsnn_sample_analysis_$STAMP"
+python "$TOOLS/scripts/analyze_validation_samples.py" export "$RUN" "$ZIP" --output "$SAMPLES"
+python "$TOOLS/scripts/analyze_validation_samples.py" analyze "$ZIP" "$SAMPLES" --output "$SAMPLE_OUT"
+```
+
+The analyzer checks every sample epoch against its exact aggregate record,
+then emits per-repetition persistence, selected/final scores and margins,
+fractional expected confusion by class pair, and cross-seed sample summaries.
+Compare stable IDs only within the same split fingerprint; all-zero and
+incorrect-only ties retain their fractional expected mass. The initial
+companion tool requires complete opt-in controlled grids, not legacy or
+partial runs. See the [companion schema](validation_sample_schema.md).
+
 ## 4. Interpret scientific results
 
 Work in this order.
@@ -113,7 +136,7 @@ Work in this order.
 2. **Rank by the prespecified validation objective.** For each seed select the last epoch with maximum configured validation accuracy; average those maxima over seeds. Also report final-epoch accuracy, first-best epoch and seed variability. Mean of maxima is not the maximum of the mean learning curve. Values in archives are fractions; multiply by 100 for percentages and differences by 100 for percentage points. Do not use the test score or the last monitor Val % to rank.
 3. **Compare matched effects.** At fixed LR compare L2 coefficients within each paired seed, then compare the effect across LRs. A reversal suggests an interaction. The CSV's comparison-minus-reference deltas retain sign; lower NLL/activity is usually preferable, higher accuracy usually preferable. Show individual seed deltas and GPU mismatches. Descriptive SD with three seeds is not a statistical significance test or an independent-data confidence interval.
 4. **Examine learning curves.** Plot validation accuracy, NLL, activity and margins by epoch, including seed-specific trajectories. Report transient regressions, first/last best epoch and selected-final gaps. Low early accuracy, a plateau or unchanged effective weights is not sufficient evidence to stop a trial; validate stopping policies separately on complete learning curves.
-5. **Examine class separation.** Compare per-class accuracy, counts, mean/median margins and lower-tail margins (p10/p25), NLL, ties and output silence. A high overall mean margin may be driven by one easy class. Correct-vs-strongest-incorrect score is the relevant winning margin; mean incorrect score alone can conceal a strong competitor. Aggregated metrics cannot identify the exact confusion pair or which samples repeatedly fail. Discrete confusion matrices and expected accuracy describe different quantities. Do not select hyperparameters using held-out test confusion matrices.
+5. **Examine class separation.** Compare per-class accuracy, counts, mean/median margins and lower-tail margins (p10/p25), NLL, ties and output silence. A high overall mean margin may be driven by one easy class. Correct-vs-strongest-incorrect score is the relevant winning margin; mean incorrect score alone can conceal a strong competitor. Aggregated metrics cannot identify the exact confusion pair or which samples repeatedly fail; use the opt-in sample companion for those questions. Discrete confusion matrices and expected accuracy describe different quantities. Do not select hyperparameters using held-out test confusion matrices.
 6. **Examine accuracy/activity tradeoffs.** Compare selected checkpoints consistently, or final epochs consistently. Plot accuracy against hidden spikes per sample per neuron and identify observed nondominated configurations (no other condition is at least as accurate and at most as active, with one strict improvement). This is a grid-dependent Pareto comparison, not proof of optimality or direct energy consumption.
 7. **Interpret the loss components separately.** A larger weighted L2 term may dominate the scalar loss without dominating gradients. Use classification NLL rather than total training loss for cross-coefficient comparisons; gradient-component analysis is a separate proposed instrument, not available from these histories. Hidden activity is full-sequence count, while classification scores use the configured output window.
 8. **Plan the next experiment before launching.** Replicate important findings on matched hardware; add conditions near interesting boundaries, or more seeds/splits. Keep research objectives distinct from runtime benchmarks. Do not infer universal hyperparameter defaults from a small pilot.

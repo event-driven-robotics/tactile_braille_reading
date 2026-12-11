@@ -127,15 +127,6 @@ not evidence of L2-dominated gradient or optimizer update.
 
 ## Verification plan before the next scientific grid
 
-Use the same clean CI-verified revision, seed/split, dataset, GPU, one slot,
-six epochs, same LR/L1/L2 and training-evaluation interval 0 in two
-sequential arms (gradient interval 0 vs 3). Choose LR=.01 and L2=.001
-for compatibility with previous timing studies; enabled epochs 1,3,6.
-Keep sample and weight instrumentation off in both arms to isolate this
-measurement. Export both aggregate research ZIPs, analyze the enabled
-archive, compare exact recorded learning histories, inspect all sampled
-norms, residuals, skipped masks and measured duration. Observe GPU process
-memory, temperature and wall time; sampled nvidia-smi memory is not
-allocator peak memory. A single pair establishes initial functionality
-and a preliminary timing observation, not a precise causal overhead.
-Do not launch a full high-concurrency study until resource cost is assessed.
+The approved first GPU smoke uses clean CI-verified revision `adace03b0d57b472691f4dad3548258ea2370dbd` ([Health Check 48753804490](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/48753804490)). Two sequential arms: GPU1, one worker, six epochs each, seed/split 42, G H I J K L, 12 hidden, batch 128, 8-bit, LR .07944159, L1 .0015, L2 .01 and fixed training evaluation interval 0. Both arms enable validation samples and weight telemetry; only gradient interval changes (0 vs 2, sampled epochs 1,2,4,6). This supersedes the earlier moderate-LR interval-3 proposal and checks the combined instrumentation intended for the next scientific grid.
+
+Export and strictly analyze both aggregate ZIPs and both validation sample companions. Compare exact matched learning metrics and per-sample scores, weight telemetry, component residuals, skipped masks, measured phase times and sampled GPU memory/utilization/temperature. The nvidia-smi total memory samples include background workloads and are not allocator peak measurements. Record the input dataset SHA-256 and ensure it is unchanged. One sequential pair establishes functionality and a preliminary timing observation, not a precise causal overhead. No new workstation execution by the assistant. The user approved the smoke, not a larger grid or changes to defaults.

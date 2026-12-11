@@ -667,7 +667,7 @@ create a linked companion ZIP and offline sample persistence, cross-seed and
 fractional expected-confusion CSVs. See [the companion schema](docs/validation_sample_schema.md)
 for exact commands and interpretation. The aggregate research archive retains
 its original member layout; no sample-dependent stopping policy is implemented.
-Real-workstation overhead and early-stopping adapter acceptance remain to be verified.
+The first matched six-epoch GPU smoke verified all 720 observations and identical learning metrics; validation took about 0.19 s more per epoch. This is a preliminary timing observation, not a precise causal overhead estimate. Early-stopping adapter acceptance remains open.
 
 ### Performance benchmarks
 

@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d diagnostics authorized, initial measurements pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d W1 measured; publication fidelity and follow-up diagnostics pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute P2d independent eligibility and W1 process-isolated autograd/memory diagnostics on CPU/CUDA; review before scaling. P2e–P2g and P3 remain separately gated. No production changes or reference approval.
+**Next action:** execute P2d paper-equation/trace-shape/recurrent-clamp follow-up on CPU and CUDA, review extension boundaries, then actual train-path freeze/no-grad integration and remaining policy review. P2e–P2g and P3 remain gated.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -265,3 +265,25 @@ done
 ```
 
 Review oracle output before memory runs if errors or discrepancies. For memory use same loop with `--phase memory --output "/tmp/rsnn_p2d_memory_${tag}.json"`; independent process for each arm. ZIPs under /tmp, cp --update=none to results/rsnn_performance/p2d. No approved speedup or R1.
+
+
+### P2d W1 and publication fidelity (2026-12-11)
+
+[W1 evidence](rsnn_performance_p2d_w1.md), commit 77862dad. All four reports COMPLETE, 48 tiny cases, 224 updates in 28 isolated processes, 128 matched comparisons exact in all recorded numerical hashes and RNG. A03 input clamp discrepancy, A12 realized-threshold input/recurrent discrepancy confirmed; W1 does not distinguish recurrent clamp gradient. All frozen recurrent matrices unchanged by Adamax but receive accumulating grads. Fresh graph-enabled CUDA memory grows ~2.034/1.222 MiB per Bellec/Frenkel update, explicit grad cleanup and no_grad prevent growth. Reused all-trainable arms stable over eight updates; reused frozen graph grows ~.789/.539 MiB/update, removed by no_grad or final grad cleanup. No accepted speedup.
+
+User explicitly added paper fidelity and per-neuron eligibility scaling as P2d exit criteria. [Publication crosswalk and finite-sum validation](rsnn_performance_p2d_paper_fidelity.md), commits a311857/5e71d33. Bellec Eqs. 22/23 already factorize unfiltered LIF eligibility; Eqs. 28/29 require synapse-specific output-filtered state. ReckOn Fig. 3 removes that second filter, neuron-only presynaptic traces plus output-filtered spikes, NOT vanilla author PyTorch repo. Source L0 soft-reset/no-clamp Frenkel preserves factorization; hard reset uses per-synapse epsilon, and correct differential clamp gates also generally break sharing. No silent approximate eligibility to reclaim neuron scaling. Paper forward reset order, software surrogate, fixed-point update/optimizer differ; preserve D04/D11 and label extensions, not chip-exact. Independent direct sums on recorded compatible W1 traces agree to max 3.56e-15 across all matrices/devices. No blanket paper equivalence. Supplement and HDL still not fully independently verified.
+
+New small follow-up `scripts/research/rsnn_eprop_paper_probe.py`, commit 5d440a4. 16 cases/device (both modes x hard/soft x clamp/no clamp x kappa 0/.5), equal surrogate amplitude .3, no noise, B1/I2/H3/C2/T4, independent scalar forward and direct finite sums with products of local clamp/reset gates, actual torch.zeros allocation shapes, exact boundary plus recurrent clamp discrimination. W1 prior evidence remains immutable; not a timing/peak-memory benchmark. Static review only, no execution here. Run on WSL:
+
+```bash
+git pull --ff-only
+for dev in cpu cuda:0; do
+    tag=${dev%%:*}
+    poetry run python scripts/research/rsnn_eprop_paper_probe.py --device "$dev" --output "/tmp/rsnn_p2d_paper_${tag}.json" || break
+done
+zip -j /tmp/rsnn_p2d_paper.zip /tmp/rsnn_p2d_paper_cpu.json /tmp/rsnn_p2d_paper_cuda.json
+mkdir -p results/rsnn_performance/p2d
+cp --update=none /tmp/rsnn_p2d_paper_cpu.json /tmp/rsnn_p2d_paper_cuda.json /tmp/rsnn_p2d_paper.zip results/rsnn_performance/p2d/
+```
+
+No new policy decisions or production modifications. P2d remains open; subsequent actual train-path freeze/no_grad checks and nonpositive surrogate policy require review before closure.

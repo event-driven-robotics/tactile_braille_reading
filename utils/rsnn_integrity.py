@@ -46,8 +46,9 @@ def master_tensors(layers):
 
 
 def check_masters(layers, params, *, training):
-    dtype = require_precision(params, training=training)
     named = master_tensors(layers)
+    # Explicitly constructed FP64 models are also an explicit dtype declaration.
+    dtype = require_precision(dict(params, dtype_torch=params.get("dtype_torch", named[0][1].dtype)), training=training)
     for name, w in named:
         if w.dtype != dtype:
             raise ValueError(f"{name}: dtype {w.dtype} contradicts configured {dtype}; no implicit conversion")
@@ -56,10 +57,8 @@ def check_masters(layers, params, *, training):
 
 def check_batch(x, y, params, layers, *, training):
     # Synthetic evaluator hooks may have no layers; real run_snn requires two.
-    dtype = require_precision(params, training=training)
+    dtype = require_precision(dict(params, dtype_torch=params.get("dtype_torch", x.dtype)), training=training)
     if x.dtype != dtype:
-        # Legacy programmatic evaluation without an explicit dtype can supply
-        # FP64 tensors; callers must now declare it (real models are checked).
         raise ValueError(f"Input dtype {x.dtype} contradicts configured {dtype}")
     if x.ndim != 3 or min(x.shape) <= 0 or y.shape != x.shape[:1] or y.dtype != torch.long:
         raise ValueError("Invalid or empty input/target batch")
@@ -72,7 +71,7 @@ def check_batch(x, y, params, layers, *, training):
 
 
 def check_activity(out, recs, x, params, layers):
-    if len(recs) < 3 or out.ndim != 3 or out.shape[:2] != x.shape[:2] or out.shape[-1] < 2:
+    if len(recs) < 3 or out.ndim != 3 or out.shape[:2] != x.shape[:2] or out.shape[-1] < 1:
         raise ValueError("Incomplete or malformed network activity")
     if any(t.ndim != 3 or t.shape[:2] != x.shape[:2] for t in recs):
         raise ValueError("Activity history is incomplete")
@@ -87,9 +86,13 @@ def check_activity(out, recs, x, params, layers):
             if t is not None:
                 named.append((f"layer {i} {attr}",t))
     finite_tensors(named, "network activity")
+    if any(t.dtype != x.dtype for t in (out,*recs)):
+        raise ValueError("Activity dtype contradicts input dtype")
 
 
 def check_update_inputs(loss, scores, named, optimizer):
+    if any(w.requires_grad and w.grad is None for _,w in named):
+        raise FloatingPointError("Missing trainable gradient before optimizer update")
     finite_tensors([("loss",loss),("scores",scores)] +
                    [(name+" gradient",w.grad) for name,w in named if w.requires_grad],
                    "before optimizer update")

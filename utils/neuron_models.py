@@ -32,6 +32,8 @@ import numpy as np
 import torch
 import torch.nn as nn
 
+from .rsnn_rng import current_generator, noise_enabled
+
 logger = logging.getLogger(__name__)
 
 # NOTE: one can use device=self.device, dtype=input.dtype to infer the device and dtype from the input tensor
@@ -66,12 +68,15 @@ def _realized_spike_threshold(nominal, std):
     Preserve the existing CPU/default-dtype Gaussian sampling convention.
     None and zero use the nominal threshold without consuming RNG. Positive
     noise is untruncated, including possible nonpositive realized thresholds.
-    Independent RNG streams are a separate D07 correction.
+    Training/evaluation scope selects a private CPU generator. Direct low-level
+    calls outside a scope retain the explicit caller's global RNG convention.
     """
-    if std is None or std == 0:
+    if std is None or std == 0 or not noise_enabled():
         return nominal
+    generator = current_generator("noise")
+    kwargs = {} if generator is None else {"generator": generator}
     return torch.normal(mean=torch.tensor(float(nominal), device="cpu"),
-                        std=torch.tensor(float(std), device="cpu"))
+                        std=torch.tensor(float(std), device="cpu"), **kwargs)
 
 
 def normalize_quantization_bits(value) -> int | None:
@@ -483,7 +488,8 @@ class feedforward_layer:
             dtype=self.dtype,
         )
         torch.nn.init.normal_(self.ff_weights, mean=0.0,
-                              std=self.fwd_weight_scale / (self.nb_inputs ** 0.5))
+                              std=self.fwd_weight_scale / (self.nb_inputs ** 0.5),
+                              generator=current_generator("initialization"))
 
     def compute_activity(self, input_activity, nb_steps, lower_bound=None, return_syn=False):
         """
@@ -829,14 +835,16 @@ class recurrent_layer:
             dtype=self.dtype,
         )
         torch.nn.init.normal_(self.ff_weights, mean=0.0,
-                              std=self.fwd_weight_scale / (self.nb_inputs ** 0.5))
+                              std=self.fwd_weight_scale / (self.nb_inputs ** 0.5),
+                              generator=current_generator("initialization"))
         self.rec_weights = torch.empty(
             (self.nb_neurons, self.nb_neurons),
             device=self.device,
             dtype=self.dtype,
         )
         torch.nn.init.normal_(self.rec_weights, mean=0.0,
-                              std=self.rec_weight_scale / (self.nb_neurons ** 0.5))
+                              std=self.rec_weight_scale / (self.nb_neurons ** 0.5),
+                              generator=current_generator("initialization"))
 
     def compute_activity(self, input_activity, nb_steps, lower_bound=None, rec_weights=None, return_syn=False):
         """

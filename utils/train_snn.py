@@ -368,7 +368,7 @@ def build_and_train(
         training accuracy. The test set is not evaluated during validation-
         based model selection.
 
-    resume_weights : dict or None
+    resume_weights : ModelCheckpoint, dict or None
         Optional weight dictionary used to initialize the model before training.
         Expected keys: 'rec_ff_weights', 'rec_rec_weights', 'out_weights'.
 
@@ -1462,7 +1462,7 @@ def apply_resume_weights(layers: list, weights, params: dict) -> None:
         apply_checkpoint(layers, weights, params)
         return
     if params.get("preprocessing_identifier") is not None or params.get("preprocessing") is not None:
-        raise ValueError("Realized data requires a compatible versioned model checkpoint")
+        raise ValueError("D28: realized data requires a compatible versioned model checkpoint")
     required = ("rec_ff_weights", "rec_rec_weights", "out_weights")
     if not isinstance(weights, dict) or set(weights) != set(required):
         raise ValueError("Invalid synthetic resume weight keys")

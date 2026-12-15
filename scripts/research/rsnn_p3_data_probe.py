@@ -44,6 +44,7 @@ ALLOWED={
     "utils/train_snn.py","utils/classification_metrics.py",
     "scripts/tests/test_event_data_contract.py","scripts/tests/test_data_pipeline.py",
     "scripts/tests/test_nni_training_hpo.py","scripts/tests/test_saturating_linear_decay.py",
+    "scripts/monitor_controlled_rsnn.py",
 }
 
 def legacy_module():

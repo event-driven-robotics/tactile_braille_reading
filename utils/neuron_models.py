@@ -33,6 +33,7 @@ import torch
 import torch.nn as nn
 
 from .rsnn_rng import current_generator, noise_enabled
+from .rsnn_integrity import finite_tensors
 
 logger = logging.getLogger(__name__)
 
@@ -341,7 +342,7 @@ class feedforward_layer:
     - Refractory period prevents neurons from spiking during cooldown
     """
 
-    def __init__(self, nb_inputs, nb_neurons, batch_size, fwd_weight_scale, alpha, beta, weight_variance=None, eprop=False, linear_decay=False, device=torch.device("cuda:0"), dtype=torch.float64, ref_per=None, gamma=None, spike_threshold=1.0, soft_reset=False):
+    def __init__(self, nb_inputs, nb_neurons, batch_size, fwd_weight_scale, alpha, beta, weight_variance=None, eprop=False, linear_decay=False, device=torch.device("cuda:0"), dtype=torch.float32, ref_per=None, gamma=None, spike_threshold=1.0, soft_reset=False):
         """
         Initialize feedforward spiking layer.
         # DEBUG: Log device and dtype
@@ -377,7 +378,7 @@ class feedforward_layer:
         device : str, optional
             Device for tensor allocation (default: "cuda:0")
         dtype : torch.dtype, optional
-            Data type for tensors (default: torch.float64)
+            Data type for tensors (default: torch.float32)
         ref_per : int or None, optional
             Refractory period duration in timesteps (default: None, disabled)
         gamma : float, optional
@@ -547,6 +548,7 @@ class feedforward_layer:
         mem_rec = []
         spk_rec = []
         syn_rec = []
+        integrity_flags = []
         refractory_rec = [] if self.ref_per is not None and self.ref_per > 0 else None
 
         # Compute feedforward layer activity
@@ -566,6 +568,7 @@ class feedforward_layer:
             else:
                 membrane_drive = self.beta*mem + syn_drive
 
+            raw_drive = membrane_drive
             if lower_bound is not None:
                 membrane_drive = torch.clamp_min(
                     membrane_drive, float(lower_bound))
@@ -604,6 +607,9 @@ class feedforward_layer:
             else:
                 new_mem = membrane_drive * (1.0-rst)
 
+            with torch.no_grad():
+                integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
+                                                    (raw_drive, mthr, new_mem)]).all())
             mem_rec.append(membrane_drive)
             spk_rec.append(out)
             syn_rec.append(syn_drive)
@@ -616,6 +622,9 @@ class feedforward_layer:
         mem_rec = torch.stack(mem_rec, dim=1)
         spk_rec = torch.stack(spk_rec, dim=1)
         syn_rec = torch.stack(syn_rec, dim=1)
+        if not bool(torch.stack(integrity_flags).all()):
+            raise FloatingPointError('Non-finite pre-clamp, threshold difference or reset state')
+        finite_tensors([('synaptic history', syn_rec)], 'neuron dynamics')
         self.refractory_rec = (
             torch.stack(refractory_rec, dim=1)
             if refractory_rec is not None else None
@@ -675,7 +684,7 @@ class recurrent_layer:
     - Refractory period prevents neurons from spiking during cooldown
     """
 
-    def __init__(self, nb_inputs, nb_neurons, batch_size, fwd_weight_scale, rec_weight_scale, alpha, beta, weight_variance=None, eprop=False, linear_decay=False, device=torch.device("cuda:0"), dtype=torch.float64, ref_per=None, gamma=None, spike_threshold=1.0, soft_reset=False):
+    def __init__(self, nb_inputs, nb_neurons, batch_size, fwd_weight_scale, rec_weight_scale, alpha, beta, weight_variance=None, eprop=False, linear_decay=False, device=torch.device("cuda:0"), dtype=torch.float32, ref_per=None, gamma=None, spike_threshold=1.0, soft_reset=False):
         """
         Initialize recurrent spiking layer.
         # DEBUG: Log device and dtype
@@ -715,7 +724,7 @@ class recurrent_layer:
         device : str, optional
             Device for tensor allocation (default: "cuda:0")
         dtype : torch.dtype, optional
-            Data type for tensors (default: torch.float64)
+            Data type for tensors (default: torch.float32)
         ref_per : int or None, optional
             Refractory period duration in timesteps (default: None, disabled)
         gamma : float, optional
@@ -909,6 +918,7 @@ class recurrent_layer:
         mem_rec = []
         spk_rec = []
         syn_rec = []
+        integrity_flags = []
         refractory_rec = [] if self.ref_per is not None and self.ref_per > 0 else None
         # Same-forward histories for manual local eligibility. No BPTT graph changes.
         clamp_rec = [] if self.eprop and lower_bound is not None else None
@@ -941,6 +951,7 @@ class recurrent_layer:
 
             if clamp_rec is not None:
                 clamp_rec.append((membrane_drive >= float(lower_bound)).detach())
+            raw_drive = membrane_drive
             if lower_bound is not None:
                 membrane_drive = torch.clamp_min(
                     membrane_drive, float(lower_bound))
@@ -978,6 +989,9 @@ class recurrent_layer:
             else:
                 new_mem = membrane_drive * (1.0-rst)
 
+            with torch.no_grad():
+                integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
+                                                    (raw_drive, mthr, new_mem)]).all())
             mem_rec.append(membrane_drive)
             spk_rec.append(out)
             syn_rec.append(syn_drive)
@@ -990,6 +1004,9 @@ class recurrent_layer:
         mem_rec = torch.stack(mem_rec, dim=1)
         spk_rec = torch.stack(spk_rec, dim=1)
         syn_rec = torch.stack(syn_rec, dim=1)
+        if not bool(torch.stack(integrity_flags).all()):
+            raise FloatingPointError('Non-finite pre-clamp, threshold difference or reset state')
+        finite_tensors([('synaptic history', syn_rec)], 'neuron dynamics')
         self.refractory_rec = (
             torch.stack(refractory_rec, dim=1)
             if refractory_rec is not None else None

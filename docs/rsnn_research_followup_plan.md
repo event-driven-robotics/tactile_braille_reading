@@ -22,7 +22,7 @@ Previous implementation and scientific evidence: [diagnostics plan](rsnn_metric_
 | R04 | P1 | Complete for initial matched benchmark; repeat optional | Benchmark train-evaluation intervals 0/1/5 on matched settings; confirm no changed seeded optimization/selection and report measured time/overhead by phase; use identical GPU and concurrency. |
 | R05 | P1 | Initial concurrency and telemetry rounds verified; precise overhead/repeat pending | Benchmark scheduler concurrency and optional weight telemetry overhead using matched workload; measure aggregate epochs/min, worker time, makespan, temperature, memory, CPU/load and actual telemetry costs. No benchmark before active grid finishes and user approval. |
 | R06 | P1 | CPU and real-GPU smoke verified; adapter agreement pending | Opt-in sample capture and linked companion export/analysis; verify stable split-scoped IDs, exact aggregate agreement, no extra forwards or test data, unchanged optimization, real workload cost and consumer agreement. See [sample contract](validation_sample_schema.md). |
-| R07 | P1 | Initial joint grid running; weekend 3D expansion approved; continuation launch unconfirmed | Audit current hidden activity penalties; compare both coefficients on matched hardware including neither/L1-only/L2-only controls; prioritize accuracy versus total hidden+output spikes, then compare alternative aggregation/objectives if justified. See [efficiency research plan](rsnn_efficiency_research_plan.md). |
+| R07 | P1 | All four weekend stages reported successful; local cross-archive analysis implemented; archive/index validation pending | Audit current hidden activity penalties; compare both coefficients on matched hardware including neither/L1-only/L2-only controls; prioritize accuracy versus total hidden+output spikes, then compare alternative aggregation/objectives if justified. See [efficiency research plan](rsnn_efficiency_research_plan.md). |
 | R08 | P2 | Verified CPU and full-budget real-GPU paired experiment; initial timing/resource evidence complete | Sparse opt-in BPTT component gradients and alignment on master weights, compare component sum to original backward; measure overhead/memory on GPU. See [gradient diagnostics](gradient_diagnostics.md). No e-prop decomposition. |
 | R09 | P2 | Proposed | Investigate regularization schedules only after full pilot/gradient evidence and an agreed scientific question. |
 | R10 | P0 | Documentation audit complete; ongoing regression and handover | Regression/CI and documentation; verify final head for each implementation, record decisions, limitations, and handovers. |
@@ -300,3 +300,38 @@ User approved ~48h weekend expansion replacing smaller proposed supplementary gr
 Provided local operator wrapper /tmp/rsnn_weekend_20261211/run_lane.sh in chat, isolated worktrees, GPU0 waits for current scheduler SUCCEEDED, per-stage plan/dataset hash/pin checks, GPU samples and separate validated exports; stop failed lane and preserve partial evidence. Wrapper execution/launch of continuations not confirmed. No new runtime source committed; executing checkout untouched. Next acceptance gate: verify four stage aggregate archives and linked companions, map by explicit LR/L1/L2+seed+GPU role while preserving canonical IDs, reconcile overlapping snapshots, verify full primary coverage and report missing/failed cells without substituting bridges; global selected/final Pareto, 3-factor interactions, class/sample efficiency and gradient diagnostics, bridge differences separately. Cross-archive analyzer not implemented yet; no final deployment tolerance/checkpoint policy selected. R07B/R09 remain deferred.
 
 CI: additional real-backend regression head 53c14ecc57d40f1e14dc656500dcfd06622f93e4 passed [48765486841](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/48765486841); previous documentation head 835422c052882e4e21aefec6dffc26ba8c6a499f passed [48765709809](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/48765709809). Keep execution pin unchanged. Adapter agreement remains open.
+
+
+## R07A-W completion and local analysis handoff — 2026-12-15
+
+Operator supplied rsnn_weekend_inventory.json. Scheduler manifests report
+all four expected stages SUCCEEDED, 12/8/100/120 conditions, 36/16/200/120
+repetitions, 1080/480/6000/3600 epochs. Initial canceled GPU1 single-worker
+run excluded. Successful initial GPU0 run started 2026-12-11 11:45:36 CET;
+last GPU0 stage ended 2026-12-13 05:42:46 CET (~41h57m elapsed).
+Stage scheduler wall times 21699.028/9772.989/119501.353/96848.437s;
+rates 2.986/2.947/3.012/2.230 epochs/min. All four report folders contain
+research.zip and linked validation_samples.zip by inventory, with declared
+observations 129600/57600/720000/432000; recorded dataset hashes match.
+Inventory contains manifest declarations, not the payload bytes: no claim
+of independent archive integrity or scientific results yet.
+
+Operator identified zero-based/one-based data confusion and is fixing it
+on another branch. Keep current analysis strictly under recorded semantics;
+no silent index shift, no change to training sources or prior archives.
+Treat rankings, sample labels and any conclusions as exploratory until
+the impact on actual data/targets/evaluation is understood.
+
+New local consumer scripts/analyze_rsnn_campaign.py and
+scripts/plot_rsnn_campaign.py, regression tests and
+[local analysis workflow](rsnn_weekend_analysis.md) committed on this branch.
+Strict explicit four-stage mapping from inventory, exact aggregate and
+companion validation via existing consumers, factor/seed/GPU role keys,
+primary and bridge separation, paired contrasts and interactions, global
+selected/final Pareto, tables/plots and sample diagnostics. Reject ambiguous
+or incomplete campaign inputs; arbitrary snapshot reconciliation remains
+open. Operator to execute in separate analysis worktree and return compact
+derived report; full real-data validation and index semantics verification
+pending. No new GPU runs or objective changes. Prior weekend plan CI
+[48779698931](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/48779698931)
+passed. New analyzer CI pending at time of writing.

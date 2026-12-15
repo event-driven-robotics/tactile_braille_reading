@@ -156,7 +156,13 @@ def evaluation_scope(params, purpose):
 def write_rng_manifest(params, results_dir, repetition):
     """Record realized seeds and generator states, not continuation state."""
     path = Path(results_dir) / f"rng_manifest_rep_{repetition}.json"
+    replay_seeds = {}
+    for purpose in ("classification", "trace", "train_epoch", "selection", "train_final", "test_final"):
+        replay, _ = evaluation_streams(evaluation_params(params, purpose), purpose)
+        replay_seeds[purpose] = {role: derive_seed(replay.master, role) for role in ("noise", "tie", "loader")}
     manifest = dict(version=VERSION, run_seed=params.get("rng_run_seed"),
+                    evaluation_role_seeds=replay_seeds,
+                    torch_version=str(torch.__version__),
                     repetition_seed=master_seed(params), split_seed=params.get("split_seed"),
                     evaluation_noise=params.get("evaluation_noise", "configured"),
                     evaluation_seed=params.get("evaluation_seed"),

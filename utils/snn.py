@@ -159,6 +159,10 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict) -> tuple:
     """
     return_syn = params.get("return_extended_recs", False)
     rec_layer, ff_layer = layers
+    if inputs.dtype != params.get('dtype_torch', inputs.dtype):
+        raise ValueError('Input dtype contradicts configured precision')
+    if inputs.ndim != 3 or min(inputs.shape) <= 0 or inputs.shape[1] != params['data_steps']:
+        raise ValueError('Invalid input shape or timestep grid')
     check_masters(layers, dict(params, dtype_torch=params.get('dtype_torch', inputs.dtype)), training=torch.is_grad_enabled())
     finite_tensors([('input',inputs)], 'forward')
 

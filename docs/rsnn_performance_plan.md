@@ -2,7 +2,7 @@
 
 Updated: 2026-12-15 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **none**. Current authorization: P2a–P2e closed; D01–D25 approved; P2f quantization, numerical precision, monitoring and persistence diagnostics on laptop WSL.
+Approved reference: **none**. Current authorization: P2a–P2f closed; D01–D31 approved; P2g final legacy profiling and remaining audit diagnostics on laptop WSL.
 Read [AGENTS.md](../AGENTS.md) before proceeding. No production changes, no remote workstation jobs, no merge.
 
 ## Objective
@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized; primitive quantization/connectivity/precision measurements complete; learning-path precision complete; D25 FP32 standard approved; checkpoint and monitoring initial measurements complete; D26–D31 policy review pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized; primitive quantization/connectivity/precision measurements complete; learning-path precision complete; D25 FP32 standard approved; checkpoint and monitoring initial measurements complete; D26–D31 approved; P2f closed; P2g authorized | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** review proposed D26–D31, P2f closure and explicit P2g authorization. All initial P2f measurements complete; carry discriminating A26 and A14 runtime baselines before correction. P3 remains gated.
+**Next action:** execute P2g.1 realistic FP32 legacy training/validation epoch baselines, starting with BPTT linear CPU/CUDA; then review remaining modes, synchronized profiles, A14/A26 runtime baselines and A16/A24 policies. P3 remains gated.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -515,3 +515,23 @@ No P2f closure, P2g or P3 authorization, production edits or R1 approval.
 [Monitoring results and D26–D31 proposals](rsnn_performance_p2f_monitoring_results.md), commit 3e0282d; [correction register](rsnn_performance_p3_correction_register.md) update 9bafb8c. Uploaded archive read directly, SHA256 and member checksums recorded, integrity OK. Both COMPLETE, 26 top-level cases, no errors. 150 fault/control evaluations: 30 clean all correct, 96 faulty strict/expected/diagnostics raise, all24 faulty nonstrict return numeric accuracy including 100% on 3/5 samples after failed batch, .8 with readout NaN, 1 with hidden voltage/spike NaN. Actual binary network with NaN input master passes strict expected diagnostics all six cases (BPTT .25, e-prop0). A19 confirmed; finite outputs insufficient. All12 separate evaluation/trace pairs EXACT hashes, scores and predictions; expected fork_rng restores initial RNG, same batch order and deterministic ties, hence replay same noise realization in this fixture. Do not claim observed mismatch or general consistency. Carry non-forking/intervening RNG/independent-draw baseline before A26 correction. Actual e-prop output probability archive accepted by circuit exporter; 384 non-clock events for sample0 in all8 e-prop cases (64x6), versus 2/3 real BPTT events. A26 confirmed representation/export defect; no hardware failure claim. Hidden refractory masks available internally but not returned in six arrays. A14 formula fixture unweighted mean2 vs sample-weighted1.4; wrong debug axis [1,1] vs [1.5,1.5]; source shows unquantized post-update readout projection. Actual training-log baseline still needed before correction, don't alter batch-dependent regularizer objective.
 
 Proposed D26 distinguish master/Q/active mask, active-only recurrent telemetry and explicit deployment connectivity; D27 all-mode failure handling and finite validation, FP32 standard with explicit FP64, reject pure FP16 training, safe count/score reductions and separate precision opt-ins; D28 versioned safe inference and warm-start format, saved scientific settings authoritative, runtime capacity/device adjustable, explicit identity/override/migration checks; D29 initially defer full continuation implementation, retain extensible schema and feasibility evidence, separate approval if in R1; D30 reporting axes/aggregation and pre-update effective projection without objective change; D31 same-realization predictions/activity, distinct probability vs emitted spike representation and reject unsupported readout spike export. All pending explicit user approval; detailed scope in results report. D01–D25 approved. Initial P2f measurements complete; P2f closure/P2g authorization pending. P2g realistic matched FP32 L0 profiles, A16 and A24 review, A14/A26 targeted runtime baselines as needed. No production edits or R1 approval.
+
+
+### P2f closure and P2g authorization (2026-12-15)
+
+User explicitly approved D26, D27, D28, D29, D30, D31 and requested P2f closure and P2g. D01–D31 approved. AGENTS 913609d, approved monitoring policy 78618be, correction register 6a4c650. D29 full interrupted-training continuation deferred until after R1. A07/A19/A20/A13/A28/A14/A26 requirements are mandatory and not implemented. P2g carries outstanding runtime baseline checks. No P3 authorization.
+
+[P2g protocol](rsnn_performance_p2g_protocol.md), commit b6e9d99; new `scripts/research/rsnn_realistic_profile.py` commit d1eb6ef. Actual unchanged L0 train() with verified real G–L dataset, declared seed42 train840/validation240 only, exact P2e file hash and occupied bins enforced, legacy shifted FA/SA input retained. Chunked pre-split loader capture avoids rasterizing held-out records, test sentinel. FP32 B128/T3700/I24/H12/C6, 8bit, tau60ms, hard reset/clamp-1/ref3/noise0, matched CPU-generated masters, lr .07944159, BPTT L1=.0015/L2=.01, actual DataLoader4 workers, expected accuracy and strict training, telemetry on, interval0, two epochs. Graph-enabled native e-prop. Separate process per device/mode, native per-epoch timings, total synchronized wall time, callback memory and hashes, GPU before/after status, no statistical speedup claim. CPU/GPU BPTT linear first, then exponential/Bellec/Frenkel subject to recorded resource limits; no automatic OOM fallback. Static review only, not executed here. Initial commands:
+
+```bash
+git pull --ff-only
+mkdir -p results/rsnn_performance/p2g
+for dev in cpu cuda:0; do
+    tag=${dev%%:*}
+    poetry run python scripts/research/rsnn_realistic_profile.py --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl --device "$dev" --mode bptt_linear --epochs 2 --output "/tmp/rsnn_p2g_bptt_linear_${tag}.json"
+done
+zip -j /tmp/rsnn_p2g_bptt_linear.zip /tmp/rsnn_p2g_bptt_linear_cpu.json /tmp/rsnn_p2g_bptt_linear_cuda.json
+cp --update=none /tmp/rsnn_p2g_bptt_linear_cpu.json /tmp/rsnn_p2g_bptt_linear_cuda.json /tmp/rsnn_p2g_bptt_linear.zip results/rsnn_performance/p2g/
+```
+
+P2g remaining: synchronized phase/kernel profiling; A14 actual partial-batch training log and pre-update projection; A26 non-forking/intervening RNG discrimination; A16 synthetic HPO test-gating and A24 early-stop behavior review. See protocol. No real test evaluation, production edits or R1.

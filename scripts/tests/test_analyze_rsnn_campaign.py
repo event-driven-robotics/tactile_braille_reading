@@ -1,5 +1,8 @@
 """Campaign-level coverage, hardware roles, and paired interaction regression tests."""
 import itertools
+import hashlib
+import json
+import zipfile
 from collections import Counter
 
 import pytest
@@ -79,3 +82,80 @@ def test_recorded_index_and_stage_provenance():
     rows[0]["classification_window_steps"]=1
     with pytest.raises(ValueError,match="Executed provenance mismatch"):
         c.validate_stage(name,{"experiment_id":exp},plan,conditions,rows)
+
+
+def synthetic_stage(folder, name):
+    """Use the actual controlled archive schema and the complete campaign design."""
+    exp,gpu,seeds,cells=c.STAGES[name]
+    folder.mkdir()
+    conditions, reps, rows = [], [], []
+    for i, factors in enumerate(sorted(cells),1):
+        trial=f"fixed_{i:03d}"
+        condition=dict(zip(c.FACTORS,factors),trial_id=trial,gpu=gpu,status="SUCCEEDED")
+        conditions.append(condition)
+        for rep,seed in enumerate(seeds,1):
+            rid=a.identity(exp,trial,rep)
+            reps.append(dict(repetition_id=rid,trial_id=trial,seed=seed,
+                             observed_epochs=30,planned_epochs=30,exact_full_budget=True))
+            for ep in range(1,31):
+                sampled=ep==1 or ep%5==0
+                acc=.5+.1*(factors[2]>0)
+                row=dict(condition,experiment_id=exp,repetition=rep,seed=seed,epoch=ep,
+                         repetition_id=rid,epoch_id=a.identity(exp,trial,rep,ep),
+                         source="npz",repository_commit=c.PIN,repository_dirty=False,
+                         split_seed=42,split_fingerprint="split",dataset_identifier="data",
+                         nb_hidden=12,quantize_weights=8,classification_window_steps=0,
+                         score_type="output_spike_count",class_labels=c.FIXED["letters"],
+                         evaluation_metric="expected_accuracy",loss_objective_version="bptt_batch_mean_l2_v2",
+                         reg_spikes_coefficient=factors[1],reg_neurons_coefficient=factors[2],
+                         acc_validation=acc,validation_accuracy_expected=acc,
+                         validation_accuracy_expected_per_class=[acc]*6,validation_class_sample_count=[20]*6,
+                         loss_train=2.,loss_train_classification=1.,loss_train_reg_spikes=.25,
+                         loss_train_reg_neurons=.75,validation_hidden_spikes_mean=10.,
+                         validation_score_correct_mean=5.,validation_score_incorrect_total_mean=3.,
+                         gradient_sampled=sampled,gradient_measurement_seconds=.2 if sampled else 0.)
+                if sampled:
+                    row.update(gradient_batch_index=1,gradient_batch_size=128,
+                               gradient_input_classification_l2_norm=1.,gradient_input_l1_l2_norm=0.,
+                               gradient_input_l2_l2_norm=0.,gradient_input_total_l2_norm=1.,
+                               gradient_input_sum_residual_l2_norm=0.)
+                rows.append(row)
+    plan=dict(fixed_parameters=c.FIXED,seeds=list(seeds),split_seed=42,
+              loss_objective_version="bptt_batch_mean_l2_v2",
+              planned_epochs=len(rows),planned_repetitions=len(reps),
+              scheduler={"device_slots":{gpu:4 if gpu=="0" else 3}},
+              scheduler_timing={"status":"SUCCEEDED"})
+    payload={"experiment_plan.json":json.dumps(plan),"conditions.json":json.dumps(conditions),
+             "repetitions.json":json.dumps(reps),"epochs.jsonl":"\n".join(map(json.dumps,rows)),
+             "issues.json":"[]"}
+    manifest=dict(experiment_id=exp,export_schema_version=1,kind="controlled",
+                  exported_at="2026-12-15",condition_count=len(conditions),
+                  observed_epochs=len(rows),observed_repetitions=len(reps),
+                  sha256={k:hashlib.sha256(v.encode()).hexdigest() for k,v in payload.items()})
+    archive=folder/"research.zip"
+    with zipfile.ZipFile(archive,"w",compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("manifest.json",json.dumps(manifest))
+        for k,v in payload.items():
+            z.writestr(k,v)
+    (folder/"dataset.sha256").write_text(c.DATA_SHA+"  data.pkl\n")
+    # Aggregate-only integration test: companion existence is still checked,
+    # but its payload is not consumed in this mode.
+    (folder/"validation_samples.zip").touch()
+    return dict(path=str(folder),dataset_sha256=c.DATA_SHA,
+                archives=[dict(name=archive.name,size_bytes=archive.stat().st_size,manifest=manifest)])
+
+
+def test_full_campaign_real_archive_analyzer_integration(tmp_path):
+    """Exercise campaign entry point against real synthetic ZIPs, not mocked return values."""
+    inventory={"exports":[synthetic_stage(tmp_path/name,name) for name in c.STAGES]}
+    out=tmp_path/"output"
+    report,summaries=c.analyze(inventory,out,include_samples=False)
+    assert report["complete_primary_grid"]
+    assert report["epochs"]==11160
+    assert report["gradient_samples"]==2604
+    assert report["primary_repetitions"]==360 and report["bridge_repetitions"]==12
+    assert report["sample_observations"] is None
+    assert len(summaries)==120
+    assert report["spike_efficiency"]["final"]["available"]
+    assert (out/"curves.csv").is_file() and (out/"hardware_bridges.csv").is_file()
+    assert len((out/"curves.csv").read_text().splitlines())==11161

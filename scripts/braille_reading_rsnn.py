@@ -74,7 +74,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from utils.data_loader import load_and_extract, write_data_manifest
 from utils.rsnn_checkpoint import (capture_model, save_model_checkpoint, load_model_checkpoint,
-                                   require_compatible, restore_model, save_weight_export)
+                                   require_compatible, restore_model, save_weight_export,
+                                   source_split_seed, write_import_manifest)
 from utils.rsnn_integrity import POLICY as INTEGRITY_POLICY, require_precision, record_failure
 from utils.rsnn_rng import VERSION as RNG_VERSION, run_seed, begin_repetition, evaluation_params, write_rng_manifest
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
@@ -357,7 +358,10 @@ def _resolve_resume_paths(resume_run_id, params):
     results_dir = Path(params["results_path"]) / resume_run_id
 
     if params.get("resume_model_name"):
-        resume_from = model_dir / params["resume_model_name"]
+        name = params["resume_model_name"]
+        if Path(name).name != name or Path(name).suffix != ".pt":
+            raise ValueError("Resume model must be a .pt filename inside the run folder")
+        resume_from = model_dir / name
         if not resume_from.is_file():
             raise FileNotFoundError(f"Resume model not found: {resume_from}")
     else:
@@ -365,11 +369,7 @@ def _resolve_resume_paths(resume_run_id, params):
         if len(candidates) == 0:
             raise FileNotFoundError(f"No best_model_*.pt found in {model_dir}")
         if len(candidates) > 1:
-            candidates = sorted(
-                candidates, key=lambda p: p.stat().st_mtime, reverse=True)
-            print(
-                f"Multiple best_model_*.pt files found in {model_dir}; "
-                f"using newest: {candidates[0].name}")
+            raise ValueError(f"Multiple selected models in {model_dir}; choose --resume-model-name explicitly")
 
         resume_from = candidates[0]
 
@@ -1168,6 +1168,10 @@ if __name__ == '__main__':
     if params.get("resume_from"):
         try:
             source_checkpoint = load_model_checkpoint(params["resume_from"])
+            params["split_seed"] = source_split_seed(
+                source_checkpoint, params.get("split_seed"), explicit="split_seed" in params.get("_explicit_cli_dests", []))
+            write_import_manifest(Path(results_dir) / "model_import.json", source_checkpoint,
+                                  params["resume_from"], "inference" if params.get("inference_only") else "warm-start")
         except Exception as e:
             record_failure(results_dir, 0, "persistence", e)
             raise

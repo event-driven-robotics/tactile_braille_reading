@@ -150,3 +150,7 @@ the new trial aggregates the completed repetition callback metrics using
 their mean validation selection accuracy. Test diagnostics are local only.
 The optional NNI service is mocked in unit tests; verify actual scheduling
 and manager compatibility on the workstation with `--quick`.
+
+## Research branch data contract (P3 candidate)
+
+See [data contract and validation protocol](rsnn_performance_p3_data_contract.md). Versioned event files use zero-based physical taxel IDs and trial-relative seconds. Use `--encoded-data-path PATH` to select an encoded file explicitly and `--split-seed 42` for a reproducible split. Unversioned row formats other than the exact audited file require `--source-channel-base 0` (or 1 for proven historical one-based data) and `--source-schema-provenance 'producer and revision evidence'`. Do not guess the base. New producers use versioned output names and refuse overwrites. Realized mapping/split/provenance is in `data_manifest_rep_*.json`. **On this intermediate research revision, checkpoint import/inference/warm start is temporarily blocked pending D28 safe format and verified mapping compatibility; the resume examples above do not apply until that gate is resolved.** D23 delayed output remains a separate correction.

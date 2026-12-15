@@ -346,3 +346,27 @@ Operator ran four new helper tests on Python 3.12: 4 passed. First actual stage 
 Operator reran at 6b9feba771d6661295bedc3910f183b2699ee0db: 5/5 local tests passed, all four strict aggregate and companion validations succeeded, 360 primary +12 bridge repetitions, 11160 epochs, 2604 gradients and 1339200 validation observations. Static PNG/PDF generated; optional Plotly absent. CI [49489290294](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/49489290294) passed. Received derived rsnn_campaign_analysis_20261215_083713.zip; CRC and derived tables checked, original archives not independently rehashed here. Recomputed factorial means, paired contrasts, Pareto, gradient ratios and bridge comparisons; [exploratory findings](rsnn_weekend_findings.md). Best selected cell030 LR=.03 L1=.0015 L2=.02: 84.77%/219.25 spikes, final81.48%/194.17. Best final cell034 .03/.015/.01:82.37%/274.23. All selected Pareto points L2=.02; marginal final L2=.02 vs0 +9.77pp/-1982.16 spikes (72/72 reduce activity); L1=.0015 vs0 +2.12pp/-12.73 spikes, seed-dependent. All 624 bridge metric differences zero; 360 paired epoch non-gradient learning metrics equal, tiny gradient scalar roundoff differences. No definitive ranking before indexing impact understood; one split, no deployable weights. R07B/R09 deferred.
 
 Operator confirmed persistent copy to results/research/rsnn_weekend_20261211 under main repository, ~555 MiB, SHA256SUMS verification silent success, Git ignores results and clean status. Preserve original inventory and source files. Added --campaign-dir relocatable replay, explicit stage folder mapping, unchanged manifest checks and source write guards, synthetic full relocated campaign regression. See [local workflow](rsnn_weekend_analysis.md). Future research should keep durable ignored campaign folders and an independent backup; no training default changed. New relocation CI and real replay not yet verified. No retraining or indexing fix here.
+
+
+### R07A-W reproducible scientific report — 2026-12-15
+
+User requested that all computed results and scientific assessments be
+available locally as a durable Markdown report, not only conversation or
+handwritten findings. Added scripts/report_rsnn_campaign.py: read validated
+persistent analysis tables, independently recompute primary condition means,
+selected/final Pareto, balanced factor marginals, matched differences and
+conditional L1 by seed, paired interactions, reference and candidate
+diagnostics (learning curves, gradient ratios/alignment, losses, weight
+movement, class/sample tails and persistence), and bridge comparisons.
+Report writes report.md with relative PNG links and matching PDFs, optional
+HTML, machine-readable tables, source SHA-256/revision metadata and output
+SHA256SUMS in a new persistent sibling folder. Original results untouched;
+no new training or test data. Report candidate rule is descriptive (highest
+selected mean accuracy, fewer spikes on ties); recorded indexing caveat
+remains explicit. Added full synthetic report regression exercising real
+derived CSVs, sample checks, static figures and checksums, and documented
+invocation in [local analysis workflow](rsnn_weekend_analysis.md).
+Relocation CI [49490860788](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/49490860788)
+passed; real relocated replay not yet verified. New report CI and actual
+local report execution pending. The dated weekend findings note is
+retained for provenance, not treated as the report's numeric input.

@@ -1,8 +1,8 @@
 # RSNN performance research — roadmap and progress tracker
 
-Updated: 2026-12-11 | Branch: research/rsnn-performance
+Updated: 2026-12-15 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **none**. Current authorization: P2a–P2d closed; D01–D17 approved; P2e data loading, encoder compatibility and temporal discretization diagnostics on laptop WSL.
+Approved reference: **none**. Current authorization: P2a–P2d closed; D01–D18 approved; P2e data loading, encoder compatibility and temporal discretization diagnostics on laptop WSL.
 Read [AGENTS.md](../AGENTS.md) before proceeding. No production changes, no remote workstation jobs, no merge.
 
 ## Objective
@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e diagnostics authorized, initial measurements pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete; D18 zero-based indexing approved; end-to-end mapping and provenance follow-up pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute P2e synthetic data/encoder/split diagnostics on CPU; review historical schema provenance before proposing data corrections. P2f–P2g and P3 remain gated.
+**Next action:** execute P2e zero-based feature/projection/address roundtrip and, if available, trusted dataset provenance audit on declared train/validation records only; review remaining data policies. P2f–P2g and P3 remain gated.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -360,3 +360,24 @@ cp --update=none /tmp/rsnn_p2e_initial.json /tmp/rsnn_p2e_initial.zip results/rs
 ```
 
 P2e remains active. Before closure review historical trusted schema/base provenance and intended time origin/bin policy, input validation, split identity and group-level independence. No claims of actual group leakage or historical training invalidity. No P2f/P3 authorization or R1. All production code unchanged.
+
+
+### P2e initial results and D18 indexing requirement (2026-12-15)
+
+User explicitly requires zero-based indexing throughout. D18 approved: canonical taxel, channel, feature, class, neuron, timestep and trial IDs and numeric diagnostic labels zero-based; external hardware address spaces explicit mappings; one-based historical files converted only at a provenance-backed declared import boundary, never silently or by guessing minimum ID. Validate integer IDs/bounds; do not rewrite originals. AGENTS update 4a65354. No production change authorized.
+
+[Initial measured data evidence](rsnn_performance_p2e_initial_results.md), commit cc012da. Uploaded archive and member SHA256 verified. COMPLETE, no harness errors, 42 boundary/schema cases (7 observed loader exceptions), 3 actual producer cases (2 loader exceptions), 16 split runs. A28 actual RA/SA encoder generates 42 zero-based events (36 FA/6 SA), loader retains 28, loses taxel0 and shifts remaining IDs; six-event marker fixture confirms exact shift. Historical file base unknown; do not generalize 33.3% loss. A29 current sigma-delta outputs ON_spikes/OFF_spikes, loader KeyError events; silent producer shape (0,) fails, proper (0,2) works. A05 allocation/simulation length mismatch, missing partial final bin, negative indices wrap, valid sigma end events may throw or enter unsimulated bin. A17 duplicate/negative/out-of-range/empty selections inconsistent, fractional IDs truncated, unknown encoding accepted, zip truncation and excluded malformed records confirmed. A15 delayed_output=3 overwritten None. A18 all synthetic split coverage/alignment and fixed-seed replay pass; channel reorder changes tensor hashes but not membership fingerprint; synthetic group overlap not evidence of real leakage. Floor vs nearest grid, boundary/partial duration, validation, provenance/group policy and delayed window not yet approved.
+
+Additional source crosswalk: neuron-model producer flatnonzero, CLI selected_channels and class indices zero-based, input copies tile features; debug plot spike_ch+1 presentation mismatch; circuit exporter reverse-order local-to-global mapping starts at zero; fixed clock address7 overlaps assigned neuron address for >=8 neurons (protocol ambiguity, not confirmed hardware failure). Builder len(selected_channels) fails for None. New isolated `scripts/research/rsnn_index_probe.py`, commit 1ca3e52. 36 synthetic marker configurations (three format/base arms x four ordered selections x three copy counts), actual expanded features and hidden projection compared to independent physical mapping, and actual exported one-hot events roundtrip for sizes [3,2] and [6,12]. Record clock-address overlap separately from index correctness; no hardware protocol change. Optional explicit trusted local pickle provenance report, SHA256, schema, per-stream ID histogram, invalid ID counts under both base hypotheses, empty/malformed shapes; inspect only event records belonging to declared G–L stratified train/validation split (seed42 default), never inspect held-out event contents or export membership/events. Declared split is not verified historical membership; only use matching known split parameters and trusted locally generated file, otherwise synthetic-only. File hash must be matched to historical run manifests before attributing impact. No untrusted pickle loading. No full repository-wide runtime audit yet. Static review only, not executed here. Commands:
+
+```bash
+git pull --ff-only
+poetry run python scripts/research/rsnn_index_probe.py --output /tmp/rsnn_p2e_index.json
+# If trusted historical file is available and declared split matches:
+# poetry run python scripts/research/rsnn_index_probe.py --trusted-file data/100Hz/mechanoreceptor_encoded.pkl --letters G H I J K L --split-seed 42 --output /tmp/rsnn_p2e_index_provenance.json
+zip -j /tmp/rsnn_p2e_index.zip /tmp/rsnn_p2e_index*.json
+mkdir -p results/rsnn_performance/p2e
+cp --update=none /tmp/rsnn_p2e_index*.json /tmp/rsnn_p2e_index.zip results/rsnn_performance/p2e/
+```
+
+No P2f/P3 authorization or R1 approval, no production changes. P2e remains active. Prioritize historical data compatibility and D18 regression coverage before any correction or optimization.

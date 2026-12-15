@@ -23,6 +23,7 @@ When executed as an NNI trial, the script:
 from __future__ import annotations
 
 import math
+import os
 import pickle as pkl
 import sys
 from collections.abc import Mapping, Sequence
@@ -515,7 +516,8 @@ def save_encoded_output(
                 protocol=pkl.HIGHEST_PROTOCOL,
             )
 
-        temporary_path.replace(destination)
+        # Publish atomically without replacing an existing historical dataset.
+        os.link(temporary_path, destination)
 
     finally:
         if temporary_path.exists():
@@ -1137,7 +1139,7 @@ def make_default_output_path(
 
     if config.encoding_type == "mechanoreceptor":
         filename = (
-            "mechanoreceptor"
+            "mechanoreceptor_v1"
             f"_thr-{config.mechanoreceptor_threshold:g}"
             f"_freq-{config.mechanoreceptor_max_frequency:g}"
             f"_ref-{config.mechanoreceptor_refractory_period:g}"
@@ -1146,7 +1148,7 @@ def make_default_output_path(
 
     elif config.encoding_type == "sigma_delta":
         filename = (
-            "sigma_delta"
+            "sigma_delta_v1"
             f"_thr-{config.sigma_delta_threshold:g}"
             f"_ref-{config.sigma_delta_refractory_period:g}"
             ".pkl"

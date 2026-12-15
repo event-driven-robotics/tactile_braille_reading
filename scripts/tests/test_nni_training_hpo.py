@@ -213,6 +213,8 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                     learning_rate=lr, encoded_data=data, repo_root=tmp_path,
                     group="actual", trial_id=trial, seeds=(42, 43), split_seed=42,
                     overrides={"epochs": 2, "max_time": 8, "selected_channels": [0],
+                               "source_channel_base": 1,
+                               "source_schema_provenance": "synthetic historical one-based fixture",
                                "batch_size": 5, "cuda": False, "letters": ["G", "H", "I"],
                                "evaluation_metric": evaluation_metric,
                                "train_eval_interval": 0 if eprop_mode == "bellec" else (1 if evaluation_metric == "legacy_accuracy" else 5),

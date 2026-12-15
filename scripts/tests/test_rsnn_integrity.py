@@ -291,3 +291,13 @@ def test_actual_evaluation_rejects_nonfinite_frozen_master(device,metric,eprop,l
     with torch.no_grad(): layers[0].rec_weights[0,0]=float("nan")
     with pytest.raises(FloatingPointError,match="recurrent master"):
         validation.compute_classification_accuracy(ds,layers,p)
+
+
+@pytest.mark.parametrize("device",DEVICES)
+@pytest.mark.parametrize("dtype",[torch.float16,torch.bfloat16])
+def test_native_narrow_model_inference_not_certified(device,dtype):
+    layers=layers_for(device,dtype,0.,False)
+    x=torch.zeros((1,4,2),dtype=dtype,device=device)
+    p=dict(nb_input_copies=1,data_steps=4,lower_bound=None,eprop=False,quantize_weights=1)
+    with torch.no_grad(),pytest.raises(ValueError,match="Unsupported inference dtype"):
+        run_snn(x,layers,p)

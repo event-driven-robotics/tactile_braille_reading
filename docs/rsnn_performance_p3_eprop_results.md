@@ -55,3 +55,7 @@ Live means after optimizer with histories/gradients retained, before snapshot; p
 
 ## Disposition
 Recommend accept D12–D17/D23 within documented scope. D15 factorization conservative soft/no configured clamp; extended mode not hardware-identical ReckOn, Bellec filtered traces retained. Linear/synaptic e-prop remains unsupported. Low-level forward context caller-managed; actual production manual train() no_grad. Monitoring loss remains separate from summed manual gradients, no optimizer or normalization change. Delayed supervision default full; explicit None/0 normalized, K valid 1..N; separate programmatic BPTT late loss remains full temporal gradient. D08/D28 checkpoint gate, D29 deferred continuation, D25/D27 precision/integrity, D26/D30/D31 connectivity/reporting/trace consumers and prior caveats remain. No production code change during review. No R1, HPO and early stopping deferred. Next D25/D27 only after explicit user acceptance.
+
+## User acceptance (2026-12-15)
+
+User explicitly accepted D12–D17 and D23 with documented caveats and authorized D25/D27. Twenty-three decisions accepted; all earlier caveats remain. No R1 promotion.

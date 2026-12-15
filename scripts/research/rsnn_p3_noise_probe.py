@@ -28,7 +28,7 @@ import rsnn_learning_precision_probe as builder
 from utils import neuron_models as current
 
 PREDECESSOR="2d1ee01882ab26838f116aa036ab75055b4c1d1f"
-CURRENT_BLOB="02992f50e3a4414b0392b0bcccd16c5f2c084ef9"
+CURRENT_BLOB="f6c1954a72e7f3a94804ad365ce906ff639e400b"
 MODES=(("bptt_linear","bptt",True),("bptt_exponential","bptt",False),
        ("bellec","bellec",False),("frenkel","frenkel",False))
 

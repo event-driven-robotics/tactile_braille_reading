@@ -50,3 +50,8 @@ before closing E04/E07. No cross-branch merge or runtime policy.
 ## E04/E05 local evidence update
 
 The [companion and preserved-path audit](rsnn_companion_reproducibility.md) passed for all four linked pairs and 1,339,200 observations, with all 13 numerical artifacts byte-identical and the supplementary report regenerated. Four companion-as-aggregate and one wrong-pair rejection passed. This supports the proposed independent companion boundary; it is not ES sample-aware support or explicit consumer acceptance. Review still requested.
+
+
+## E06 cost evidence
+
+[Measured campaign cost](rsnn_campaign_cost.md) verified: primary 232.753 summed epoch-core hours, gradient timer 5.859 h (2.517%, included in optimization), all phase timing available. Sparse measurements appear affordable in this campaign; no causal speedup or policy/default change. Explicit handover review still requested.

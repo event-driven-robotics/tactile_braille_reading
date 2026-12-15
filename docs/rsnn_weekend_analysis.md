@@ -217,3 +217,6 @@ See [local audit instructions](rsnn_companion_reproducibility.md) for full numer
 
 
 E05 preserved-path numerical reproduction and supplementary report execution verified locally on 2026-12-15; see [E04/E05 evidence](rsnn_companion_reproducibility.md). All 13 numerical files match the original bytes. E06 [optional measured cost analysis](rsnn_campaign_cost.md) prepared; no new GPU runs.
+
+
+E06 descriptive [measured campaign cost](rsnn_campaign_cost.md) verified: 232.75 primary worker-hours, 5.86 h gradient timer (2.52%, nested in optimization), complete phase timing. No causal overhead or makespan inference. Next [historical HPO scope audit](rsnn_hpo_scope_audit.md) requires completed original group; no new training.

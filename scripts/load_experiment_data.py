@@ -5,7 +5,7 @@ Inspect and validate artifacts from a single Braille RSNN experiment run.
 This script loads experiment outputs (metrics/spikes), model checkpoints, and
 weight snapshots, then provides:
 - normalized in-memory access to saved `.npz` results,
-- optional model deserialization with local `utils.*` safety for unpickling,
+- restricted versioned model checkpoint inspection,
 - initial vs final weight change statistics,
 - histogram visualizations of weight distributions,
 - lightweight structural health checks for key arrays/metadata.
@@ -16,9 +16,7 @@ the script directly.
 """
 
 import numpy as np
-import torch
 from typing import Any, Dict, List
-import importlib
 import sys
 from pathlib import Path
 import matplotlib.pyplot as plt
@@ -28,30 +26,6 @@ PROJECT_ROOT: Path = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-
-def _ensure_local_utils_for_unpickling() -> None:
-    """Ensure `torch.load` resolves `utils.*` modules from this workspace.
-
-    Returns
-    -------
-    None
-
-    Notes
-    -----
-    Serialized PyTorch objects can embed module paths (e.g. `utils.neuron_models`).
-    If another project previously imported a different `utils` package into the same
-    Python session, unpickling may resolve the wrong module. This helper clears those
-    stale entries and re-imports the local project module explicitly.
-    """
-    # If a different project already loaded `utils`, remove it so importlib re-resolves.
-    existing_utils = sys.modules.get("utils")
-    if existing_utils is not None:
-        module_file = getattr(existing_utils, "__file__", "") or ""
-        if str(PROJECT_ROOT) not in module_file:
-            for module_name in [name for name in list(sys.modules.keys()) if name == "utils" or name.startswith("utils.")]:
-                del sys.modules[module_name]
-
-    importlib.import_module("utils.neuron_models")
 
 experiment_id = "20260115_0833_exploration/20260303_120143"
 
@@ -116,23 +90,12 @@ def load_experiment_npz(npz_path: str) -> Dict[str, Any]:
     return unpacked
 
 
-def load_model_pt(model_pt_path: str, map_location: str = "cpu") -> List[Any]:
-    """Load a serialized model checkpoint containing layer objects.
-
-    Parameters
-    ----------
-    model_pt_path : str
-        Path to the `.pt` model file.
-    map_location : str, optional
-        Device remapping argument passed to `torch.load` (default: `"cpu"`).
-
-    Returns
-    -------
-    List[Any]
-        Deserialized list of model layers/objects stored in the checkpoint.
-    """
-    _ensure_local_utils_for_unpickling()
-    return torch.load(model_pt_path, map_location=map_location)
+def load_model_pt(model_pt_path: str, map_location: str = "cpu"):
+    """Inspect verified master weights and metadata, not executable layer objects."""
+    from utils.rsnn_checkpoint import load_model_checkpoint
+    if str(map_location) != "cpu":
+        raise ValueError("Checkpoint inspection is CPU-only")
+    return load_model_checkpoint(model_pt_path)
 
 
 def load_weights_npz(weights_npz_path: str) -> Dict[str, np.ndarray]:
@@ -148,7 +111,7 @@ def load_weights_npz(weights_npz_path: str) -> Dict[str, np.ndarray]:
     Dict[str, np.ndarray]
         Mapping from weight name to numpy array.
     """
-    with np.load(weights_npz_path, allow_pickle=True) as data:
+    with np.load(weights_npz_path, allow_pickle=False) as data:
         return {key: data[key] for key in data.files}
 
 
@@ -408,7 +371,7 @@ if __name__ == "__main__":
     histogram_output_dir: str = f"./figures/{experiment_id}/weight_analysis"
 
     experiment: Dict[str, Any] = load_experiment_npz(npz_path)
-    model_layers: List[Any] = load_model_pt(model_pt_path, map_location="cpu")
+    model_checkpoint = load_model_pt(model_pt_path, map_location="cpu")
     initial_weights: Dict[str, np.ndarray] = load_weights_npz(initial_weights_path)
     if Path(best_model_weights_path).exists():
         selected_best_weights_path = best_model_weights_path
@@ -491,7 +454,7 @@ if __name__ == "__main__":
 
     print(f"run_id={run_id}, val_acc={val_acc:.4f}, eprop={eprop}")
     print(f"input shape={network_input.shape}, hidden spikes shape={spk_rec_hidden.shape}, readout spikes shape={spk_rec_readout.shape}")
-    print(f"Loaded model layers: {len(model_layers)}")
+    print(f"Verified checkpoint repetition: {model_checkpoint.metadata['repetition']}")
     print(f"Initial weight keys: {sorted(initial_weights.keys())}")
     print(f"Final weight keys: {sorted(final_weights.keys())}")
     print(f"Saved weight histograms to: {histogram_output_dir}")

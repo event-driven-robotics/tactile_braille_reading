@@ -306,7 +306,9 @@ def save_weight_export(path, weights):
 
 def load_model_checkpoint(path):
     """Restricted deserialization only. Never retry with weights_only=False."""
-    payload = torch.load(path, map_location="cpu", weights_only=True)
+    if torch.serialization.get_safe_globals():
+        raise ValueError("Custom torch safe-global allowlists are not permitted for checkpoint loading")
+    payload = torch.load(path, map_location="cpu", weights_only=True")
     if (type(payload) is not dict or set(payload) != {"metadata_json", "weights"}
             or type(payload["metadata_json"]) is not str):
         raise ValueError("Not a versioned selected-model checkpoint")

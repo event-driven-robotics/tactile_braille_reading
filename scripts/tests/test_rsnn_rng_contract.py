@@ -80,9 +80,11 @@ def test_copy_preserves_config_and_trainability_without_rng(device,dtype,percent
     assert torch.equal(gs,g.get_state())
     for original,copied in zip(layers,clone):
         for name,value in vars(original).items():
-            if name in ("ff_weights","rec_weights","ref_per_tensor","refractory_rec"): continue
+            if name in ("ff_weights","rec_weights","ref_per_tensor","refractory_rec","clamp_rec","threshold_rec"): continue
             assert getattr(copied,name)==value,name
         assert copied.refractory_rec is None
+        assert getattr(copied,"clamp_rec",None) is None
+        assert getattr(copied,"threshold_rec",None) is None
         assert not copied.ref_per_tensor.any()
         assert copied.ref_per_tensor.data_ptr()!=original.ref_per_tensor.data_ptr()
     for a,b in zip(weights(layers),weights(clone)):

@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute remaining P2g.1 realistic FP32 legacy epoch baselines (exponential BPTT, Bellec, Frenkel; CPU/CUDA sequentially). Linear BPTT accepted as initial descriptive baseline. Then review phase profiling, A14/A26 runtime checks and A16/A24 policies. P3 remains gated.
+**Next action:** execute P2g.2 matched full-length update phase timings and bounded operator profiles, and final synthetic A14/A26/A16/A24 audit. All eight P2g.1 realistic epoch baselines complete. Review evidence and remaining policies before P3 authorization.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -557,3 +557,29 @@ cp --update=none /tmp/rsnn_p2g_{bptt_exponential,bellec,frenkel}_{cpu,cuda}.json
 ```
 
 If a configuration fails, retain its ERROR JSON and console error; do not silently reduce workload or disable autograd. No real held-out evaluation. P2g remains active; P3 separately gated.
+
+
+### P2g.1 remaining mode results and final diagnostics (2026-12-15)
+
+[Remaining mode results](rsnn_performance_p2g_remaining_modes_results.md), commit f2c8ec7. Uploaded ZIP directly inspected, integrity/hash checks recorded. All six remaining mode/device arms COMPLETE, 84 updates, finite final masters. Full ordered split records, input/label hashes and initial master/Q hashes match across six; P2e and linear baseline dataset/input identities match. Two-epoch wall CPU/CUDA: exp BPTT251.177/216.839s, Bellec51.323/124.764s, Frenkel42.245/123.280s; linear246.123/236.095s. GPU peak allocated exp375.79MiB, Bellec1902.34MiB, Frenkel1143.55MiB; all fit. CPU faster for e-prop, GPU validation slower in all four configurations. All epoch1 Q hashes match within modes across device despite differing masters; epoch2 differs except exp recurrent Q. CPU RNG differs after each epoch, individual order not recorded. No statistical speedup, causal attribution or learning-rule efficacy claim. A14 loss aggregation mismatch persists. Eight P2g.1 arms complete, accepted as descriptive baseline. No production edits.
+
+Final executable protocol d1d6ae0; phase harness 47978a3, audit harness 85c23aa. Phase: one warmup, three matched fresh-state updates on first128 actual train records at T3700, sync timings forward/loss+gradient/optimizer, graph-enabled e-prop, separate matched unprofiled/profiled T256 prefix operator aggregates to bound cost. Isolated update helper, not full training-loop timing. Audit: actual debug logs vs independent correct pre-update projection and axes, expected replay control vs non-forking and intervening RNG for all modes, actual early-stop control flow with synthetic accuracy schedules, actual HPO aggregate test gating with synthetic metrics. No real held-out access or external experiment. Both new scripts statically reviewed, not run here. Commands:
+
+```bash
+git pull --ff-only
+mkdir -p results/rsnn_performance/p2g
+for mode in bptt_linear bptt_exponential bellec frenkel; do
+    for dev in cpu cuda:0; do
+        tag=${dev%%:*}
+        poetry run python scripts/research/rsnn_phase_profile.py --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl --mode "$mode" --device "$dev" --output "/tmp/rsnn_p2g_phase_${mode}_${tag}.json"
+    done
+done
+for dev in cpu cuda:0; do
+    tag=${dev%%:*}
+    poetry run python scripts/research/rsnn_final_audit_probe.py --device "$dev" --output "/tmp/rsnn_p2g_audit_${tag}.json"
+done
+zip -j /tmp/rsnn_p2g_final.zip /tmp/rsnn_p2g_phase_{bptt_linear,bptt_exponential,bellec,frenkel}_{cpu,cuda}.json /tmp/rsnn_p2g_audit_{cpu,cuda}.json
+cp --update=none /tmp/rsnn_p2g_phase_{bptt_linear,bptt_exponential,bellec,frenkel}_{cpu,cuda}.json /tmp/rsnn_p2g_audit_{cpu,cuda}.json /tmp/rsnn_p2g_final.zip results/rsnn_performance/p2g/
+```
+
+Retain unexpected error reports, no automatic fallback. P2g remains active; final A16/A24 decision review and explicit P3 authorization required. No additional full epochs planned absent new issue. No R1.

@@ -2,7 +2,7 @@
 
 Updated: 2026-12-15 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **none**. Current authorization: P2a–P2e closed; D01–D24 approved; P2f quantization, numerical precision, monitoring and persistence diagnostics on laptop WSL.
+Approved reference: **none**. Current authorization: P2a–P2e closed; D01–D25 approved; P2f quantization, numerical precision, monitoring and persistence diagnostics on laptop WSL.
 Read [AGENTS.md](../AGENTS.md) before proceeding. No production changes, no remote workstation jobs, no merge.
 
 ## Objective
@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized; primitive quantization/connectivity/precision measurements complete; learning-path precision, persistence and monitoring pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized; primitive quantization/connectivity/precision measurements complete; learning-path precision complete; D25 FP32 standard approved; persistence and monitoring pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute P2f.1b matched W1 native-precision learning-path diagnostics on CPU/CUDA, then review precision and proceed to persistence/monitoring. P2g and P3 remain gated.
+**Next action:** prepare P2f.2 checkpoint/persistence and inference compatibility diagnostics, including dtype and feature-map identity. P2f.1 complete; D25 FP32 standard approved. P2g and P3 remain gated.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -463,3 +463,10 @@ cp --update=none /tmp/rsnn_p2f_learning_precision_cpu.json /tmp/rsnn_p2f_learnin
 ```
 
 P2f remains active; A07/A19/A20 policy review pending, safe persistence/feature-map compatibility and monitoring follow-ups still required. No speedup, new scientific policy, production correction or R1 approval.
+
+
+### P2f.1b verified learning precision results and D25 (2026-12-15)
+
+[Learning precision evidence](rsnn_performance_p2f_learning_precision_results.md), commit 22cfcd8. Uploaded ZIP read directly, SHA256 and member checksums recorded, integrity OK. Both COMPLETE, no harness errors, 24 finite updates each FP64 and FP32; all eight FP16 arms fail first update despite finite gradients. Nonfinite masters input/rec/out 0/24/7 linear BPTT, 0/23/7 exponential BPTT, 0/26/6 each e-prop, both devices. Exponential BPTT and both e-prop modes have identical hidden spikes and all 8-bit code indices across FP32/64 within each device for three updates; max gradient relative L2 1.980e-6 exponential BPTT, 2.315e-7 Bellec, 2.182e-7 Frenkel. Legacy linear CPU gradient discrepancy up to .806732 relative L2, one hidden spike and 62 code indices differ at third update; CUDA linear same codes/spikes in this fixture. Consistent with prior A27 near-zero discontinuity, not exclusive causal proof. Repeat after D09. Small GPU memory/timing observations not accepted speedup.
+
+User explicitly chose FP32 as standard. D25 approved default direction for corrected training/inference, retain explicit FP64 verification/compatibility; production default changes P3-gated. AGENTS 5960e92, consolidated acceptance register a1ce57f. Keep FP64 historical baselines and add matched FP32 L0 and corrected FP32 profiles. No silent checkpoint casts or TF32/autocast/quantizer working dtype change. Pure FP16 rejection/mixed precision and precise accumulation policy pending review. P2f.1 complete at initial scope; next P2f.2 persistence/inference including A28 feature-map identity and D25 dtype identity, then P2f.3 monitoring/failure handling. A07/A19 remaining policy decisions pending. No new runtime run requested in this turn, no production changes or R1 approval.

@@ -25,6 +25,7 @@ Date: January 12, 2026
 
 from collections import namedtuple
 import logging
+import math
 from typing import cast
 
 import numpy as np
@@ -34,6 +35,16 @@ import torch.nn as nn
 logger = logging.getLogger(__name__)
 
 # NOTE: one can use device=self.device, dtype=input.dtype to infer the device and dtype from the input tensor
+
+
+def _saturating_linear_leak(mem: torch.Tensor, decrement: float) -> torch.Tensor:
+    """Signed linear leak that stops at zero (D09).
+
+    ReLU selects a zero derivative at the dead-zone boundary; the
+    derivative with respect to mem is one strictly outside the zone.
+    The input is integrated separately, after this state transition.
+    """
+    return torch.sign(mem) * torch.relu(torch.abs(mem) - decrement)
 
 
 def normalize_quantization_bits(value) -> int | None:
@@ -326,7 +337,7 @@ class feedforward_layer:
         alpha : float
             Synaptic current decay factor (0.0 to disable synaptic dynamics)
         beta : float
-            Membrane potential decay factor (exp(-dt/tau_mem) for exponential decay)
+            Membrane decay factor exp(-dt/tau_mem), or nonnegative decrement dt/tau_mem for saturating linear decay
         eprop : bool, optional
             Whether to use e-prop (True) or BPTT (False) (default: False)
         linear_decay : bool, optional
@@ -356,6 +367,8 @@ class feedforward_layer:
         # Learning and simulation flags
         self.eprop = eprop
         self.linear_decay = linear_decay
+        if self.linear_decay and (not math.isfinite(self.beta) or self.beta < 0):
+            raise ValueError("Linear membrane decrement must be finite and nonnegative.")
 
         # Surrogate gradient parameter
         self.gamma = gamma  # Scale factor for surrogate gradient
@@ -514,7 +527,7 @@ class feedforward_layer:
                 syn_drive = input_activity[:, t]
 
             if self.linear_decay:
-                membrane_drive = (mem-torch.sign(mem)*self.beta) + syn_drive
+                membrane_drive = _saturating_linear_leak(mem, self.beta) + syn_drive
             else:
                 membrane_drive = self.beta*mem + syn_drive
 
@@ -661,7 +674,7 @@ class recurrent_layer:
         alpha : float
             Synaptic current decay factor (0.0 to disable synaptic dynamics)
         beta : float
-            Membrane potential decay factor (exp(-dt/tau_mem) for exponential decay)
+            Membrane decay factor exp(-dt/tau_mem), or nonnegative decrement dt/tau_mem for saturating linear decay
         eprop : bool, optional
             Whether to use e-prop (True) or BPTT (False) (default: False)
         linear_decay : bool, optional
@@ -692,6 +705,8 @@ class recurrent_layer:
         # Learning and simulation flags
         self.eprop = eprop
         self.linear_decay = linear_decay
+        if self.linear_decay and (not math.isfinite(self.beta) or self.beta < 0):
+            raise ValueError("Linear membrane decrement must be finite and nonnegative.")
 
         # Surrogate gradient parameter
         self.gamma = gamma  # Scale factor for surrogate gradient
@@ -880,7 +895,7 @@ class recurrent_layer:
                 syn_drive = h1
 
             if self.linear_decay:
-                membrane_drive = (mem-torch.sign(mem)*self.beta) + syn_drive
+                membrane_drive = _saturating_linear_leak(mem, self.beta) + syn_drive
             else:
                 membrane_drive = self.beta*mem + syn_drive
 

@@ -41,7 +41,8 @@ import torch
 
 from .rsnn_integrity import (POLICY, require_precision, check_masters, check_batch,
     check_activity, check_update_inputs, check_optimizer, temporal_sum, probability_softmax,
-    require_accuracy)import torch.nn as nn
+    require_accuracy)
+import torch.nn as nn
 from torch.utils.data import DataLoader, RandomSampler, TensorDataset
 from tqdm import tqdm
 

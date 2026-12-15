@@ -251,7 +251,7 @@ def analyze(inventory, output, include_samples=True):
     for name in STAGES:
         research, companion = paths[name]
         print(f"Validating {name}: {research}",flush=True)
-        report,reps,pc,cv = a.analyze(research)
+        report,reps,pc,_,cv = a.analyze(research)
         manifest,plan,conditions,_,rows,issues = a.load_archive(research)
         validate_stage(name,manifest,plan,conditions,rows)
         require(not issues and report["complete_grid"], f"Incomplete stage: {name}")

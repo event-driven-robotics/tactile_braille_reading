@@ -39,7 +39,7 @@ from typing import cast
 import numpy as np
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader, TensorDataset
+from torch.utils.data import DataLoader, RandomSampler, TensorDataset
 from tqdm import tqdm
 
 from .neuron_models import (feedforward_layer, recurrent_layer, ste_fn,
@@ -791,8 +791,9 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     training_rng = RNGStreams(params["rng_master_seed"])
     shuffle_generator = training_rng.generator("shuffle")
     noise_generator = training_rng.generator("training_noise")
+    sampler = RandomSampler(dataset, generator=shuffle_generator)
     generator = DataLoader(dataset=dataset, batch_size=params["batch_size"], pin_memory=True,
-                           shuffle=True, num_workers=4, generator=shuffle_generator)
+                           sampler=sampler, num_workers=4, generator=training_rng.generator("train_loader"))
 
     # The optimization loop
     train_eval_interval = params.get("train_eval_interval", 1)

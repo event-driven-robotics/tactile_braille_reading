@@ -44,3 +44,8 @@ blocked and proceed to E03; do not fabricate historical evidence. Historical
 NNI API/grouped scope, producer issue structure, content-addressed input
 provenance and companion agreement remain separate. No runtime policy
 activation or raw transfer.
+
+
+## E02 verified genuine controlled overlap — 2026-12-15 13:38 CET
+
+Operator 2/2 tests passed at dee95f0; Health Check [49540935896](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/49540935896) passed. Received snapshot_audit_20261215_133806.zip (SHA-256 a053572086b518b34337c41b3be44257afab429e2aa9d2900f3215a40371870a); CRC, both output checksums and count sums verified. Four genuine snapshots of controlled_rsnn_20261210_112212_827979_545064: 635/708/810/810 observed epochs, 20/21/27/27 exact full budgets. Reconcile 2963 epoch occurrences to 810 unique epochs and all 27 eligible repetitions. All 810 overlap; 6138 missing-to-available and 297 rounded-to-exact field reconciliations, 141724 reported checks, zero mismatches, conflicts, producer rejections or consumer issues; reversed argument order invariant. Older schema-v3 epoch repository_commit/split_fingerprint/dataset_identifier absent even in final exports; do not infer missing values. Verified derived evidence only; underlying archives and merge decisions executed locally, not independently rerun in chat. Genuine controlled snapshot subtask complete, historical NNI/grouped provenance remains open. E03 next.

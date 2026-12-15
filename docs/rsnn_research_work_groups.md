@@ -28,8 +28,8 @@ superseded by this clarification, not silently rewritten.
 | ID | Links | Status | Next deliverable |
 |---|---|---|---|
 | E01 | R02, R10 | Verified; complete within scoped acceptance | Cross-workstream audit of all four preserved aggregate archives against pinned ES consumer; compare exact fields, all 19 policy decisions, duplicate-archive idempotence and mixed-scope rejection. |
-| E02 | R02, R03 | Snapshot audit implemented; genuine local snapshots needed | Real same-scope partial/final snapshot reconciliation; historical/grouped NNI scope and provenance/issue audit; request local paths only if needed. |
-| E03 | R06, R07/A05 | Unblocked for historical inputs | Grid-wide sample difficulty/persistence, class-conditioned errors and seed/configuration stability; output anonymized aggregate evidence; no claim of corrected-input difficulty. |
+| E02 | R02, R03 | Controlled overlap verified; historical/grouped provenance open | Real same-scope partial/final snapshot reconciliation; historical/grouped NNI scope and provenance/issue audit; request local paths only if needed. |
+| E03 | R06, R07/A05 | Implemented; local execution pending | Grid-wide sample difficulty/persistence, class-conditioned errors and seed/configuration stability; output anonymized aggregate evidence; no claim of corrected-input difficulty. |
 | E04 | R06 | Open | Companion consumer agreement and allowlist/provenance checks; no merging sample fields into v1 without agreement. |
 | E05 | R07, R10 | Partly verified | Confirm preserved-path full companion replay invocation and workstation-local A01–A04 report; preserve hashes and evidence. |
 | E06 | R05, R08 | Optional | Existing timing/resource and gradient measurement cost description, separate causal overhead from observed sums. |
@@ -59,6 +59,5 @@ R10 continues across groups. R03 exporter fixes can be implemented separately
 after E02 identifies concrete gaps. No live stopping/pruning, new training,
 test-set use, objective change or branch merge approved.
 
-**Current priority: E02**, then E03; if genuine snapshots are unavailable,
-record E02 blocked and proceed to E03. I01 proceeds separately. The input defect does not invalidate
+**Current priority: E03**; historical/grouped NNI provenance remains E02. I01 proceeds separately. The input defect does not invalidate
 the software acceptance audit or descriptive old-input scientific analysis.

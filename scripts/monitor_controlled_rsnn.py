@@ -52,7 +52,7 @@ PROVENANCE_FIELDS = {
     "quantize_weights", "split_seed", "repository_commit", "repository_dirty", "gpu_model",
     "split_fingerprint", "dataset_identifier", "preprocessing_identifier", "data_manifest_file", "linear_decay", "lower_bound",
     "repetition_seed", "rng_run_seed", "rng_master_seed", "rng_policy", "rng_manifest_file",
-    "evaluation_noise", "evaluation_seed", "epochs", "run_id", "data_steps", "weight_telemetry",
+    "numerical_integrity_policy", "realized_dtype", "evaluation_noise", "evaluation_seed", "epochs", "run_id", "data_steps", "weight_telemetry",
 }
 
 

@@ -1,7 +1,7 @@
 # P3 correction and disposition register
 
 2026-12-15 | Immutable L0: 608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7.
-P2a–P2e closed by user; D01–D24 approved. P2f active. This is a consolidated implementation/acceptance backlog, NOT authorization to change production. No R1 approved. Keep detailed evidence in the linked reports; later findings append here. Each entry must receive a documented disposition, implementation commit where applicable, matched L0 and corrected evidence, independent regression tests, and explicit review before R1. Do not equate "measured" or "policy approved" with "fixed".
+P2a–P2e closed by user; D01–D25 approved. P2f active. This is a consolidated implementation/acceptance backlog, NOT authorization to change production. No R1 approved. Keep detailed evidence in the linked reports; later findings append here. Each entry must receive a documented disposition, implementation commit where applicable, matched L0 and corrected evidence, independent regression tests, and explicit review before R1. Do not equate "measured" or "policy approved" with "fixed".
 
 ## Mandatory scientific corrections and contracts
 
@@ -46,7 +46,7 @@ Evidence: [initial data cases](rsnn_performance_p2e_initial_results.md), [featur
 | A14 | P2f/P2g | Epoch batch-mean vs sample-weighted reporting and debug axes/quantized projection; do not silently change objective. |
 | A16 | P2g/review | HPO test completeness gating; no real held-out tuning or evaluation in diagnostics. Separate user-approved protocol decision, not automatic HPO redesign. |
 | A19 | P2f | Nonfinite/failing evaluation batch must not silently report subset accuracy; test all metric modes and finite checks. |
-| A20 | P2f | Precision support, effective codebook levels, accumulator precision, optimizer eps/underflow; no automatic reduced precision. |
+| A20 | P2f/P3, D25 | FP32 standard approved; retain explicit FP64, matched FP32 L0 and corrected baseline; actual FP16 failures recorded. Review rejection/mixed precision, accumulation and conversion policies; no silent dtype or arithmetic changes. |
 | A21 | P3/P4 | Update stale docs/defaults/capability labels and tests to approved semantics; no unrelated behavioral changes. |
 | A22 | P5+ | Avoid redundant histories/softmax/allocations only after R1, preserve all outputs and gradients; profile first. |
 | A24 | P2g/review | Legacy early stop exact window semantics; coordinate other branch and user, no unapproved redesign. |
@@ -54,3 +54,12 @@ Evidence: [initial data cases](rsnn_performance_p2e_initial_results.md), [featur
 | Hardware clock address7 overlap | P2f/review | Explicit protocol mapping vs array indices; do not assume address-only decoder or change external convention without specification. |
 
 Crosswalk evidence: [original finding register](rsnn_performance_p1_audit.md), [roadmap](rsnn_performance_plan.md), P2b noise replay and profiles, P2c W1/W23, P2d W1/paper/train/copy RNG reports. For each item carry unresolved combinations to P3/P4 review; no exhaustive correctness claim. Additional discovered defects must append to this register rather than disappear in experiment notes.
+
+
+## D25 precision acceptance additions (2026-12-15)
+
+[Verified learning precision evidence](rsnn_performance_p2f_learning_precision_results.md), commit 22cfcd8. User approved FP32 standard. All FP32/64 W1 arms finite; all eight FP16 arms fail first update. Legacy linear BPTT CPU FP32/64 trajectories diverge (one hidden spike and 62 quantized codes by update3); D09 correction and matched precision retest required. Exponential BPTT and both e-prop modes preserve hidden spikes and all 8-bit codes for three updates, not general equivalence.
+- [ ] Resolve FP32 default consistently across CLI, NNI, controlled runners, data, layers, training/inference and documentation. Explicit FP64 remains available. Do not silently cast legacy checkpoints.
+- [ ] Re-run D09 and relevant mathematical/gradient oracles in FP32, compare with FP64; specify tolerances prospectively, do not demand bitwise equivalence across dtype.
+- [ ] Establish matched FP32 L0 and corrected FP32 realistic profiles; keep FP64 legacy measurements. Separate precision change from optimization speed claims.
+- [ ] Review FP16 rejection/mixed-precision support, wide accumulation, nonfinite master checks, TF32 and quantizer working precision explicitly. No change approved beyond FP32 standard direction.

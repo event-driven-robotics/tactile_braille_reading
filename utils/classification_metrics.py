@@ -1,13 +1,39 @@
 """Detached, multiclass diagnostics on the scores actually used for prediction."""
 import math
+from numbers import Integral
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 
 
+def normalize_window(delayed_output, steps):
+    """None (or historical integer 0) means full trial; otherwise 1..steps."""
+    if delayed_output is None:
+        return None
+    if isinstance(delayed_output, bool) or not isinstance(delayed_output, Integral):
+        raise ValueError("delayed_output must be an integer number of timesteps or None")
+    if delayed_output == 0:
+        return None
+    if not 1 <= delayed_output <= steps:
+        raise ValueError(f"delayed_output must be in [1, {steps}] or None/0")
+    return int(delayed_output)
+
+
+def resolve_supervision(params, steps):
+    explicit = params.get("eprop_delayed_output")
+    if explicit is not None and not params.get("eprop", False):
+        raise ValueError("eprop_delayed_output requires e-prop; BPTT uses full trial by default")
+    historical = normalize_window(params.get("delayed_output"), steps)
+    requested = normalize_window(explicit, steps)
+    if explicit is not None and historical is not None and historical != requested:
+        raise ValueError("Conflicting delayed_output and eprop_delayed_output")
+    return requested if explicit is not None else historical
+
+
 def classification_window(activity, delayed_output):
-    return activity[:, -delayed_output:, :] if delayed_output and delayed_output > 0 else activity
+    window = normalize_window(delayed_output, activity.shape[1])
+    return activity if window is None else activity[:, -window:, :]
 
 
 @torch.no_grad()
@@ -143,6 +169,8 @@ def history_metadata(params, history, selection_history):
         "random_tie_breaking": params.get("random_tie_breaking", False),
         "class_labels": list(params.get("letters", [])),
         "classification_window_steps": int(params.get("delayed_output") or 0),
+        "effective_supervision_steps": int(params.get("delayed_output") or params.get("data_steps", 0)),
+        "eligibility_variant": params.get("eligibility_variant", "not_applicable"),
         "training_loss_aggregation": "mean_of_batch_means",
         "training_accuracy_aggregation": "online_sample_mean_expected_accuracy",
         "train_eval_interval": int(params.get("train_eval_interval", 1)),

@@ -35,7 +35,7 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from .snn import compute_winning_neuron, run_snn
 from .rsnn_integrity import (check_masters, check_batch, check_activity, finite_tensors,
-                             temporal_sum, probability_softmax, require_accuracy, require_precision)
+                             temporal_sum, probability_softmax, require_accuracy)
 from .rsnn_rng import current_generator, evaluation_scope
 from .classification_metrics import ClassificationMetrics, classification_window, expected_correctness, resolve_supervision
 
@@ -91,6 +91,9 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
             activity = classification_window(activity, resolve_supervision(params, activity.shape[1]))
             if mode == "legacy_accuracy":
                 scores, predictions = compute_winning_neuron(activity, params=params)
+                finite_tensors([("scores",scores)], "evaluation")
+                if predictions.dtype != torch.long or bool(((predictions < 0) | (predictions >= scores.shape[1])).any()):
+                    raise ValueError("Invalid predicted class ID")
                 if y_local.shape != predictions.shape:
                     raise RuntimeError("Prediction and label shape mismatch during evaluation.")
                 correct += int((y_local == predictions).sum().item())

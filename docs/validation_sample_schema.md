@@ -62,3 +62,8 @@ Expected confusion assigns 1/k of a sample to each of k maximum-score classes, i
 ## Early-stopping adapter handover
 
 Keep using the aggregate schema-v1 ZIP unchanged. The companion is optional, linked by epoch_id and exact aggregate ZIP hash, with split-scoped sample IDs. The initial scope is complete controlled runs, no live sample replay. Existing aggregate-only replay should not require any companion data. Future agreement is needed on partial snapshots, identity across exports/splits, coverage and exact conflict rules, storage/overhead and whether any sample signal is useful for stopping. Do not add a sample-dependent stop rule until validated separately on full histories. No held-out test outcomes or test sample identities are included.
+
+
+## Current consumer acceptance work
+
+See [E04/E05 local boundary/reproduction audit](rsnn_companion_reproducibility.md) and [E07 handover proposal](rsnn_early_stopping_research_handover.md). Aggregate-only consumer acceptance verified under E01/E02; explicit companion contract review pending. Original ZIPs remain local; share compact derived evidence only. Operator confirms class indexing and identity correct; historical defect concerns missing input channels, not class remapping.

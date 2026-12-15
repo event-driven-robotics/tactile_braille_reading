@@ -209,3 +209,8 @@ See [the local replay protocol](rsnn_weekend_stopping_replay.md). Reuse the pinn
 ## Current work groups and R02 consumer audit
 
 See [E/I/N forward queue](rsnn_research_work_groups.md) for the operator-confirmed input-channel (not class-index) defect and current priorities. Run [the local cross-workstream consumer audit](rsnn_consumer_audit.md) as E01. Preserve historical reports and share only generated evidence.
+
+
+## E04/E05 preserved-path and companion audit
+
+See [local audit instructions](rsnn_companion_reproducibility.md) for full numerical replay, negative format-boundary tests and local A01–A04 report verification. Keep full replay and reports local; share only the compact audit. [E03 sample difficulty](rsnn_sample_difficulty.md) verified for historical incomplete input representation.

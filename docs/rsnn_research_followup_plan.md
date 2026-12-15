@@ -435,3 +435,50 @@ Operator 2/2 tests passed at 9ed11ac; Health Check 49530412848 passed. consumer_
 Operator 2/2 tests passed at dee95f0; Health Check [49540935896](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/49540935896) passed. Received snapshot_audit_20261215_133806.zip (SHA-256 a053572086b518b34337c41b3be44257afab429e2aa9d2900f3215a40371870a); CRC, both output checksums and count sums verified. Four genuine snapshots of controlled_rsnn_20261210_112212_827979_545064: 635/708/810/810 observed epochs, 20/21/27/27 exact full budgets. Reconcile 2963 epoch occurrences to 810 unique epochs and all 27 eligible repetitions. All 810 overlap; 6138 missing-to-available and 297 rounded-to-exact field reconciliations, 141724 reported checks, zero mismatches, conflicts, producer rejections or consumer issues; reversed argument order invariant. Older schema-v3 epoch repository_commit/split_fingerprint/dataset_identifier absent even in final exports; do not infer missing values. Verified derived evidence only; underlying archives and merge decisions executed locally, not independently rerun in chat. Genuine controlled snapshot subtask complete, historical NNI/grouped provenance remains open. E03 next.
 
 E03 implemented: [sample difficulty protocol](rsnn_sample_difficulty.md), local generator and three helper tests. Validate sample identities, fractional credit, spike/margin and class/phase consistency, persistence bounds; aggregate class/sample rank profiles, confusion, seed stability, factor sensitivity and candidate differences. No raw sample IDs/scores transferred. Local tests, actual execution and CI pending; no new training. Historical input-channel limitation preserved.
+
+
+## E03 verified results — 2026-12-15 13:44 CET
+
+Received sample_difficulty_20261215_134422.zip (SHA-256
+9545919fc25a0480b051f394c17313ae08d0983508a88acc94aced0f94477fca).
+ZIP CRC, 10/10 listed hashes, all six source hashes against the original
+derived campaign ZIP verified. Eight CSVs: 120 rank-only profiles, six
+class summaries, 72 confusion cells, 42 seed-rank rows, 720 within-cell
+seed-pair rows, 180 factor-level class rows, 36 factor-sensitivity rows,
+60 candidate-class rows. Reproduced class means/median/min/max, persistence,
+threshold counts and within-class selected/final rank correlations from
+rank-only profiles; all confusion rows sum to one (max residual 3.33e-16).
+Local analysis generated successfully; targeted local pytest terminal output
+not supplied, repository [Health Check 49542314131](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/49542314131)
+passed. Original sample payload validation upstream; no independent raw
+sample analysis in chat.
+
+| Class | Selected mean credit % | Final mean credit % | Mean epoch credit % | Final samples <=50% |
+|---|---:|---:|---:|---:|
+| G | 67.64 | 59.62 | 42.72 | 2/20 |
+| H | 62.99 | 53.03 | 42.75 | 5/20 |
+| I | 52.45 | 52.10 | 36.39 | 8/20 |
+| J | 44.54 | 41.84 | 29.13 | 15/20 |
+| K | 99.28 | 98.60 | 85.40 | 0/20 |
+| L | 90.64 | 83.09 | 63.61 | 0/20 |
+
+Across grid all-sample mean selected 69.59%, final 64.71%. Final 30/120
+samples <=50%, two <=25% (hardest H 13.91%, I 19.95%); selected 23/120
+<=50%. Every sample reaches >=66.67% mean final credit over three seeds in
+at least one of the 120 cells; not intrinsically unlearnable or necessarily
+learnable by one common configuration. Hardest H has <=50% in 119/120 cells,
+hardest I in 112/120. J zero-credit fraction over epochs 61.48%, never-credit
+repetition fraction 12.40%; K final near ceiling. Final expected confusion
+H->I 25.6%, J->G 24.1%, G->J 18.9%, I->H 16.7%; no causal missing-channel
+attribution. Pooled seed sample-ranking Spearman final .8825/.8293/.8641,
+but within-cell seed-pair median .2612 (selected .2829). Pooled rank partly
+reflects between-class difficulty; within-class final correlation ranges I
+.616-.807, J .415-.689, H .089-.585; K ceiling/ties. Candidate cell035 final
+vs cell030 improves H +5.00 pp and J +5.56, reduces I -7.22 and L -3.33;
+cell055 J +10.83 but L -17.50. Final mean sample range across LR marginal
+levels larger than L2 and L1 for all six classes; compare sampled ranges,
+not standardized factor importance. Same 120 samples repeated, one split,
+three seeds, seed/device confounded, grid weighting. No new training,
+test-set use, or corrected-input claims. E03 complete within scope.
+
+E04/E05 next: [local companion/reproducibility audit](rsnn_companion_reproducibility.md) implemented with three synthetic tests. Verify preservation hashes, full companion replay on persistent path, 13 numerical files, four companion-as-aggregate and one mismatched-pair rejection, regenerate and verify local A01–A04 report. Only compact audit shared. Local tests, actual execution and CI pending; E04 explicit consumer agreement remains open. E07 [handover proposal](rsnn_early_stopping_research_handover.md) prepared for ES review; no ES branch change. E02 historical/grouped NNI provenance remains open. No training or raw transfer.

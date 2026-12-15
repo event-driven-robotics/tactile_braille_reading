@@ -1,0 +1,47 @@
+# E07 — early-stopping research handover (proposal, pending consumer review)
+
+Prepared 2026-12-15 from the completed historical-input campaign. This
+document is the handover reference; no change to feature/rsnn-early-stopping
+or live trainer is authorized.
+
+- E01: pinned ES consumer c4b82cd accepted four controlled scopes, 372
+  repetitions/11,160 epochs and 7,068 policy outcomes with zero reported
+  mismatches. Duplicate initial archive idempotent; mixed scopes rejected.
+- E02: four genuine pilot snapshots reconciled 2,963 epoch occurrences
+  to 810 unique epochs and 27 eligible repetitions. Zero reported
+  mismatches/conflicts/issues. Historical epoch provenance fields unavailable;
+  do not infer missing repository/dataset/split identity. Historical/grouped
+  NNI remains separate.
+- A06: 19 individual stopping policies; none meets combined screening targets.
+  Margin10/10 saves 2.44% measured epoch-core worker time yet 10/39 stops have
+  >5 pp class harm (max 75.83 pp). Cell055 seed44 zero overall regret but
+  class J loses 35 pp and retained spikes increase 137.475. Keep repetition
+  stopping disabled.
+- Moderate Pareto-protected synchronous pruning: 16.48% measured worker-time
+  savings, preserves all selected mean/worst-seed accuracy–spike frontier
+  points (5/5,7/7) and top-ten accuracy, but final frontiers only 5/7,8/9.
+  Aggressive comparator saves 41.44% with poorer frontier recovery.
+  No measured parallel makespan claim. Candidate only for independent
+  full-budget shadow replay after input correction; no policy activation.
+- E03: class identity confirmed by operator; defect is in input channels,
+  at least one channel discarded. Classes J and I systematically difficult
+  on the old representation. Final mean credit <=50% for 30/120 samples;
+  every sample attains >=2/3 mean credit in at least one cell. Do not infer
+  corrected-input transfer or intrinsic difficulty.
+
+References: [E01](rsnn_consumer_audit.md), [E02](rsnn_snapshot_overlap_audit.md),
+[A06](rsnn_weekend_stopping_followup.md), [E03](rsnn_sample_difficulty.md),
+[companion schema](validation_sample_schema.md).
+
+## Proposed consumer contract and open acceptance
+
+Keep aggregate schema v1 and its current required fields unchanged. Optional
+sample companion v1 stays independent, complete controlled BPTT only,
+validation only; join by exact aggregate ZIP hash and canonical epoch ID,
+require split-scoped membership and class order. Existing ES aggregate
+reader need not load samples; do not make companion absence a reason to
+reject aggregate replay. Do not introduce partial companion reconciliation
+or a sample-dependent stopping rule without separate validation and agreement.
+E04/E05 local audit will document boundary checks and preserved replay.
+Request explicit ES-workstream review of this proposal and the evidence
+before closing E04/E07. No cross-branch merge or runtime policy.

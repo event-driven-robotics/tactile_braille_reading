@@ -50,7 +50,7 @@ from .rsnn_rng import RNGStreams, VERSION as RNG_VERSION, master_seed, rng_scope
 from .weight_telemetry import WeightTelemetry
 from .classification_metrics import (ClassificationMetrics, append_history,
                                      classification_window, expected_correctness, epoch_record,
-                                     resolve_supervision, normalize_window)
+                                     resolve_supervision)
 
 # Get logger instance
 logger = logging.getLogger('braille_training')
@@ -791,6 +791,9 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     params["delayed_output"] = resolve_supervision(params, int(params["data_steps"]))
     params["eligibility_variant"] = (
         eprop_eligibility_variant(params) if params["eprop"] else "not_applicable")
+    params["effective_supervision_steps"] = int(params["delayed_output"] or params["data_steps"])
+    train_logger.info("Eligibility variant: %s; supervised steps: %d/%d",
+                      params["eligibility_variant"], params["effective_supervision_steps"], params["data_steps"])
     # Stale gradients on frozen masters are not optimizer state and must not persist.
     if params["eprop"]:
         for _, weight in all_weights:

@@ -665,3 +665,8 @@ open design items; do not mark parent R03 complete. E04/E07 explicit
 consumer review remains pending. No new training or runtime policy.
 
 See [historical HPO verification](rsnn_hpo_scope_audit.md). Existing-campaign evidence collection complete for planned scoped analyses; E04/E07 review, broader R03 design and Group I evidence remain open. No further local analysis command required at this point.
+
+
+## Permanent local handover evidence
+
+See [local evidence registry](rsnn_early_stopping_evidence_registry.md). Operator verified the initial 10-file preservation manifest (nine pilot ZIPs and one consistent SQLite backup of tvm4lyk7; ~20 MiB). Remaining three NNI DBs, benchmark/smoke/plan artifacts and local-versus-remote ES worktree relationship are pending preservation/inspection. Original weekend campaign remains in its verified persistent directory. Historical snapshot files not found by the initial glob are not claimed preserved. No raw payloads in Git; no cleanup or merge in this task.

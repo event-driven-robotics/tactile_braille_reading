@@ -60,3 +60,8 @@ The [companion and preserved-path audit](rsnn_companion_reproducibility.md) pass
 ## Historical HPO scope correction
 
 [E02/R03 audit](rsnn_hpo_scope_audit.md) verified grouped/direct alias separation and the targeted nested-trial log lookup correction: 87/90 direct log intervals restored, zero metric-source differences, 270 shared exact fields agree, mixed scopes rejected. Historical metadata limitations and eight ineligible grouped repetitions remain; reader eligibility is not proof of policy-semantic compatibility. No ES branch changes; E04/E07 explicit review requested.
+
+
+## Permanent local handover evidence
+
+See [local evidence registry](rsnn_early_stopping_evidence_registry.md). Operator verified the initial 10-file preservation manifest (nine pilot ZIPs and one consistent SQLite backup of tvm4lyk7; ~20 MiB). Remaining three NNI DBs, benchmark/smoke/plan artifacts and local-versus-remote ES worktree relationship are pending preservation/inspection. Original weekend campaign remains in its verified persistent directory. Historical snapshot files not found by the initial glob are not claimed preserved. No raw payloads in Git; no cleanup or merge in this task.

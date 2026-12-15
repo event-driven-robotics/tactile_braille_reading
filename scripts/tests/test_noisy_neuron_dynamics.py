@@ -245,6 +245,6 @@ def test_invalid_noise_percentage(kind,percent):
 def test_integer_nominal_threshold_with_noise(kind):
     m=layer(kind,"cpu",torch.float32,10.,spike_threshold=1,eprop=True)
     with torch.no_grad():
-        z,v=m.compute_activity(torch.ones((1,3,2)),3)
+        z,v=m.compute_activity(torch.ones((1,3,2),dtype=torch.float32),3)
     assert m.weight_variance==pytest.approx(.1)
     assert torch.isfinite(v).all() and torch.isfinite(z).all()

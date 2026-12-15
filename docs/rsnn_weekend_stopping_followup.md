@@ -68,3 +68,33 @@ agreement and semantic sample work remain open. R07 preserved-path replay
 invocation and indexing impact remain open; no new training. R09 schedules
 deferred until scientific question and new experiments approved. R10 CI
 and handover ongoing. Prioritize A06 follow-up now; no parallel scope expansion.
+
+
+## Verified local follow-up results — 2026-12-15 12:25 CET
+
+Operator executed at `478fc7d52547c5c7287f6494d8478b77d8641c65`: 2/2 targeted tests passed (existing Typeguard ast.Str deprecation warning); [Health Check 49528513915](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/49528513915) passed. Received only derived evidence `stopping_followup_20261215_122512.zip`, SHA-256 `05ecf740e2751a2dc0c5d0d00d132de67d921ce1d47bc26f8fd301db0e2a1b57`. ZIP CRC and 8/8 listed hashes verified, no unlisted payloads. All three source hashes and replay manifest hash match prior uploaded evidence; all four recorded aggregate hashes match the prior campaign summary. Local script reports strict archive revalidation and reproduction of every pinned-engine replay decision. Original aggregate bytes and replay decisions were not independently rerun in chat.
+
+Independently checked 41,040 unique recorded class comparisons (19 policies x 360 primary repetitions x 6 classes), all 114 class summaries, all 19 worst-class summaries, all 6840 class-mean full/retained accuracies against prior replay rows (max discrepancy 2.22e-16; balanced classes), all six survivor counts and epoch savings, and timing fractions from reported sums. Timing coverage 10,800/10,800 measured epochs; baseline summed epoch-core time 837911.7916 s (232.75 worker-hours), not parallel makespan.
+
+### Individual stopping
+
+Margin10/10: 268 saved epochs (2.48%), 20411.2192 s (5.67 worker-hours, 2.44% measured epoch-core time), mean worst-class regret 1.5718 pp, maximum recorded class regret 75.8333 pp, 10/360 repetitions with at least one class losing >5 pp (10/39 actual stops). Cell117 seed44 recorded H drops from 75.83% to zero. Cell055 seed44 stops26 with zero overall best-accuracy regret (68.75% at both retained/full checkpoints) but recorded J drops 55% to 20%, I drops 78.33% to 57.50%, L improves 47.50% to 100%; retained checkpoint emits 137.475 additional spikes/sample. This is a concrete zero-micro-regret counterexample to class safety, not proof of semantic class identity. Patience20/8 saves 7.85% measured time with 68/360 repetitions having class regret >5 pp and maximum 95.83 pp. Keep repetition-level stopping disabled; no candidate meets combined screening targets, and class risks strengthen that decision.
+
+### Synchronous configuration pruning
+
+All six variants recover all ten full selected-accuracy leaders, zero best-cell accuracy regret. Frontier survival below is selected/final mean accuracy vs spikes and worst-seed accuracy vs spikes respectively.
+
+| Schedule/rule | Epochs saved | Measured time saved | Selected mean/worst | Final mean/worst |
+|---|---:|---:|---|---|
+| Late / accuracy | 1800 (16.67%) | 16.43% | 4/5, 6/7 | 4/7, 8/9 |
+| Late / protected | 1800 (16.67%) | 16.46% | 4/5, 6/7 | 4/7, 8/9 |
+| Moderate / accuracy | 1800 (16.67%) | 16.48% | 4/5, 6/7 | 4/7, 8/9 |
+| Moderate / protected | 1800 (16.67%) | 16.48% | 5/5, 7/7 | 5/7, 8/9 |
+| Aggressive / accuracy | 4500 (41.67%) | 41.45% | 4/5, 5/7 | 4/7, 6/9 |
+| Aggressive / protected | 4500 (41.67%) | 41.44% | 4/5, 5/7 | 4/7, 6/9 |
+
+Moderate protected retains cell094 and cell115 instead of cell008 and cell018, with 60 survivors and 38.36 measured worker-hours omitted; all selected frontiers preserved but final mean loses cell110/cell120 and final worst-seed loses cell120. Aggressive protected omits 96.45 measured worker-hours, retains 30 cells, and does not improve frontier coverage over accuracy-only aggressive. Protection at an early rung cannot guarantee preservation of the eventual frontier.
+
+### Decision and handover
+
+A06 exploratory replay and follow-up evidence complete for the original 30-epoch campaign. No further replay parameter tuning on this same dataset recommended. Moderate protected pruning is a candidate for **prospective independent full-budget shadow replay**, not an approved policy; include per-class harm and selected/final mean and worst-seed frontier coverage in the evaluation. Aggressive pruning is a higher-savings comparator, not a recommended deployment default. Coordinate evidence with ES branch; no changes there and no active policy. One split, three seeds, seed/device confounded, unresolved indexing; longer horizons and corrected semantics remain unvalidated. Measured skipped epoch sums are descriptive counterfactual worker time, not causal speedup. R02/R03 and remaining tracker questions remain separate. R07 preserved-path full companion replay invocation remains unconfirmed; original aggregate archive validation is operator-local. No new training or raw-data transfer.

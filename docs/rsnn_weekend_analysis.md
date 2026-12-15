@@ -204,3 +204,8 @@ See [the supplementary findings and local invocation](rsnn_weekend_extended_find
 ## Offline stopping and pruning replay (A06)
 
 See [the local replay protocol](rsnn_weekend_stopping_replay.md). Reuse the pinned offline early-stopping engine, read existing derived campaign tables, and share only the compact generated evidence ZIP. No training or raw-data transfer; results pending operator execution.
+
+
+## Current work groups and R02 consumer audit
+
+See [E/I/N forward queue](rsnn_research_work_groups.md) for the operator-confirmed input-channel (not class-index) defect and current priorities. Run [the local cross-workstream consumer audit](rsnn_consumer_audit.md) as E01. Preserve historical reports and share only generated evidence.

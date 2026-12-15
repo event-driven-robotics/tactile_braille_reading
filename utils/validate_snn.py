@@ -35,7 +35,7 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from .snn import compute_winning_neuron, run_snn
 from .rsnn_rng import current_generator, evaluation_scope
-from .classification_metrics import ClassificationMetrics, classification_window, expected_correctness
+from .classification_metrics import ClassificationMetrics, classification_window, expected_correctness, resolve_supervision
 
 
 def compute_classification_accuracy(dataset: TensorDataset, layers: list, params: dict,
@@ -52,6 +52,9 @@ def compute_classification_accuracy(dataset: TensorDataset, layers: list, params
     mode = params.get("evaluation_metric", "legacy_accuracy")
     if mode not in ("legacy_accuracy", "expected_accuracy"):
         raise ValueError(f"Unknown evaluation metric: {mode}")
+    # Configuration errors must not be swallowed by legacy per-batch error handling.
+    if "data_steps" in params:
+        params = dict(params, delayed_output=resolve_supervision(params, params["data_steps"]))
     # Both metric modes use a fixed, purpose-specific evaluation replay.
     # Noise and tie streams are independent of training and of each other.
     with evaluation_scope(params, "classification"):
@@ -79,7 +82,7 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
                            or any(not torch.isfinite(trace).all() for trace in recs)):
                 raise FloatingPointError("Non-finite network activity during evaluation.")
             activity = torch.softmax(recs[2], dim=2) if params["eprop"] else readout_activity
-            activity = classification_window(activity, params.get("delayed_output"))
+            activity = classification_window(activity, resolve_supervision(params, activity.shape[1]))
             if mode == "legacy_accuracy":
                 scores, predictions = compute_winning_neuron(activity, params=params)
                 if y_local.shape != predictions.shape:

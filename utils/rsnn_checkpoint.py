@@ -320,7 +320,7 @@ def load_model_checkpoint(path):
     if any(not getattr(obj, "__module__", "").startswith("torch.")
            for obj in torch.serialization.get_safe_globals()):
         raise ValueError("Application safe-global allowlists are not permitted for checkpoint loading")
-    payload = torch.load(path, map_location="cpu", weights_only=True")
+    payload = torch.load(path, map_location="cpu", weights_only=True)
     if (type(payload) is not dict or set(payload) != {"metadata_json", "weights"}
             or type(payload["metadata_json"]) is not str):
         raise ValueError("Not a versioned selected-model checkpoint")

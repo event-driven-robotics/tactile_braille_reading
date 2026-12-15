@@ -2,7 +2,7 @@
 
 Updated: 2026-12-15 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **none**. Current authorization: P2a–P2d closed; D01–D24 approved; P2e data loading, encoder compatibility and temporal discretization diagnostics on laptop WSL.
+Approved reference: **none**. Current authorization: P2a–P2e closed; D01–D24 approved; P2f quantization, numerical precision, monitoring and persistence diagnostics on laptop WSL.
 Read [AGENTS.md](../AGENTS.md) before proceeding. No production changes, no remote workstation jobs, no merge.
 
 ## Objective
@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; initial P2e measurements and policy review complete; closure/P2f authorization pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized, initial measurements pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -45,7 +45,7 @@ Independent oracle design: write equations and hand-computable small examples be
 
 ## P2: evidence protocol
 
-Before executing each case, finish its remaining static test-body, encoding/source or hardware-export consumer inspection as appropriate. Record expected vs observed L0 outcomes separately, including failures. User-confirmed requirements S01–S09 guide oracle design; sampled-threshold soft reset is approved (D04), e-prop normalization and nonpositive Gaussian tails require case review, refractory semantics approved (D10–D11); binning policy remains deferred. Prioritize zero-noise/copy RNG and e-prop graph overhead, then monotone linear leak, clamp eligibility, realized-threshold surrogate and binning. All measurements precede production fixes. P2 authorization must cover only benchmark/oracle harness work and approved execution, not modifications to model behavior.
+Before executing each case, finish its remaining static test-body, encoding/source or hardware-export consumer inspection as appropriate. Record expected vs observed L0 outcomes separately, including failures. User-confirmed requirements S01–S09 guide oracle design; sampled-threshold soft reset is approved (D04), e-prop normalization approved (D17), refractory semantics approved (D10–D11), binning approved (D22). Prioritize zero-noise/copy RNG and e-prop graph overhead, then monotone linear leak, clamp eligibility, realized-threshold surrogate and binning. All measurements precede production fixes. P2 authorization must cover only benchmark/oracle harness work and approved execution, not modifications to model behavior.
 
 Keep L0 immutable; use separate checkout/worktree or equivalent revision-pinned environment when approved. A proposed correction/optimization must have relevant L0 and immediate approved-reference measurements under the same protocol; if L0 fails, record failure instead of inventing a baseline. If an earlier result is reused, prove matching configuration and environment. If correctness changed, present L0-to-corrected and corrected-to-optimized comparisons separately, and identify non-equivalent workloads rather than computing misleading speed ratios.
 
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** approve P2e closure and explicitly authorize P2f quantization, precision, monitoring and persistence diagnostics. D01–D24 approved; no production changes.
+**Next action:** execute P2f.1 quantization/active connectivity/precision primitive diagnostics on CPU and CUDA. Review evidence before persistence and learning-path precision probes. P2g and P3 remain gated.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -423,3 +423,23 @@ D23 source review: loader forces None; both e-prop modes build complete history 
 ### D23 approval and publication review (2026-12-15)
 
 User approved e-prop delayed supervision with full eligibility history from t=0, task error/assignment only in final K steps, same final-K classification window. BPTT separate, full trial default, preserve explicitly requested legacy late-loss capability without automatic propagation of e-prop settings. [Publication review and final D23 semantics](rsnn_performance_p2e_delayed_output_review.md), commit 5a1f360. Bellec Results Fig. 3b and Supplement S3.4 confirm late decision supervision (150ms; example 2250ms trial, variable delay in protocol); ReckOn Fig. 1 shows early traces and late learning signals; paper regularization and optimizer conventions distinct. Supplement text accessible, screenshot unavailable. Our Braille summed-softmax readout and separate interface remain project choices, not exact paper reproduction. No new runtime tests, no production edits. P3 tests include full history, all matrices, boundary K, early/late contradictory predictions, config persistence, BPTT separation and explicit compatibility. All 24 policy decisions approved at initial scope; P2e ready for closure, P2f authorization pending. No R1.
+
+
+### P2e closure, consolidated correction register and P2f authorization (2026-12-15)
+
+User explicitly approved P2e closure and continuing. D01–D24 approved. AGENTS authorization 2958fec. User specifically requested assurance that all changes including zero-vs-one indexing are documented. [P3 consolidated correction and disposition register](rsnn_performance_p3_correction_register.md), commit bb435c6, crosswalks A01–A29, approved policies, remaining investigations and mandatory regression/acceptance gates. A28/D18 dedicated unchecked checklist includes physical taxel0 and last, canonical/declared legacy import base, both streams and feature selection/copies, actual 1080-record evidence, downstream diagnostic labels, explicit address maps, checkpoint map identity and legacy run labeling. A29/D20, D22/D23/D24 and all other known findings retained. No known finding considered fixed merely because measured/approved; append new findings, review all dispositions before R1. Not an exhaustive guarantee of undiscovered bugs. P3 production edits remain separately gated.
+
+[P2f protocol](rsnn_performance_p2f_protocol.md), commit 8a61d40. Initial stage P2f.1 uses `scripts/research/rsnn_quant_precision_probe.py`, commit 7953bd3. Synthetic only, 56 top-level cases per device (45 quantizer dtype/bit arms including None, 6 reductions/Adamax arms, 4 connectivity cases, 1 normalization). Quantizer compares exact rational rounding on stored inputs and FP64 working arithmetic, cast to destination dtype; sampled distinct outputs not exhaustive codebook cardinality. Includes clipping, binary zero, adjacent half ties, STE and nonfinite inputs. Actual BPTT diagonal-only intervention with bits None/1/3/8, scalar masked forward oracle, all gradients, master/Q/active representation, actual NPZ exporter and debug table, telemetry diagonal-only deltas. FP16/32/64 count sums near 2048/3700, classification ties, probability reductions, zero/tiny-gradient Adamax two-step scalar reference. No real data, no actual training precision claim; per-case exceptions/nonfinite recorded without fallback; no accepted speedup. Statically reviewed, not run here. Initial commands:
+
+```bash
+git pull --ff-only
+for dev in cpu cuda:0; do
+    tag=${dev%%:*}
+    poetry run python scripts/research/rsnn_quant_precision_probe.py --device "$dev" --output "/tmp/rsnn_p2f_quant_precision_${tag}.json"
+done
+zip -j /tmp/rsnn_p2f_quant_precision.zip /tmp/rsnn_p2f_quant_precision_cpu.json /tmp/rsnn_p2f_quant_precision_cuda.json
+mkdir -p results/rsnn_performance/p2f
+cp --update=none /tmp/rsnn_p2f_quant_precision_cpu.json /tmp/rsnn_p2f_quant_precision_cuda.json /tmp/rsnn_p2f_quant_precision.zip results/rsnn_performance/p2f/
+```
+
+P2f follow-ups: actual learning-path precision matrix only after primitive review; persistence A09/A13 and D08 safe checkpoint, feature/class-map compatibility (including A28), optimizer/RNG and warm-start distinction; A26 trace/prediction realization, A19 nonfinite and failed batches, A14 metric/debug axes; hardware clock/address conflict remains separate protocol issue. P2g full profiles and other outstanding dispositions gated. No production changes, no R1.

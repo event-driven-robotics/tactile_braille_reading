@@ -19,6 +19,8 @@ import torch
 from sklearn.model_selection import train_test_split
 from torch.utils.data import TensorDataset
 
+from utils.encoding_provenance import json_value
+
 logger = logging.getLogger("braille_training")
 
 SCHEMA_VERSION = 1
@@ -99,6 +101,8 @@ def _resolve_schema(data, params, checksum):
         # Version 1 is canonical. Historical one-based data uses the explicit
         # unversioned import declaration, not a purported canonical v1 file.
         expected = event_schema(layout)
+        _integer(meta.get("version"), "encoding schema version", 1)
+        _integer(meta.get("channel_base"), "encoding schema channel base")
         if any(meta.get(k) != v for k, v in expected.items()):
             raise ValueError(f"Unsupported or contradictory encoding_schema: {meta}")
         base, declaration = 0, "producer-schema-v1"
@@ -294,7 +298,17 @@ def load_and_extract(params: dict, file_name: str, letter_written: list) -> tupl
                       declaration=declaration, unversioned=legacy_empty),
                   event_counts=dict(counts))
     provenance = data.get("trial_provenance")
+    if provenance is not None:
+        for record in provenance:
+            if not isinstance(record, dict):
+                raise ValueError("Invalid trial provenance record")
+            _integer(record.get("source_row_id"), "raw source row ID")
+            h = record.get("source_sha256")
+            if not isinstance(h, str) or len(h) != 64 or any(v not in "0123456789abcdef" for v in h):
+                raise ValueError("Invalid raw source SHA256")
+        provenance = json_value(provenance)
     params["record_provenance"] = dict(
+        encoder_config=json_value(data.get("encoder_config")),
         status="provided" if provenance is not None else "unknown-historical-source",
         # Only train/validation provenance is persisted by this loader.
         train=None if provenance is None else [provenance[i] for i in ordered["train"]],
@@ -302,3 +316,22 @@ def load_and_extract(params: dict, file_name: str, letter_written: list) -> tupl
     logger.info("Encoded data: %s, %s, %d train/%d validation, %s",
                 params["dataset_identifier"], layout, len(tr), len(va), dict(counts))
     return ds_train, ds_validation, ds_test, y
+
+
+DATA_MANIFEST_FIELDS = ("dataset_identifier", "preprocessing_identifier", "preprocessing",
+                        "split_seed", "split_fingerprint", "split_source_rows",
+                        "encoding_import", "event_counts", "record_provenance")
+
+
+def write_data_manifest(params, results_dir, repetition):
+    """Persist realized data identity after loading, not just pre-load CLI settings."""
+    repetition = _integer(repetition, "repetition")
+    manifest = {k: params.get(k) for k in DATA_MANIFEST_FIELDS}
+    if not manifest["preprocessing_identifier"] or not manifest["dataset_identifier"]:
+        raise ValueError("Cannot persist unrealized data identity")
+    path = Path(results_dir) / f"data_manifest_rep_{repetition}.json"
+    with path.open("x", encoding="utf-8") as f:
+        json.dump(json_value(manifest), f, sort_keys=True, indent=2, allow_nan=False)
+        f.write("\n")
+    params["data_manifest_file"] = path.name
+    return path

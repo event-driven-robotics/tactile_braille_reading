@@ -274,6 +274,11 @@ def test_source_split_and_best_repetition_metadata(tmp_path):
     assert first.metadata["split_fingerprint"]!=second.metadata["split_fingerprint"]
     assert ck.source_split_seed(first,43,explicit=False)==42
     with pytest.raises(ValueError,match="split"): ck.source_split_seed(first,43,explicit=True)
+    ck.require_source_success(tmp_path)
+    marker=tmp_path/"failed_rep_1.json"
+    marker.write_text("{}")
+    with pytest.raises(ValueError,match="failure markers"): ck.require_source_success(tmp_path)
+    marker.unlink()
     path=tmp_path/"model_import.json"
     ck.write_import_manifest(path,first,"model.pt","warm-start")
     report=json.loads(path.read_text())

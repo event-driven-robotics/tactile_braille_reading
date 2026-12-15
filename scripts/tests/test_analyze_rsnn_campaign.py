@@ -183,3 +183,58 @@ def test_relocated_campaign_uses_preserved_reports(tmp_path):
     entries[0]["archives"][0]["manifest"]["observed_epochs"]=0
     with pytest.raises(ValueError,match="Inventory manifest mismatch"):
         c.stage_paths(inventory,root)
+
+
+def test_scientific_markdown_report_end_to_end(tmp_path):
+    """Report uses actual derived CSVs, exercises sample validation and all static figures."""
+    import pandas as pd
+    from scripts import report_rsnn_campaign as report
+    source=tmp_path/"analysis"
+    inventory={"exports":[synthetic_stage(tmp_path/name,name) for name in c.STAGES]}
+    c.analyze(inventory,source,include_samples=False)
+    r=pd.read_csv(source/"repetitions.csv",float_precision="round_trip")
+    samples,persistence,confusion=[],[],[]
+    labels=c.FIXED["letters"]
+    for row in r.to_dict("records"):
+        base={k:row[k] for k in ("cell_id","seed","role")}
+        correct=round(20*row["selected_acc_validation"])
+        for j,label in enumerate(labels):
+            for i in range(20):
+                sample=dict(base,sample_id=j*20+i,label_recorded=label)
+                hit=int(i<correct)
+                persistence.append(dict(sample,epochs=30,correctness_sum=30*hit,
+                                        unique_correct_epochs=30*hit,zero_epochs=30*(1-hit)))
+                for phase in c.PHASES:
+                    samples.append(dict(sample,phase=phase,expected_correctness=hit,
+                                       hidden_spikes=120.,output_spikes=8.,total_spikes=128.,
+                                       margin=8. if hit else -8.,nll=.1 if hit else 8.))
+            for phase in c.PHASES:
+                for k,pred in enumerate(labels):
+                    confusion.append(dict(base,phase=phase,true_label_recorded=label,
+                        predicted_label_recorded=pred,expected_count=correct if k==j else
+                        20-correct if k==(j+1)%6 else 0))
+    for name,rows in (("sample_selected_final",samples),("sample_persistence",persistence),
+                      ("expected_confusion",confusion)):
+        pd.DataFrame(rows).to_csv(source/(name+".csv"),index=False)
+    meta=json.loads((source/"summary.json").read_text())
+    meta.update(sample_analysis=True,sample_observations=1339200)
+    (source/"summary.json").write_text(json.dumps(meta))
+    output=tmp_path/"report"
+    path=report.generate(source,output)
+    text=path.read_text()
+    assert "60.00" in text and "128.00" in text
+    assert "cell_002" in text and "zero-/one-based" in text
+    assert "360 primary and 12 bridge" in text
+    assert (output/"figures"/"candidate_confusion.png").is_file()
+    assert (output/"figures"/"marginal_effects.pdf").is_file()
+    assert (output/"tables"/"conditional_l1_effects.csv").is_file()
+    for line in (output/"SHA256SUMS").read_text().splitlines():
+        digest,name=line.split("  ",1)
+        assert report.sha(output/name)==digest
+    # Recomputed means must agree with the source analysis, not merely render.
+    conditions=pd.read_csv(source/"conditions.csv")
+    conditions.loc[0,"selected_acc_validation_mean"]=.99
+    conditions.to_csv(source/"conditions.csv",index=False)
+    with pytest.raises(ValueError,match="Published mean mismatch"):
+        report.generate(source,tmp_path/"bad_report",plots=False)
+    assert not (tmp_path/"bad_report").exists()

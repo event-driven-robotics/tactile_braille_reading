@@ -425,7 +425,12 @@ def build_and_train(
     nb_input_copies = params['nb_input_copies']
     logger.debug(f"Number of input copies {nb_input_copies}")
     # Network parameters
-    nb_inputs = 2*len(params["selected_channels"])*nb_input_copies
+    base_features = int(ds_train.tensors[0].shape[-1])
+    if params.get("nb_inputs", base_features) != base_features:
+        raise ValueError("Dataset feature dimension contradicts preprocessing configuration")
+    if params.get("selected_channels") is not None and 2*len(params["selected_channels"]) != base_features:
+        raise ValueError("Selected taxels contradict dataset feature dimension")
+    nb_inputs = base_features * nb_input_copies
     nb_outputs = len(params["letters"])
     nb_hidden = params['nb_hidden']
     logger.debug(f"Number of hidden neurons {nb_hidden}")
@@ -1643,6 +1648,8 @@ def apply_resume_weights(layers: list, weights: dict[str, np.ndarray], params: d
     params : dict
         Training params containing 'device' and 'dtype_torch'.
     """
+    if params.get("preprocessing_identifier") is not None:
+        raise ValueError("Checkpoint import temporarily gated: corrected input maps require D28 compatibility validation.")
     required_keys = ["rec_ff_weights", "rec_rec_weights", "out_weights"]
     missing = [key for key in required_keys if key not in weights]
     if missing:

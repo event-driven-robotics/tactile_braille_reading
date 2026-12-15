@@ -8,6 +8,8 @@ import argparse
 import gc
 import importlib
 import json
+import platform
+import sys
 import statistics
 import tempfile
 import time
@@ -17,6 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import numpy as np
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 
@@ -241,7 +244,12 @@ def main():
     with p.output.open("x") as f: f.write('{"status":"RUNNING"}\n')
     report=dict(status="RUNNING",predecessor=PREDECESSOR,head=git("rev-parse","HEAD"),
         blobs={path:git("rev-parse",f"HEAD:{path}") for path in sorted(ALLOWED)},
-        harness_sha256=file_hash(Path(__file__)),device=str(device),torch=str(torch.__version__),
+        harness_sha256=file_hash(Path(__file__)),
+        imported_harness_sha256={s:file_hash(Path(__file__).parent/s) for s in
+            ("rsnn_noise_probe.py","rsnn_learning_precision_probe.py","rsnn_p3_data_probe.py",
+             "rsnn_realistic_profile.py","rsnn_data_impact_probe.py","rsnn_index_probe.py","rsnn_noise_replay.py")},
+        device=str(device),torch=str(torch.__version__),python=sys.version,
+        numpy=np.__version__,platform=platform.platform(),
         tf32=torch.backends.cuda.matmul.allow_tf32,matmul_precision=torch.get_float32_matmul_precision(),
         gpu_before=gpu_status() if device.type=="cuda" else None,
         args={**vars(p),"output":str(p.output),"trusted_encoded":str(p.trusted_encoded) if p.trusted_encoded else None},

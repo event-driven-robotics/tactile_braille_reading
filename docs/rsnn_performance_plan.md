@@ -2,7 +2,7 @@
 
 Updated: 2026-12-15 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **none**. Current authorization: P2 closed in revised scope; D01–D31 approved; P3 authorized, isolated D09 candidate implemented and validation pending. A16/A24 deferred to separate work package.
+Approved reference: **none**. Current authorization: P2 closed in revised scope; D01–D31 approved; P3 authorized, isolated D09 candidate implemented and validation passed, user acceptance pending. A16/A24 deferred to separate work package.
 Read [AGENTS.md](../AGENTS.md) before proceeding. Scoped P3 scientific corrections only, no optimization or remote workstation jobs, no merge.
 
 ## Objective
@@ -16,7 +16,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
 | P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized; primitive quantization/connectivity/precision measurements complete; learning-path precision complete; D25 FP32 standard approved; checkpoint and monitoring initial measurements complete; D26–D31 approved; P2f closed; P2g complete in revised scope, P2 closed 2026-12-15 | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
-| P3 | Authorized 2026-12-15; D09 candidate implemented, validation pending | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
+| P3 | Authorized 2026-12-15; D09 validation passed; user acceptance pending | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
 | P6 | Blocked by P5 review | Compilation and launch reduction | Functional core, graph-break analysis, compile amortization, matched forward/backward and complete feature tests |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** validate isolated D09 correction on WSL with independent state/tangent tests, matched FP32 full-duration phase profiles and W1 FP32/64 precision comparisons; user review before accepting D09 and implementing data/indexing corrections. No R1 yet.
+**Next action:** user review of passing D09 correction and residual numerical sensitivity, then coordinated zero-based indexing/data contracts D18–D22/D24. No R1 yet.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -609,3 +609,8 @@ cp --update=none /tmp/rsnn_p3_d09_{tests,full_suite}.txt /tmp/rsnn_p3_d09_precis
 ```
 
 Retain errors, do not relax tests to pass. Next after D09 acceptance: zero-based indexing and coordinated data corrections (D18–D22, D24). Other approved corrections remain mandatory. No merge or reference promotion.
+
+
+### D09 validation results (2026-12-15)
+
+[Detailed results and caveats](rsnn_performance_p3_d09_results.md), commit 94a1b38. Uploaded ZIP directly inspected, integrity and member checksums recorded. Dedicated 20/20 tests and full 228/228 suite pass. All six JSON reports COMPLETE, 24 finite W1 updates and 24 finite phase updates; exact repeat/prefix control within arms. Direct comparison with uploaded P2f/P2g archives: exponential unchanged across all recorded scientific fields, all 12 W1 optimizer updates and full-duration phase scientific hashes/RNG. Linear changes expected. W1 corrected FP32/64 all spikes identical but residual derivative boundary sensitivity (hidden post-reset states straddling decrement; CPU1/1/1, CUDA0/2/1 gates differ), final code mismatch12 on both devices, max gradient rel L2 .134894/.134873. Same-dtype FP32 CPU/CUDA exact discrete spikes and codes, max relative grad2.24827e-7; FP64 max8.702681e-4 vs L0 .806732514, final code mismatches2 vs62. Not cross-precision equivalence or universal numerical parity; no tolerance band or smoothing proposed. Linear full batch median L0->D09 CPU14.890602->18.341286s, CUDA14.869177->15.307930s; GPU peak306.354->403.887MiB. Exponential timing control also varies, no statistical performance claim; optimize after R1. Recommend D09 acceptance, not yet user-approved. D28 checkpoint semantics/version gate remains. Next after acceptance D18–D22/D24; no new production edits, no R1. A16/A24 deferred unchanged.

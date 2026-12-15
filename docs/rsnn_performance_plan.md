@@ -2,8 +2,8 @@
 
 Updated: 2026-12-15 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **none**. Current authorization: P2a–P2f closed; D01–D31 approved; P2g final legacy profiling and remaining audit diagnostics on laptop WSL.
-Read [AGENTS.md](../AGENTS.md) before proceeding. No production changes, no remote workstation jobs, no merge.
+Approved reference: **none**. Current authorization: P2 closed in revised scope; D01–D31 approved; P3 authorized, isolated D09 candidate implemented and validation pending. A16/A24 deferred to separate work package.
+Read [AGENTS.md](../AGENTS.md) before proceeding. Scoped P3 scientific corrections only, no optimization or remote workstation jobs, no merge.
 
 ## Objective
 
@@ -15,8 +15,8 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized; primitive quantization/connectivity/precision measurements complete; learning-path precision complete; D25 FP32 standard approved; checkpoint and monitoring initial measurements complete; D26–D31 approved; P2f closed; P2g authorized | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
-| P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized; primitive quantization/connectivity/precision measurements complete; learning-path precision complete; D25 FP32 standard approved; checkpoint and monitoring initial measurements complete; D26–D31 approved; P2f closed; P2g complete in revised scope, P2 closed 2026-12-15 | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P3 | Authorized 2026-12-15; D09 candidate implemented, validation pending | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
 | P6 | Blocked by P5 review | Compilation and launch reduction | Functional core, graph-break analysis, compile amortization, matched forward/backward and complete feature tests |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute P2g.2 matched full-length update phase timings and bounded operator profiles, and final synthetic A14/A26/A16/A24 audit. All eight P2g.1 realistic epoch baselines complete. Review evidence and remaining policies before P3 authorization.
+**Next action:** validate isolated D09 correction on WSL with independent state/tangent tests, matched FP32 full-duration phase profiles and W1 FP32/64 precision comparisons; user review before accepting D09 and implementing data/indexing corrections. No R1 yet.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -583,3 +583,29 @@ cp --update=none /tmp/rsnn_p2g_phase_{bptt_linear,bptt_exponential,bellec,frenke
 ```
 
 Retain unexpected error reports, no automatic fallback. P2g remains active; final A16/A24 decision review and explicit P3 authorization required. No additional full epochs planned absent new issue. No R1.
+
+
+### Final P2 closure and first P3 correction (2026-12-15)
+
+[Final phase and monitoring evidence](rsnn_performance_p2g_final_results.md), commit 1e5239c. Uploaded archive read directly, SHA256 and all ten member hashes recorded, integrity OK. All ten COMPLETE, no errors; all 48 phase updates finite, same-state repeats and matched prefix profile/control exactly reproduce all recorded scientific hashes and RNG within arm. Full-length medians and bounded 256-step operator counts in report. Adamax <2ms, recurrent forward/backward/eligibility dominate; GPU prefix 15180–23193 launches and 512–1024 stream syncs. A14 actual debug hidden mean wrong by factor16 on nonzero entries, pre-update quantized vs logged post-update master projection max difference .245742 both devices. A26 all six expected replay controls exact, all12 nonforking/intervening RNG arms differ in noise draws, output/hidden traces and at least one prediction. No claim of real dataset mismatch rate. User explicitly deferred A16 HPO and A24 early stopping to another work package; no changes or approval blockers for those here. P2 closed, P3 authorized conditional on readiness; evidence satisfies remaining scoped gate. AGENTS 320a427, correction register 3f3676b. D01–D31 approved, R1 not approved.
+
+First correction D09/A04/A27: production commit a1b4ea2 (only utils/neuron_models.py), sign(v)*relu(abs(v)-delta), derivative zero at/inside dead zone, one outside; finite nonnegative linear decrement validation in both layer constructors. Exponential, noise, reset, refractory, quantizer and e-prop eligibility logic unchanged. Linear e-prop training still unsupported. Baselines P2c scalar/tangent, P2f.1b W1 precision, P2g real fixed batch. New independent regression tests 0fe00a2, corrected phase runner f0ca186 and precision runner 02fd9b9; exact implementation blob and scoped diff guards, historical harnesses unchanged. FP32 tiny tangent tolerances rtol3e-5/atol2e-6 and FP64 rtol1e-10/atol1e-12 specified before execution; discrete traces/masks and direct leak derivatives exact. Corrected phase timing uses same full B128/T3700 first128 train records, warmup/3 fresh-state repeats and T256 profiles; linear vs L0 and exponential unchanged control. Precision uses same W1 fixture, 3 updates FP32/64, both BPTT modes. No real test evaluation. Tests and scripts statically reviewed, not run in this environment; correction acceptance pending. Do not silently interpret legacy linear checkpoints with corrected semantics, D28 pending. Commands:
+
+```bash
+git pull --ff-only
+mkdir -p results/rsnn_performance/p3/d09
+set -o pipefail
+poetry run python -m pytest scripts/tests/test_saturating_linear_decay.py -ra -vv 2>&1 | tee /tmp/rsnn_p3_d09_tests.txt
+poetry run python -m pytest scripts/tests -ra -q 2>&1 | tee /tmp/rsnn_p3_d09_full_suite.txt
+for dev in cpu cuda:0; do
+    tag=${dev%%:*}
+    poetry run python scripts/research/rsnn_p3_decay_precision.py --device "$dev" --output "/tmp/rsnn_p3_d09_precision_${tag}.json"
+    for mode in bptt_linear bptt_exponential; do
+        poetry run python scripts/research/rsnn_p3_decay_profile.py --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl --mode "$mode" --device "$dev" --output "/tmp/rsnn_p3_d09_phase_${mode}_${tag}.json"
+    done
+done
+zip -j /tmp/rsnn_p3_d09.zip /tmp/rsnn_p3_d09_{tests,full_suite}.txt /tmp/rsnn_p3_d09_precision_{cpu,cuda}.json /tmp/rsnn_p3_d09_phase_{bptt_linear,bptt_exponential}_{cpu,cuda}.json
+cp --update=none /tmp/rsnn_p3_d09_{tests,full_suite}.txt /tmp/rsnn_p3_d09_precision_{cpu,cuda}.json /tmp/rsnn_p3_d09_phase_{bptt_linear,bptt_exponential}_{cpu,cuda}.json /tmp/rsnn_p3_d09.zip results/rsnn_performance/p3/d09/
+```
+
+Retain errors, do not relax tests to pass. Next after D09 acceptance: zero-based indexing and coordinated data corrections (D18–D22, D24). Other approved corrections remain mandatory. No merge or reference promotion.

@@ -401,7 +401,7 @@ Artifact modes:
 
 ## Resume and Inference
 
-Resume from the newest `best_model_*.pt` checkpoint in a previous run:
+Warm-start from the sole versioned `best_model_*.pt` checkpoint in a previous run:
 
 ```bash
 python scripts/braille_reading_rsnn.py --resume-run-id <run_id>
@@ -423,12 +423,13 @@ python scripts/braille_reading_rsnn.py \
   --inference-only
 ```
 
-Resume behavior:
-- Parameters are loaded from `results/<run_id>/experiment_parameters.json`.
-- Checkpoints are loaded from `models/<run_id>/`.
-- Explicit CLI arguments override loaded parameters for the current invocation.
-- `--resume-model-name` selects the checkpoint file only; it does not change the
-  experiment hyperparameters.
+Restoration behavior (D08/D28/D29 research candidate):
+- Runtime defaults are loaded from `results/<run_id>/experiment_parameters.json`.
+- Checkpoints contain master tensors and verified scientific/data/split metadata; legacy layer-object checkpoints are rejected by normal loading.
+- Multiple checkpoints require an explicit `--resume-model-name`; no newest-file guess.
+- Explicit runtime overrides are allowed, but incompatible scientific settings, dtype, source data, maps or split are rejected. The selected source split is reused to avoid test leakage.
+- Warm start initializes a new optimizer and RNG schedule. Inference restores the selected model only. Exact training continuation is not implemented.
+- See [the persistence protocol](docs/rsnn_performance_p3_checkpoint_protocol.md) for the narrow explicit trusted legacy migration and validation status.
 
 Accepted aliases:
 - `--resume-training` and `--resume_training` for `--resume-run-id`

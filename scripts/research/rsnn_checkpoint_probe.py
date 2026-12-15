@@ -20,6 +20,7 @@ import numpy as np
 import torch
 
 from rsnn_noise_probe import L0, git, safe, fixture, update, sha, rng, sync
+from utils.classification_metrics import classification_window
 from rsnn_learning_precision_probe import build
 from utils.snn import run_snn
 from utils.train_snn import save_weights, apply_resume_weights, load_weights_from_model, copy_layers
@@ -63,7 +64,7 @@ def forward(layers,x,p):
     return dict(hashes=[sha(t) for t in (out,*recs)],shapes=[list(t.shape) for t in (out,*recs)],
                 dtypes=[str(t.dtype) for t in (out,*recs)],
                 finite=all(bool(torch.isfinite(t).all()) for t in (out,*recs)),
-                scores=out.sum(1,dtype=torch.float64).cpu().tolist(),
+                scores=classification_window(out,p.get("delayed_output")).sum(1,dtype=torch.float64).cpu().tolist(),
                 rng_after=rng(x.device))
 
 def same_array_weights(weights,expected):
@@ -133,7 +134,6 @@ def map_case(device,dtype,fix):
     layers,w,p,x,y,opt=build(device,dtype,"bptt",False,fix,CFG)
     weights=save_weights(layers)
     canonical=[(s,i) for s in ("FA","SA") for i in range(12)]
-    legacy=[(s,i) for s in ("FA","SA") for i in range(1,12)]+[]
     legacy=[v for s in ("FA","SA") for v in [(s,i) for i in range(1,12)]+[(s,None)]]
     maps={"canonical":canonical,"legacy_shifted":legacy,
           "reordered":canonical[1:12]+canonical[:1]+canonical[13:]+canonical[12:13]}
@@ -232,7 +232,7 @@ def main():
     p.add_argument("--threads",type=int,default=2)
     a=p.parse_args()
     if a.threads<1: p.error("positive threads required")
-    # Dedicated research directory only; guard against tracked or untracked changes elsewhere.
+    # Production source and dependency manifest guard; research scripts may evolve.
     if git("diff",L0,"--","utils","scripts","requirements.txt","pyproject.toml",
            ":(exclude)scripts/research/**"): p.error("Production differs from L0")
     if git("status","--porcelain"): p.error("Use a clean checkout")

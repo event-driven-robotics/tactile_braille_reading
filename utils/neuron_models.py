@@ -70,8 +70,8 @@ def _realized_spike_threshold(nominal, std):
     """
     if std is None or std == 0:
         return nominal
-    return torch.normal(mean=torch.tensor(nominal, device="cpu"),
-                        std=torch.tensor(std, device="cpu"))
+    return torch.normal(mean=torch.tensor(float(nominal), device="cpu"),
+                        std=torch.tensor(float(std), device="cpu"))
 
 
 def normalize_quantization_bits(value) -> int | None:

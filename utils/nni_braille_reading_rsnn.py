@@ -245,6 +245,9 @@ def parse_arguments(argv: Sequence[str] | None = None):
                         help='Refractory period in milliseconds (converted to timesteps using time_bin_size)')
     parser.add_argument('--ref_per_timesteps', type=int, default=None,
                         help='[Deprecated] Refractory period in timesteps. If set, it overrides --ref_per_ms.')
+    parser.add_argument('--eprop-delayed-output', '--delayed-output', '--delayed_output',
+                        dest='eprop_delayed_output', type=int, default=None,
+                        help='Final supervised simulation timesteps for e-prop (None/0: full trial)')
     parser.add_argument('--lower_bound', type=_str2float_or_none, default=None,
                         help='Lower bound for membrane potential (set to None to disable clamping; default: None)')
     parser.add_argument('--threshold_noise_std', type=float, default=0.0,

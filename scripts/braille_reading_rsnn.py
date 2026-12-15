@@ -75,7 +75,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from utils.data_loader import load_and_extract, write_data_manifest
 from utils.rsnn_checkpoint import (capture_model, save_model_checkpoint, load_model_checkpoint,
                                    require_compatible, restore_model, save_weight_export,
-                                   source_split_seed, write_import_manifest, save_json_record)
+                                   source_split_seed, write_import_manifest, save_json_record,
+                                   require_source_success)
 from utils.rsnn_integrity import POLICY as INTEGRITY_POLICY, require_precision, record_failure
 from utils.rsnn_rng import VERSION as RNG_VERSION, run_seed, begin_repetition, evaluation_params, write_rng_manifest
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
@@ -1168,6 +1169,7 @@ if __name__ == '__main__':
     source_checkpoint = None
     if params.get("resume_from"):
         try:
+            require_source_success(Path(params["resume_params"]).parent)
             source_checkpoint = load_model_checkpoint(params["resume_from"])
             params["split_seed"] = source_split_seed(
                 source_checkpoint, params.get("split_seed"), explicit="split_seed" in params.get("_explicit_cli_dests", []))

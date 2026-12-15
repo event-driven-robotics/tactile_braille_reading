@@ -76,7 +76,7 @@ from torch.utils.data import TensorDataset
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from utils.data_loader import load_and_extract, write_data_manifest
-from utils.rsnn_rng import run_seed, begin_repetition, evaluation_params, write_rng_manifest
+from utils.rsnn_rng import VERSION as RNG_VERSION, run_seed, begin_repetition, evaluation_params, write_rng_manifest
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
 from utils.run_ids import create_run_directories
 from utils.research_provenance import capture_runtime_provenance, utc_now, write_repetition_timing
@@ -1006,6 +1006,8 @@ def run_training(
     capture_runtime_provenance(params)
     params['run_id'] = run_id
     # Save experiment parameters to JSON for reproducibility
+    params['rng_run_seed'] = run_seed(params)
+    params['rng_policy'] = RNG_VERSION
     params_to_save = params.copy()
     # Convert non-serializable objects to string representations
     params_to_save['device'] = str(params['device'])
@@ -1328,7 +1330,7 @@ def run_training(
         # supported resume only with verified scientific/map identity.
         raise ValueError('Checkpoint import temporarily gated: corrected input maps require D28 compatibility validation.')
 
-    rng_run_seed = run_seed(params)
+    rng_run_seed = params['rng_run_seed']
     configured_split_seed = params.get("split_seed")
     for repetition in range(params['repetitions']):
         repetition_started = time.perf_counter()

@@ -76,6 +76,7 @@ from torch.utils.data import TensorDataset
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from utils.data_loader import load_and_extract, write_data_manifest
+from utils.rsnn_rng import run_seed, begin_repetition, evaluation_params, write_rng_manifest
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
 from utils.run_ids import create_run_directories
 from utils.research_provenance import capture_runtime_provenance, utc_now, write_repetition_timing
@@ -247,7 +248,11 @@ def parse_arguments(argv: Sequence[str] | None = None):
     parser.add_argument('--lower_bound', type=_str2float_or_none, default=None,
                         help='Lower bound for membrane potential (set to None to disable clamping; default: None)')
     parser.add_argument('--threshold_noise_std', type=float, default=0.0,
-                        help='Standard deviation of the random fluctuation added to the spiking threshold of all neurons at each simulation step, mimicking hardware clock-driven noise (set to 0 to disable).')
+                        help='Gaussian threshold noise std as a percentage of nominal threshold (0 disables noise).')
+    parser.add_argument('--evaluation-noise', '--evaluation_noise', choices=['configured', 'disabled'],
+                        default='configured', help='Use configured noise by default; explicitly disable for nominal-threshold evaluation')
+    parser.add_argument('--evaluation-seed', '--evaluation_seed', type=int, default=None,
+                        help='Optional master seed for purpose-specific evaluation replay')
 
     # Weight parameters
     parser.add_argument('--fwd_weight_scale', type=float, default=1.0,
@@ -1174,9 +1179,9 @@ def run_training(
     ) -> None:
         try:
             train_acc_local, trues_train, preds_train = compute_classification_accuracy(
-                dataset=ds_train_local, layers=layers_to_save, params=params)
+                dataset=ds_train_local, layers=layers_to_save, params=evaluation_params(params, 'train_final'))
             test_acc_local, trues_test, preds_test = compute_classification_accuracy(
-                dataset=ds_test_local, layers=layers_to_save, params=params)
+                dataset=ds_test_local, layers=layers_to_save, params=evaluation_params(params, 'test_final'))
 
             (
                 spk_rec_readout_train_array,
@@ -1185,7 +1190,7 @@ def run_training(
                 mem_rec_readout_train_array,
                 syn_rec_hidden_train_array,
                 syn_rec_readout_train_array,
-            ) = get_network_activity(dataset=ds_train_local, layers=layers_to_save, params=params)
+            ) = get_network_activity(dataset=ds_train_local, layers=layers_to_save, params=evaluation_params(params, 'train_final'))
             (
                 spk_rec_readout_test_array,
                 spk_rec_hidden_test_array,
@@ -1193,7 +1198,7 @@ def run_training(
                 mem_rec_readout_test_array,
                 syn_rec_hidden_test_array,
                 syn_rec_readout_test_array,
-            ) = get_network_activity(dataset=ds_test_local, layers=layers_to_save, params=params)
+            ) = get_network_activity(dataset=ds_test_local, layers=layers_to_save, params=evaluation_params(params, 'test_final'))
 
             spk_rec_readout_train = np.concatenate(
                 spk_rec_readout_train_array, axis=0)
@@ -1323,19 +1328,15 @@ def run_training(
         # supported resume only with verified scientific/map identity.
         raise ValueError('Checkpoint import temporarily gated: corrected input maps require D28 compatibility validation.')
 
+    rng_run_seed = run_seed(params)
+    configured_split_seed = params.get("split_seed")
     for repetition in range(params['repetitions']):
         repetition_started = time.perf_counter()
         repetition_started_at = utc_now()
-        params['repetition_seed'] = None
-        if repetition_seeds is not None:
-            rep_seed = seeds[repetition]
-            params['repetition_seed'] = rep_seed
-            random.seed(rep_seed)
-            np.random.seed(rep_seed)
-            torch.manual_seed(rep_seed)
-            if torch.cuda.is_available():
-                torch.cuda.manual_seed_all(rep_seed)
-            logger.info('Repetition training seed: %d; fixed split seed: %d', rep_seed, split_seed)
+        begin_repetition(params, rng_run_seed, repetition, split_seed=configured_split_seed,
+                         explicit_seed=seeds[repetition] if repetition_seeds is not None else None)
+        logger.info('Repetition training seed: %d; realized split seed: %d',
+                    params['repetition_seed'], params['split_seed'])
         logger.info(
             f"\n{'#'*20} Starting repetition {repetition + 1} of {params['repetitions']} {'#'*20}\n")
 
@@ -1465,7 +1466,7 @@ def run_training(
             try:
                 epoch_writer = epoch_jsonl_writer(
                     os.path.join(results_dir, f"epoch_metrics_rep_{repetition + 1:03d}.jsonl"),
-                    params, repetition + 1, seeds[repetition] if repetition_seeds is not None else params.get('seed'))
+                    params, repetition + 1, params['repetition_seed'])
                 loss_hist_epochs, accs_hist, best_layers, _eprop_decays, initial_weights = build_and_train(
                     params=params,
                     ds_train=ds_train,
@@ -1484,6 +1485,7 @@ def run_training(
                 logger.error(f"Skipping this repetition and continuing...")
                 continue
 
+            write_rng_manifest(params, results_dir, repetition)
             loss_hist_repetition.append(loss_hist_epochs)
             accs_hist_repetition.append(accs_hist)
 
@@ -1494,12 +1496,11 @@ def run_training(
         evaluation_started = time.perf_counter()
         # Validation selects epochs; without validation retain the final epoch.
         # Test is used only for evaluation of the selected model.
-        with torch.random.fork_rng(devices=[]):
-            train_acc, _, _ = compute_classification_accuracy(
-                dataset=ds_train, layers=best_layers, params=params)
+        train_acc, _, _ = compute_classification_accuracy(
+            dataset=ds_train, layers=best_layers, params=evaluation_params(params, "train_final"))
         if params["validation"]:
             validation_acc, _, _ = compute_classification_accuracy(
-                dataset=ds_validation, layers=best_layers, params=params)
+                dataset=ds_validation, layers=best_layers, params=evaluation_params(params, 'selection'))
             selection_acc = (
                 float(validation_acc)
                 if params.get('inference_only', False)
@@ -1512,7 +1513,7 @@ def run_training(
 
         test_diagnostics = {}
         test_acc, trues, preds = compute_classification_accuracy(
-            dataset=ds_test, layers=best_layers, params=params,
+            dataset=ds_test, layers=best_layers, params=evaluation_params(params, 'test_final'),
             diagnostics=test_diagnostics)
         train_acc = float(train_acc)
         test_acc = float(test_acc)

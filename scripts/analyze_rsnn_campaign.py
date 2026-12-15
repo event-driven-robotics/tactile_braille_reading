@@ -40,6 +40,8 @@ STAGES = {
                   {c for c in CELLS if c[0] != .07944159}),
     "gpu1": ("controlled_rsnn_20261211_130548_519276_1756058", "1", (44,), set(CELLS)),
 }
+REPORT_FOLDERS = {"initial":"initial", "missing_l2":"gpu0_missing_l2",
+                  "remaining":"gpu0_remaining_grid", "gpu1":"gpu1_full_grid"}
 PHASES = ("selected", "final")
 METRICS = tuple(p+"_"+k for p in PHASES for k in (*a.SCALARS,*a.SPIKE_FIELDS))
 PRIMARY_KEYS = {(c,s) for c in CELLS for s in (42,43,44)}
@@ -63,7 +65,7 @@ def require(ok, message):
     a.require(ok, message)
 
 
-def stage_paths(inventory):
+def stage_paths(inventory, campaign_dir=None):
     """Use manifest experiment IDs, not trial IDs or latest-directory guesses."""
     results = {}
     for entry in inventory["exports"]:
@@ -75,7 +77,8 @@ def stage_paths(inventory):
                 if manifest.get("experiment_id") != exp:
                     continue
                 require(name not in results, f"Ambiguous export for {name}")
-                folder = Path(entry["path"]).resolve()
+                folder = (Path(entry["path"]) if campaign_dir is None else
+                          Path(campaign_dir)/"reports"/REPORT_FOLDERS[name]).resolve()
                 require(entry.get("dataset_sha256") == DATA_SHA, f"Inventory dataset hash: {name}")
                 require((folder/"dataset.sha256").read_text().split()[0] == DATA_SHA,
                         f"Recorded dataset hash mismatch: {name}")
@@ -241,8 +244,23 @@ def sample_analysis(name, research, companion, rows, reps):
     return membership, header, samples, stats, confusion, list(persistence.values())
 
 
-def analyze(inventory, output, include_samples=True):
-    paths = stage_paths(inventory)
+def validate_output(inventory, output, campaign_dir=None):
+    """Keep both original and preserved source data read-only."""
+    out = Path(output).resolve()
+    sources = [Path(entry["path"]).resolve()
+               for entry in inventory.get("experiments", [])+inventory["exports"]]
+    if campaign_dir is not None:
+        root = Path(campaign_dir).resolve()
+        require(out != root, "Output must not be the campaign root")
+        sources += [(root/name).resolve() for name in ("reports","raw_runs","logs")]
+    for source in sources:
+        require(out != source and source not in out.parents,
+                "Output must be outside source paths")
+
+
+def analyze(inventory, output, include_samples=True, campaign_dir=None):
+    validate_output(inventory, output, campaign_dir)
+    paths = stage_paths(inventory, campaign_dir)
     output.mkdir(parents=True,exist_ok=False)
     primary, bridges, stage_reports = {},{},{}
     all_reps, classes, curves, gradient, weight = [],[],[],[],[]
@@ -333,16 +351,14 @@ def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--inventory",type=Path,required=True)
     p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--campaign-dir",type=Path,
+                   help="Preserved campaign root with reports/{initial,gpu0_missing_l2,gpu0_remaining_grid,gpu1_full_grid}; retain original inventory manifest checks")
     p.add_argument("--aggregate-only",action="store_true",help="Defer sample companion analysis")
     p.add_argument("--no-plots",action="store_true")
     args=p.parse_args(argv)
     inventory=a.strict_json(args.inventory.read_bytes())
-    # Never write inside source runs or report directories.
     out=args.output.resolve()
-    for entry in inventory["experiments"]+inventory["exports"]:
-        source=Path(entry["path"]).resolve()
-        require(out!=source and source not in out.parents,"Output must be outside source paths")
-    report, summaries=analyze(inventory,out,not args.aggregate_only)
+    report, summaries=analyze(inventory,out,not args.aggregate_only,args.campaign_dir)
     if not args.no_plots:
         from scripts.plot_rsnn_campaign import plot
         plot(summaries,report,out)

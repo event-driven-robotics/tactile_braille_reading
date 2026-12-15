@@ -21,6 +21,7 @@ from torch.utils.data import TensorDataset
 
 from utils.encoding_provenance import json_value
 from utils.classification_metrics import resolve_supervision
+from utils.rsnn_integrity import require_precision
 
 logger = logging.getLogger("braille_training")
 
@@ -203,6 +204,7 @@ def load_and_extract(params: dict, file_name: str, letter_written: list) -> tupl
     separately. Original acquisition provenance is optional, record-only and
     never used to change the split or returned samples. D23 supervision is validated against the realized grid.
     """
+    require_precision(params, training=not params.get("inference_only", False))
     duration = _integer(params["max_time"], "max_time", 1)
     dt = _integer(params["time_bin_size"], "time_bin_size", 1)
     copies = _integer(params.get("nb_input_copies", 1), "nb_input_copies", 1)

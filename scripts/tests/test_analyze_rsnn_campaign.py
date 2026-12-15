@@ -159,3 +159,27 @@ def test_full_campaign_real_archive_analyzer_integration(tmp_path):
     assert report["spike_efficiency"]["final"]["available"]
     assert (out/"curves.csv").is_file() and (out/"hardware_bridges.csv").is_file()
     assert len((out/"curves.csv").read_text().splitlines())==11161
+
+
+def test_relocated_campaign_uses_preserved_reports(tmp_path):
+    root=tmp_path/"preserved"
+    (root/"reports").mkdir(parents=True)
+    entries=[]
+    for name in c.STAGES:
+        entry=synthetic_stage(root/"reports"/c.REPORT_FOLDERS[name],name)
+        entry["path"]=str(tmp_path/"deleted_tmp"/name)
+        entries.append(entry)
+    inventory={"exports":entries,"experiments":[{"path":str(tmp_path/"deleted_tmp"/"runs")}]}
+    paths=c.stage_paths(inventory,root)
+    assert all(research.parent==root/"reports"/c.REPORT_FOLDERS[name]
+               for name,(research,_) in paths.items())
+    out=root/"analysis_replay"
+    report,_=c.analyze(inventory,out,include_samples=False,campaign_dir=root)
+    assert report["complete_primary_grid"] and report["epochs"]==11160
+    for target in (root,root/"reports"/"new",root/"raw_runs"/"new",root/"logs"/"new"):
+        with pytest.raises(ValueError,match="Output must"):
+            c.validate_output(inventory,target,root)
+    # Relocation never weakens the original manifest checks.
+    entries[0]["archives"][0]["manifest"]["observed_epochs"]=0
+    with pytest.raises(ValueError,match="Inventory manifest mismatch"):
+        c.stage_paths(inventory,root)

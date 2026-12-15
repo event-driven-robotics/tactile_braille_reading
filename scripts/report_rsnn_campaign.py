@@ -306,7 +306,8 @@ def extra_plots(out,marg,curves,grad,weight,conf,candidate,reference,final_best)
             avg=f[m].mean()*scale
             sd=f[m].std()*scale
             ax.plot(avg.index,avg,label=cid)
-            ax.fill_between(avg.index,np.maximum(0,avg-sd),avg+sd,alpha=.12)
+            ax.fill_between(avg.index.to_numpy(),np.maximum(0,(avg-sd).to_numpy(dtype=float)),
+                            (avg+sd).to_numpy(dtype=float),alpha=.12)
             ax.set(xlabel="Epoch",ylabel="Accuracy (%)" if m==ACC else m.replace("validation_","").replace("_mean","").replace("_"," "))
     axes[0,0].legend()
     fig.suptitle("Learning trajectories: seed mean ± sample SD")
@@ -320,7 +321,11 @@ def extra_plots(out,marg,curves,grad,weight,conf,candidate,reference,final_best)
                 axes[0,i].plot(frame.epoch,ratio.where(ratio>0),style,marker="o",label=f"{seed} {term}")
                 axes[1,i].plot(frame.epoch,frame[f"gradient_{matrix}_classification_{term}_cosine"],
                                style,marker="o",label=f"{seed} {term}")
-        axes[0,i].set(yscale="log",title=matrix,ylabel="Regularizer / classification norm")
+        axes[0,i].set(title=matrix,ylabel="Regularizer / classification norm")
+        if any(np.isfinite(line.get_ydata()).any() for line in axes[0,i].lines):
+            axes[0,i].set_yscale("log")
+        else:
+            axes[0,i].text(.5,.5,"No positive ratios",ha="center",transform=axes[0,i].transAxes)
         axes[1,i].axhline(0,color="gray",lw=.8)
         axes[1,i].set(ylim=(-1.05,1.05),xlabel="Sampled epoch",ylabel="Cosine with classification")
     axes[0,0].legend(fontsize=7,ncol=2)

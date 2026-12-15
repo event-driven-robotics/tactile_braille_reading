@@ -10,6 +10,8 @@ from scripts import braille_reading_rsnn as cli
 from utils import train_snn as training
 from utils import validate_snn as validation
 from utils.snn import run_snn
+from utils.data_loader import _feature_maps, _identity
+from utils.rsnn_checkpoint import capture_model, save_model_checkpoint, load_model_checkpoint, restore_model
 
 
 def _params(mode, bits):
@@ -137,14 +139,25 @@ def test_real_training_and_checkpoint_roundtrip(mode, bits, cpu_loaders, monkeyp
         exported = training.save_weights(best, quantize_weights=bits)
         assert not np.array_equal(exported["out_weights"], best_weights["out_weights"])
 
-    # Use the same trusted local checkpoint format as the training scripts.
+    # Use the versioned production checkpoint and explicitly declared synthetic identity.
+    feature, expanded = _feature_maps("fa-sa-rows", [0], 1)
+    mapping = dict(version="rsnn-event-grid-v1", layout="fa-sa-rows", channel_base=0,
+                   source_channel_base=0, time_unit="seconds", time_origin="trial-relative",
+                   time_boundary="decimal-shortest-roundtrip-half-open-floor",
+                   max_time_ms=6, bin_ms=1, steps=6, simulation_horizon_ms=6,
+                   selected_taxels=[0], feature_map=feature, expanded_feature_map=expanded,
+                   class_map=[dict(class_id=0, letter="A"), dict(class_id=1, letter="B")])
+    params.update(preprocessing=mapping, preprocessing_identifier=_identity(mapping),
+                  dataset_identifier="sha256:"+"a"*64, split_seed=42,
+                  split_fingerprint="ordered-source-membership-v2:"+"b"*64)
     model_dir = tmp_path / "models" / "run"
     model_dir.mkdir(parents=True)
     checkpoint = model_dir / "best_model_test.pt"
     with torch.no_grad():
         reference, traces = run_snn(test_set.tensors[0], best, params)
-        torch.save(best, checkpoint)
-        restored = torch.load(checkpoint, map_location="cpu", weights_only=False)
+        save_model_checkpoint(checkpoint, capture_model(best, params, 1))
+        selected_checkpoint = load_model_checkpoint(checkpoint)
+        restored = restore_model(selected_checkpoint, params)
         output, restored_traces = run_snn(test_set.tensors[0], restored, params)
     torch.testing.assert_close(output, reference, rtol=0, atol=0)
     for expected, actual in zip(traces, restored_traces):
@@ -159,7 +172,7 @@ def test_real_training_and_checkpoint_roundtrip(mode, bits, cpu_loaders, monkeyp
         fresh[0].ff_weights.zero_()
         fresh[0].rec_weights.zero_()
         fresh[1].ff_weights.zero_()
-        training.apply_resume_weights(fresh, loaded_weights, params)
+        training.apply_resume_weights(fresh, selected_checkpoint, params)
         resumed_output, _ = run_snn(test_set.tensors[0], fresh, params)
     torch.testing.assert_close(resumed_output, reference, rtol=0, atol=0)
     final_accuracy, true, predicted = validation.compute_classification_accuracy(

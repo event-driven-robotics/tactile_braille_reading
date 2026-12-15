@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 from pathlib import Path
 import subprocess
 import sys
@@ -52,11 +51,6 @@ def unique(frame, keys, count, label):
           f"{label}: expected {count} unique rows by {keys}")
 
 
-def records(frame):
-    # JSON null, not NaN, for missing optional diagnostics.
-    return json.loads(frame.to_json(orient="records",double_precision=15))
-
-
 def markdown(frame, decimals=2):
     def fmt(x):
         if pd.isna(x):
@@ -89,7 +83,9 @@ def load(source, aggregate_only=False):
         cell=c.cell(row)
         check(row["cell_id"]==c.cell_id(cell) and row["role"]==c.role(row["stage"],row["seed"])
               and row["experiment_id"]==c.STAGES[row["stage"]][0]
-              and str(row["gpu"])==c.STAGES[row["stage"]][1],"Repetition factor/role mismatch")
+              and str(row["gpu"])==c.STAGES[row["stage"]][1]
+              and row["seed"] in c.STAGES[row["stage"]][2] and cell in c.STAGES[row["stage"]][3],
+              "Repetition factor/role mismatch")
     primary=r[r.role=="primary"].copy()
     bridge=r[r.role=="bridge"].copy()
     index={(c.cell(x),x["seed"]):x for x in primary.to_dict("records")}
@@ -126,8 +122,8 @@ def load(source, aggregate_only=False):
             check(np.allclose(chosen[m],chosen[p+"_"+m],rtol=1e-12,atol=1e-12),
                   f"Curve phase mismatch: {p}/{m}")
     best=curves.sort_values([ACC,"epoch"]).groupby(KEY,as_index=False).tail(1)
-    check((best.merge(r[KEY+["selected_epoch"]],on=KEY).epoch
-           ==best.merge(r[KEY+["selected_epoch"]],on=KEY).selected_epoch).all(),
+    best=best.merge(r[KEY+["selected_epoch"]],on=KEY,validate="one_to_one")
+    check((best.epoch==best.selected_epoch).all(),
           "Selected epoch is not last accuracy maximum")
     grad=read(source,"gradient_samples")
     unique(grad,KEY+["epoch"],2604,"Gradient samples")
@@ -373,6 +369,33 @@ def generate(source,out,aggregate_only=False,plots=True):
     reference=c.cell_id(REFERENCE)
     ids=list(dict.fromkeys((candidate,final_best,reference)))
     comparison=cells.set_index("cell_id").loc[ids].reset_index()
+    focal=best["selected"]
+    subset=primary[(primary.learning_rate==focal.learning_rate)&(primary.reg_neurons==focal.reg_neurons)]
+    baseline=subset[subset.reg_spikes==0].set_index("seed")
+    conditional=[]
+    for _,row in subset.iterrows():
+        ref=baseline.loc[row.seed]
+        for phase in c.PHASES:
+            conditional.append(dict(learning_rate=row.learning_rate,reg_neurons=row.reg_neurons,
+                reg_spikes=row.reg_spikes,seed=row.seed,phase=phase,
+                accuracy_delta_pp=100*(row[phase+"_"+ACC]-ref[phase+"_"+ACC]),
+                spike_delta=row[phase+"_"+TOTAL]-ref[phase+"_"+TOTAL]))
+    conditional=pd.DataFrame(conditional)
+    timing=pd.DataFrame([dict(stage=name,epochs=s["epochs"],repetitions=s["repetitions"],
+        wall_hours=s["scheduler_timing"].get("wall_seconds",float("nan"))/3600,
+        epochs_per_min=s["epochs"]*60/s["scheduler_timing"]["wall_seconds"]
+            if s["scheduler_timing"].get("wall_seconds",0)>0 else None)
+        for name,s in meta["stages"].items()])
+    phase_diagnostics=[]
+    for phase in c.PHASES:
+        frame=primary[primary.cell_id==candidate]
+        for field in ("loss_validation_classification","validation_margin_mean","validation_margin_p10",
+                      "validation_margin_p25","validation_tie_fraction","validation_output_silent_fraction",
+                      "loss_train_classification","loss_train_reg_spikes","loss_train_reg_neurons"):
+            values=frame[phase+"_"+field]
+            phase_diagnostics.append(dict(phase=phase,metric=field,n=int(values.count()),mean=values.mean(),
+                                          sd=values.std(ddof=1)))
+    phase_diagnostics=pd.DataFrame(phase_diagnostics)
     bridge_phase,bridge_epochs=bridge_comparison(primary,bridge,curves,grad)
     gs=gradient_stats(grad,candidate)
     sample_summary,difficult=sample_stats(samples,persistence,candidate)
@@ -397,6 +420,11 @@ def generate(source,out,aggregate_only=False,plots=True):
              "conditions_recomputed":cells,"gradient_summary":gs,"candidate_classes":candidate_classes,
              "candidate_weight_movement":wt,"bridge_phase_differences":bridge_phase,"bridge_epoch_differences":bridge_epochs}
     outputs["paired_interactions_and_contrasts"]=pd.DataFrame(list(c.contrasts(index)))
+    outputs["conditional_l1_effects"]=conditional
+    outputs["stage_timing"]=timing
+    outputs["candidate_phase_diagnostics"]=phase_diagnostics
+    if conf is not None:
+        outputs["candidate_expected_confusion"]=conf[(conf.role=="primary")&(conf.cell_id==candidate)]
     for p in c.PHASES:
         outputs[p+"_pareto"]=cells[cells.cell_id.isin(pareto[p]["frontier"])]
     if sample_summary is not None:
@@ -435,6 +463,7 @@ def generate(source,out,aggregate_only=False,plots=True):
            "", "All comparisons use the three primary seeds; GPU0 seed44 on the 12 anchors is a separate bridge. "
            "Selected means last maximum expected validation accuracy per seed; final is epoch 30. "
            "Accuracy uses fractional tie credit. Activity is full-window hidden plus output spikes per sample, excluding external inputs.",
+           "", "Scheduler timing (overlapping lane times, not additive campaign elapsed time):","",markdown(timing),
            "", "## 2. Balanced factorial effects","",
            "Each level is equally weighted over the other tested levels and seeds. This is descriptive over the discrete grid, not a population estimate."]
     def figure(name,caption):
@@ -450,9 +479,9 @@ def generate(source,out,aggregate_only=False,plots=True):
     lines.extend(["","### Matched changes in one factor","",
         "Other factors and seed are held fixed. Positive accuracy deltas and negative spike deltas are favorable. "
         "Counts are matched training comparisons, not independent data replicates.",""])
-    p=paired[(paired.phase=="final")&(((paired.factor=="reg_spikes")&(paired.lower==0))|
-        ((paired.factor=="reg_neurons")&(((paired.lower==0)&(paired.higher==max(c.L2)))|
-        ((paired.lower==.01)&(paired.higher==max(c.L2))))))].copy()
+    l1_mask=(paired.factor=="reg_spikes")&(paired.lower==0)
+    l2_mask=(paired.factor=="reg_neurons")&(paired.lower.isin([0,.01]))&(paired.higher==max(c.L2))
+    p=paired[(paired.phase=="final")&(l1_mask|l2_mask)].copy()
     p["factor"]=p.factor.map(FACTORS)
     for k in ("lower","higher"):
         p[k]=p[k].map(lambda x:f"{x:g}")
@@ -484,6 +513,10 @@ def generate(source,out,aggregate_only=False,plots=True):
         figure(p+"_validation_emitted_spikes_total_mean_mean",f"{p.capitalize()} total activity landscape (log10(1+count)).")
         figure(p+"_validation_output_spikes_total_mean_mean",f"{p.capitalize()} output activity landscape.")
         figure(p+"_acc_validation_sd",f"{p.capitalize()} across-seed accuracy variability (sample SD).")
+    lines.extend(["",f"### Conditional L1 effects at LR={focal.learning_rate:g}, L2={focal.reg_neurons:g}","",
+        "Final epoch paired differences against L1=0 within each seed (accuracy in pp, spikes/sample):","",
+        markdown(conditional[conditional.phase=="final"][["reg_spikes","seed","accuracy_delta_pp","spike_delta"]]
+                 .assign(reg_spikes=lambda x:x.reg_spikes.map(lambda v:f"{v:g}")))])
     lines.extend(["","Conditional matched differences and adjacent-level two-factor differences of differences "
                   "at fixed third factor are saved in [tables/paired_interactions_and_contrasts.csv](tables/paired_interactions_and_contrasts.csv)."])
     lines.extend(["","## 4. Pareto frontiers and reference comparison",""])
@@ -534,6 +567,7 @@ def generate(source,out,aggregate_only=False,plots=True):
         "Median norm ratios across the primary grid at highest L2 (input weights):","",
         markdown(gs[(gs.matrix=="input")&gs.group.isin([f"L1={x:g}, L2={max(c.L2):g}" for x in c.L1])],
                  decimals=6),"",
+        "Candidate phase diagnostics (seed means; fractions not percentages unless stated):","",markdown(phase_diagnostics),"",
         "Candidate effective weight change (percent; epoch1 relative to initialization, later epochs to preceding epoch):","",
         markdown(wt),"",
         "Nonzero weight movement is not proof of convergence or grounds for an early-stopping rule. "
@@ -561,7 +595,7 @@ def generate(source,out,aggregate_only=False,plots=True):
             f"{int(frame.missingness_mismatch.sum())} missingness mismatches; maximum absolute difference "
             f"{frame.max_abs_difference.max():.6g}.")
     grad_bridge=bridge_epochs[bridge_epochs.table=="gradient"]
-    for label,pattern in (("component and total norms",r"_(classification|l1|l2|total)_l2_norm$"),
+    for label,pattern in (("component and total norms",r"_(?:classification|l1|l2|total)_l2_norm$"),
                           ("cosines",r"_cosine$"),("component-sum residual",r"_sum_residual_l2_norm$")):
         subset=grad_bridge[grad_bridge.metric.str.contains(pattern,regex=True)]
         lines.append(f"- Gradient {label}: maximum absolute difference {subset.max_abs_difference.max():.6g}.")

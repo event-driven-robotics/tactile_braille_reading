@@ -73,6 +73,7 @@ from torch.utils.data import TensorDataset
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from utils.data_loader import load_and_extract, write_data_manifest
+from utils.rsnn_integrity import POLICY as INTEGRITY_POLICY, require_precision, record_failure
 from utils.rsnn_rng import VERSION as RNG_VERSION, run_seed, begin_repetition, evaluation_params, write_rng_manifest
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
 from utils.run_ids import create_run_directories
@@ -289,8 +290,8 @@ def parse_arguments(argv=None):
                         help='Accuracy used for evaluation and validation checkpoint selection')
     parser.add_argument('--random_tie_breaking', action='store_true', default=False,
                         help='Use random tie breaking for predictions')
-    parser.add_argument('--dtype', type=str, default='float64',
-                        choices=['float16', 'float32', 'float64'],
+    parser.add_argument('--dtype', type=str, default='float32',
+                        choices=['float32', 'float64'],
                         help='Torch data type for computations')
     parser.add_argument('--log_level', type=str, default='INFO',
                         choices=['DEBUG', 'INFO', 'WARNING', 'ERROR'],
@@ -797,6 +798,8 @@ if __name__ == '__main__':
         'float64': torch.float64
     }
     params['dtype_torch'] = dtype_map[params['dtype']]
+    require_precision(params, training=not params.get('inference_only', False))
+    params['numerical_integrity_policy'] = INTEGRITY_POLICY
     torch.set_default_dtype(params['dtype_torch'])
 
     ##############################################################################
@@ -1231,8 +1234,8 @@ if __name__ == '__main__':
                 params=params, file_name=file_name, letter_written=letters)
         except Exception as e:
             logger.error(f"Failed to load data from {file_name}: {str(e)}")
-            logger.error(f"Skipping repetition {repetition + 1}")
-            continue
+            record_failure(results_dir, repetition, "data", e)
+            raise
 
         write_data_manifest(params, results_dir, repetition)
 
@@ -1352,10 +1355,9 @@ if __name__ == '__main__':
                     epoch_callback=epoch_writer,
                 )
             except Exception as e:
-                logger.error(
-                    f"Training failed for repetition {repetition + 1}: {str(e)}")
-                logger.error(f"Skipping this repetition and continuing...")
-                continue
+                logger.error(f"Training failed for repetition {repetition + 1}: {str(e)}")
+                record_failure(results_dir, repetition, "training", e)
+                raise
 
             write_rng_manifest(params, results_dir, repetition)
             loss_hist_repetition.append(loss_hist_epochs)
@@ -1368,27 +1370,31 @@ if __name__ == '__main__':
         evaluation_started = time.perf_counter()
         # Validation selects epochs; without validation retain the final epoch.
         # Test is used only for evaluation of the selected model.
-        train_acc, _, _ = compute_classification_accuracy(
-            dataset=ds_train, layers=best_layers, params=evaluation_params(params, "train_final"))
-        if params["validation"]:
-            validation_acc, _, _ = compute_classification_accuracy(
-                dataset=ds_validation, layers=best_layers, params=evaluation_params(params, 'selection'))
-            selection_acc = (
-                float(validation_acc)
-                if params.get('inference_only', False)
-                else float(np.max(accs_hist[1]))
-            )
-            selection_split = "validation"
-        else:
-            validation_acc = None
-            selection_split = "training_final"
-
-        test_diagnostics = {}
-        test_acc, trues, preds = compute_classification_accuracy(
-            dataset=ds_test, layers=best_layers, params=evaluation_params(params, 'test_final'),
-            diagnostics=test_diagnostics)
-        test_acc = float(test_acc)
-        train_acc = float(train_acc)
+        try:
+            train_acc, _, _ = compute_classification_accuracy(
+                dataset=ds_train, layers=best_layers, params=evaluation_params(params, "train_final"))
+            if params["validation"]:
+                validation_acc, _, _ = compute_classification_accuracy(
+                    dataset=ds_validation, layers=best_layers, params=evaluation_params(params, 'selection'))
+                selection_acc = (
+                    float(validation_acc)
+                    if params.get('inference_only', False)
+                    else float(np.max(accs_hist[1]))
+                )
+                selection_split = "validation"
+            else:
+                validation_acc = None
+                selection_split = "training_final"
+    
+            test_diagnostics = {}
+            test_acc, trues, preds = compute_classification_accuracy(
+                dataset=ds_test, layers=best_layers, params=evaluation_params(params, 'test_final'),
+                diagnostics=test_diagnostics)
+            test_acc = float(test_acc)
+            train_acc = float(train_acc)
+        except Exception as e:
+            record_failure(results_dir, repetition, 'evaluation', e)
+            raise
         finalization_started = time.perf_counter()
         if validation_acc is None:
             # For artifact selection across repetitions, use training accuracy

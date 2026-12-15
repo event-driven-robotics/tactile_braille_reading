@@ -991,9 +991,9 @@ def run_training(
     # Set random seeds for reproducible experiments
     if params["seed"] is not None:
         seed = int(params["seed"])
-        os.environ['PYTHONHASHSEED'] = str(seed)
+        os.environ['PYTHONHASHSEED'] = str(seed % 2**32)
         random.seed(seed)
-        np.random.seed(seed)
+        np.random.seed(seed % 2**32)
         torch.manual_seed(seed)
         if torch.cuda.is_available():
             torch.cuda.manual_seed(seed)
@@ -1342,7 +1342,7 @@ def run_training(
             # initialization, sampler, noise and metrics use private streams.
             rep_seed = seeds[repetition]
             random.seed(rep_seed)
-            np.random.seed(rep_seed)
+            np.random.seed(rep_seed % 2**32)
             torch.manual_seed(rep_seed)
             if torch.cuda.is_available():
                 torch.cuda.manual_seed_all(rep_seed)

@@ -370,3 +370,29 @@ Relocation CI [49490860788](https://github.com/event-driven-robotics/tactile_bra
 passed; real relocated replay not yet verified. New report CI and actual
 local report execution pending. The dated weekend findings note is
 retained for provenance, not treated as the report's numeric input.
+
+
+### R07A-W scientific report verification — 2026-12-15 09:42 CET
+
+Operator supplied scientific_report_20261215_094123.zip generated with
+8384f3a7266e9c9e5845edd8b92fbf12b7f114d2. Report ZIP SHA-256
+27cf4b665a77dea1e8abdc90e3b380162bc1fc3fcfa6c0ebaf1a12f7b55492ce.
+Verified ZIP CRC, all 60 output manifest checksums, no duplicate or unlisted
+files, 19 CSVs, 19 PNGs, 19 PDFs, all Markdown relative links resolve.
+13 source table/summary hashes match the previously received derived
+campaign ZIP exactly. Independently recomputed all 120 condition means
+(max absolute discrepancy 9.095e-13), all 15 marginal-level rows and 62
+matched factor-effect rows (counts, accuracy/spike differences and
+improvement counts), both Pareto frontiers, candidate 21-batch median
+gradient ratios, pooled selected/final sample counts/accuracy/mean/p95
+and 360 paired bridge epoch learning curves. All checked results agree.
+624 phase bridge differences are zero. Local report confirms cell030
+selected 84.77%/219.25 spikes and final81.48%/194.17, cell034 final leader
+82.37%/274.23; selected/final candidate p95 338/275.1 spikes. Report
+contains full assessment and explicit indexing limitation. Original
+training archive payloads not independently revalidated here. Optional
+Plotly HTML absent; static report complete. Report CI
+[49492262384](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/49492262384)
+passed. Scientific report generation/verification milestone complete;
+preserved-path full campaign replay and indexing impact still open.
+No new training, objective or deployment selection authorized.

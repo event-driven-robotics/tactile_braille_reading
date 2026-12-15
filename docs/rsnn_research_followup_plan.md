@@ -615,3 +615,53 @@ do not infer historical metadata or merge aliases. E04/E07 explicit consumer
 review remains open. No new training or runtime policy.
 
 See [historical HPO scope audit and R03 correction](rsnn_hpo_scope_audit.md). Implementation verification pending; original historical reports untouched.
+
+
+## Corrected historical scope audit — 2026-12-15 14:00 CET
+
+Received `hpo_scope_audit_corrected_20261215_140002.zip`, SHA-256
+`c133cc0716b086739856ab8d16b67b2179e6c47ffda78df0d916d28d804c2c95`.
+ZIP CRC and both listed checksums verified, with exactly the three
+expected archive members. Pinned reader revision and blob match the
+protocol. The operator-local audit reports all scoped checks passed.
+The original HPO result folders and temporary exports were not independently
+re-executed in chat.
+
+| Metric | Original audit | Corrected audit |
+|---|---:|---:|
+| Grouped epochs / repetitions | 7556 / 256 | 7556 / 256 |
+| Grouped eligible repetitions | 248 | 248 |
+| Direct epochs / eligible repetitions | 90 / 3 | 90 / 3 |
+| Direct log_interval coverage | 0 | 87 |
+| Direct unavailable timing | 90 | 3 |
+| Shared physical epochs | 90 | 90 |
+| Shared exact field comparisons | 270 | 270 |
+| Exact conflicts | 0 | 0 |
+| Timing-source differences | 87 | 0 |
+| Mixed-scope rejection | passed | passed |
+
+Corrected audit reports no metric-source differences of any kind, no
+exact fields available in only one scope, no group-only or direct-only
+epochs. All 90 shared physical epoch aliases retain distinct canonical
+IDs. Grouped timing remains 7300 log intervals and 256 unavailable.
+Recovered direct timing is log_interval, not measured_epoch.
+Grouped validation coverage remains 7440 NPZ and 116 rounded-log
+observations; direct validation remains 90 NPZ. Eight grouped consumer
+issues and zero producer issues remain, with 248/256 eligible repetitions.
+All ten audited historical epoch provenance fields remain unavailable.
+No inference of NNI manager status or individual exclusion reasons.
+The compact report verifies coverage, source labels and exact-field
+agreement, not equality of each rounded timing value.
+
+Reported exporter script SHA-256:
+`c14078e4b942a34ea83269e3fed2da820a7e7e13cb337e894a4a7149d8d7aa3f`.
+Targeted real-data correction verified; post-correction local pytest
+terminal output not supplied. Earlier two audit helper tests passed.
+No more historical groups required for this scoped acceptance.
+E02 complete for tested controlled overlaps and the selected historical
+group/direct alias scope. Broader R03 structured issues, NNI manager
+ingestion, stable scope identity and corrected-input provenance remain
+open design items; do not mark parent R03 complete. E04/E07 explicit
+consumer review remains pending. No new training or runtime policy.
+
+See [historical HPO verification](rsnn_hpo_scope_audit.md). Existing-campaign evidence collection complete for planned scoped analyses; E04/E07 review, broader R03 design and Group I evidence remain open. No further local analysis command required at this point.

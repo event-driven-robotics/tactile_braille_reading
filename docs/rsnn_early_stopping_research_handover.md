@@ -55,3 +55,8 @@ The [companion and preserved-path audit](rsnn_companion_reproducibility.md) pass
 ## E06 cost evidence
 
 [Measured campaign cost](rsnn_campaign_cost.md) verified: primary 232.753 summed epoch-core hours, gradient timer 5.859 h (2.517%, included in optimization), all phase timing available. Sparse measurements appear affordable in this campaign; no causal speedup or policy/default change. Explicit handover review still requested.
+
+
+## Historical HPO scope correction
+
+[E02/R03 audit](rsnn_hpo_scope_audit.md) verified grouped/direct alias separation and the targeted nested-trial log lookup correction: 87/90 direct log intervals restored, zero metric-source differences, 270 shared exact fields agree, mixed scopes rejected. Historical metadata limitations and eight ineligible grouped repetitions remain; reader eligibility is not proof of policy-semantic compatibility. No ES branch changes; E04/E07 explicit review requested.

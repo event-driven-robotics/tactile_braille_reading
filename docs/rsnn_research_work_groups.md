@@ -28,7 +28,7 @@ superseded by this clarification, not silently rewritten.
 | ID | Links | Status | Next deliverable |
 |---|---|---|---|
 | E01 | R02, R10 | Verified; complete within scoped acceptance | Cross-workstream audit of all four preserved aggregate archives against pinned ES consumer; compare exact fields, all 19 policy decisions, duplicate-archive idempotence and mixed-scope rejection. |
-| E02 | R02, R03 | Controlled and historical alias checks verified; log lookup correction pending local verification | Real same-scope partial/final snapshot reconciliation; historical/grouped NNI scope and provenance/issue audit; request local paths only if needed. |
+| E02 | R02, R03 | Verified; controlled overlap and selected historical alias scope complete | Targeted log lookup correction verified; broader NNI manager, structured issues and scope/provenance design remain R03, outside this completed audit. |
 | E03 | R06, R07/A05 | Verified within historical-input scope | Grid-wide sample difficulty/persistence, class-conditioned errors and seed/configuration stability; output anonymized aggregate evidence; no claim of corrected-input difficulty. |
 | E04 | R06 | Technical boundary verified; explicit consumer agreement pending | Companion consumer agreement and allowlist/provenance checks; no merging sample fields into v1 without agreement. |
 | E05 | R07, R10 | Verified; complete within scoped acceptance | Confirm preserved-path full companion replay invocation and workstation-local A01–A04 report; preserve hashes and evidence. |
@@ -59,5 +59,5 @@ R10 continues across groups. R03 exporter fixes can be implemented separately
 after E02 identifies concrete gaps. No live stopping/pruning, new training,
 test-set use, objective change or branch merge approved.
 
-**Current priority: verify R03 targeted historical log lookup correction**, then close scoped E02 evidence. Broader R03 provenance/NNI status design remains open. E04/E07 explicit consumer review remains open. Prepare N01 protocol after I01/I02 evidence; no launch approved. I01 proceeds separately. The input defect does not invalidate
+**Current priority: E04/E07 explicit cross-workstream review and I01/I02 correction evidence.** E01/E02/E03/E05/E06 are complete within their documented scopes. Broader R03 provenance/NNI status design remains open; no additional historical audits are needed absent a concrete question. Prepare N01 protocol after I01/I02 evidence; no launch approved. I01 proceeds separately. The input defect does not invalidate
 the software acceptance audit or descriptive old-input scientific analysis.

@@ -73,6 +73,8 @@ from torch.utils.data import TensorDataset
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from utils.data_loader import load_and_extract, write_data_manifest
+from utils.rsnn_checkpoint import (capture_model, save_model_checkpoint, load_model_checkpoint,
+                                   require_compatible, restore_model, save_weight_export)
 from utils.rsnn_integrity import POLICY as INTEGRITY_POLICY, require_precision, record_failure
 from utils.rsnn_rng import VERSION as RNG_VERSION, run_seed, begin_repetition, evaluation_params, write_rng_manifest
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
@@ -298,7 +300,7 @@ def parse_arguments(argv=None):
                         help='Logging level (overridden by --debug flag): DEBUG for diagnostics, INFO normal, WARNING/ERROR for minimal output')
     parser.add_argument('--resume-run-id', '--resume-training', '--resume_training',
                         dest='resume_run_id', type=str, default='',
-                        help='Run ID to resume from (loads checkpoints from models/ and parameters from results/). '
+                        help='Run ID for selected-model inference or warm-start training (fresh optimizer/RNG, not exact continuation). '
                         'When resuming, explicitly provided CLI arguments automatically override '
                         'loaded experiment parameters; aliases: --resume-training, --resume_training')
     parser.add_argument('--resume-model-name', type=str, default='',
@@ -429,41 +431,8 @@ def _format_timestep_count(n_steps):
 
 
 def _prepare_layers_for_inference(resume_path, params):
-    """Load saved layers and align tensor/device settings for inference."""
-    layers = torch.load(resume_path, map_location=params['device'])
-
-    for layer in layers:
-        layer.device = params['device']
-        layer.dtype = params['dtype_torch']
-
-        # Backward compatibility for legacy serialized layers
-        if not hasattr(layer, 'spike_threshold'):
-            layer.spike_threshold = params.get('spike_threshold', 1.0)
-        if not hasattr(layer, 'gamma'):
-            layer.gamma = params.get('gamma', 15.0)
-        if not hasattr(layer, 'eprop'):
-            layer.eprop = params.get('eprop', False)
-        if not hasattr(layer, 'linear_decay'):
-            layer.linear_decay = params.get('linear_decay', False)
-        if not hasattr(layer, 'ref_per'):
-            layer.ref_per = params.get('ref_per_timesteps')
-        if not hasattr(layer, 'soft_reset'):
-            layer.soft_reset = params.get('soft_reset', False)
-
-        if hasattr(layer, 'ff_weights'):
-            layer.ff_weights = layer.ff_weights.to(
-                device=params['device'], dtype=params['dtype_torch'])
-        if hasattr(layer, 'rec_weights'):
-            layer.rec_weights = layer.rec_weights.to(
-                device=params['device'], dtype=params['dtype_torch'])
-        if layer.ref_per is not None and layer.ref_per > 0 and not hasattr(layer, 'ref_per_tensor'):
-            layer.ref_per_tensor = torch.zeros(
-                (params['batch_size'], layer.nb_neurons), device=params['device'], dtype=torch.int)
-        if hasattr(layer, 'ref_per_tensor') and layer.ref_per_tensor is not None:
-            layer.ref_per_tensor = layer.ref_per_tensor.to(
-                device=params['device'])
-
-    return layers
+    """Restore a validated versioned selected model, never a Python layer pickle."""
+    return restore_model(load_model_checkpoint(resume_path), params)
 
 
 class _ExcludeFileOnlyRecords(logging.Filter):
@@ -995,6 +964,7 @@ if __name__ == '__main__':
     best_selection_acc: float | None = None
     best_test_acc: float | None = None
     best_repetition: int | None = None
+    best_checkpoint = None
     best_layers_for_traces: list | None = None
     best_ds_train: TensorDataset | None = None
     best_ds_test: TensorDataset | None = None
@@ -1009,44 +979,32 @@ if __name__ == '__main__':
         rep: int,
         layers_to_save: list,
         initial_weights_to_save: dict[str, np.ndarray] | None,
+        checkpoint,
     ) -> None:
         if params.get('inference_only', False):
             return
-
         try:
-            if initial_weights_to_save is None:
-                raise ValueError("initial_weights are missing after training.")
-            np.savez(
-                os.path.join(
-                    models_dir,
-                    f'initial_weights_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz'),
-                **initial_weights_to_save,
-            )
-        except Exception as e:
-            logger.error(f"Failed to save initial weights (rep {rep}): {str(e)}")
-
-        try:
-            torch.save(
-                layers_to_save,
-                os.path.join(
-                    models_dir,
-                    f'best_model_{nb_hidden}_neurons_{str_letters}_rep_{rep}.pt'))
-        except Exception as e:
-            logger.error(f"Failed to save trained model (rep {rep}): {str(e)}")
-
-        try:
+            if initial_weights_to_save is None or checkpoint is None:
+                raise ValueError("Selected model or initial weights are missing.")
+            if checkpoint.metadata["repetition"] != rep:
+                raise ValueError("Checkpoint repetition mismatch")
+            save_weight_export(
+                os.path.join(models_dir, f'initial_weights_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz'),
+                initial_weights_to_save)
             from utils.train_snn import save_weights
             best_model_weights = save_weights(
-                layers_to_save,
-                quantize_weights=params.get('quantize_weights'))
-            np.savez(
-                os.path.join(
-                    models_dir,
-                    f'best_model_weights_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz'),
-                **best_model_weights,
-            )
+                layers_to_save, quantize_weights=checkpoint.metadata["config"]["quantize_weights"])
+            save_weight_export(
+                os.path.join(models_dir, f'best_model_weights_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz'),
+                best_model_weights)
+            # Publish the authoritative master checkpoint last. NPZ files are exports.
+            save_model_checkpoint(
+                os.path.join(models_dir, f'best_model_{nb_hidden}_neurons_{str_letters}_rep_{rep}.pt'),
+                checkpoint)
         except Exception as e:
-            logger.error(f"Failed to save best-model weights (rep {rep}): {str(e)}")
+            logger.error(f"Failed to save weight artifacts (rep {rep}): {e}")
+            record_failure(results_dir, rep-1, "persistence", e)
+            raise
 
     def _save_trace_artifacts(
         rep: int,
@@ -1206,10 +1164,14 @@ if __name__ == '__main__':
 
     resume_weights = None
     inference_layers = None
+    source_checkpoint = None
     if params.get("resume_from"):
-        # Fail closed during the isolated data migration. D28 restores
-        # supported resume only with verified scientific/map identity.
-        raise ValueError('Checkpoint import temporarily gated: corrected input maps require D28 compatibility validation.')
+        try:
+            source_checkpoint = load_model_checkpoint(params["resume_from"])
+        except Exception as e:
+            record_failure(results_dir, 0, "persistence", e)
+            raise
+        logger.info("Selected-model import: inference restoration or fresh optimizer/RNG warm start; not exact continuation.")
 
     rng_run_seed = params['rng_run_seed']
     configured_split_seed = params.get("split_seed")
@@ -1240,6 +1202,16 @@ if __name__ == '__main__':
             raise
 
         write_data_manifest(params, results_dir, repetition)
+        if source_checkpoint is not None:
+            try:
+                require_compatible(source_checkpoint, params)
+                if params.get("inference_only", False):
+                    inference_layers = restore_model(source_checkpoint, params)
+                else:
+                    resume_weights = source_checkpoint
+            except Exception as e:
+                record_failure(results_dir, repetition, "persistence", e)
+                raise
 
         dataset_steps = None
         if len(ds_train) > 0:
@@ -1330,8 +1302,9 @@ if __name__ == '__main__':
             if inference_layers is None:
                 logger.error(
                     "Inference-only mode requires a loaded resume model.")
-                logger.error(f"Skipping repetition {repetition + 1}")
-                continue
+                error = ValueError("Inference-only mode requires a compatible selected model.")
+                record_failure(results_dir, repetition, "persistence", error)
+                raise error
             best_layers = inference_layers
             logger.info(
                 "Inference-only mode: skipping training and running evaluation only.")
@@ -1417,7 +1390,15 @@ if __name__ == '__main__':
                 test_acc * 100,
             )
 
+        selected_checkpoint = None
+        if not params.get("inference_only", False) and save_artifacts_mode in ("all", "best"):
+            try:
+                selected_checkpoint = capture_model(best_layers, params, repetition + 1)
+            except Exception as e:
+                record_failure(results_dir, repetition, "persistence", e)
+                raise
         if best_selection_acc is None or selection_acc > best_selection_acc:
+            best_checkpoint = selected_checkpoint
             best_selection_acc = selection_acc
             best_test_acc = test_acc
             best_repetition = int(repetition + 1)
@@ -1455,6 +1436,7 @@ if __name__ == '__main__':
                 rep=repetition + 1,
                 layers_to_save=best_layers,
                 initial_weights_to_save=initial_weights,
+                checkpoint=selected_checkpoint,
             )
 
         # Results path for this repetition
@@ -1585,6 +1567,7 @@ if __name__ == '__main__':
                     rep=best_repetition,
                     layers_to_save=best_layers_for_traces,
                     initial_weights_to_save=best_initial_weights,
+                    checkpoint=best_checkpoint,
                 )
 
             _save_trace_artifacts(

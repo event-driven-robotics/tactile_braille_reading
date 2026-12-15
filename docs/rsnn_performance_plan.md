@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized, initial measurements pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized; primitive quantization/connectivity/precision measurements complete; learning-path precision, persistence and monitoring pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute P2f.1 quantization/active connectivity/precision primitive diagnostics on CPU and CUDA. Review evidence before persistence and learning-path precision probes. P2g and P3 remain gated.
+**Next action:** execute P2f.1b matched W1 native-precision learning-path diagnostics on CPU/CUDA, then review precision and proceed to persistence/monitoring. P2g and P3 remain gated.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -443,3 +443,23 @@ cp --update=none /tmp/rsnn_p2f_quant_precision_cpu.json /tmp/rsnn_p2f_quant_prec
 ```
 
 P2f follow-ups: actual learning-path precision matrix only after primitive review; persistence A09/A13 and D08 safe checkpoint, feature/class-map compatibility (including A28), optimizer/RNG and warm-start distinction; A26 trace/prediction realization, A19 nonfinite and failed batches, A14 metric/debug axes; hardware clock/address conflict remains separate protocol issue. P2g full profiles and other outstanding dispositions gated. No production changes, no R1.
+
+
+### P2f.1 primitive results and learning-path follow-up (2026-12-15)
+
+[Quantization, connectivity and precision evidence](rsnn_performance_p2f_quant_precision_results.md), commit 3e428df. Uploaded archive integrity/checksums verified; both COMPLETE, 112 top-level cases, zero exceptions. Triton CUDA helper compilation warning about _POSIX_C_SOURCE redefinition was nonfatal in this run. All 90 quantizer arms finite for finite inputs and STE gradient exact. 80/90 equal exact rational oracle at destination dtype; FP64 rounding deviations <=2.23e-16, CPU/CUDA output hashes match 37/45 arms. High-bit sampled distinct output counts do not establish exhaustive grid cardinality. Binary quantizer maps NaN to -1 and infinities to endpoints, so finite proxies can hide invalid masters (A19/A20). No wrong ordinary codebook demonstrated. All eight diagonal-only connectivity pairs have exact traces and gradients, recurrent diagonal gradient zero, active matrix unchanged; exported Q differs, telemetry claims .5 changed fraction in quantized arms versus zero active change. NPZ/debug table roundtrips verify unmasked diagonal (A07). No deployment failure claimed. FP16 native count reductions create two artificial ties in targeted four-sample fixture (50% deterministic vs 100% FP32/64, expected FP16 75%); wider reduction exact. This fixture uses long counts not necessarily attainable with default refractory=3; not actual dataset accuracy. FP16 Adamax eps1e-8 underflows to zero; two NaN master entries first update despite finite gradient, both devices, additional moment underflow. FP32/64 finite; FP64 scalar master updates exact. Pure FP16 training unsafe at current settings, not yet approved precision-policy change. See report for probability reductions and complete numeric scope.
+
+New `scripts/research/rsnn_learning_precision_probe.py`, commit 49613db. P2f.1b uses W1 synthetic B4/T64/H12/I24/C6, 8-bit, seed42, hard reset, clamp-1, refractory3, zero-percent noise, LR .07944159; BPTT linear anchor and exponential control, Bellec/Frenkel exponential, native FP64/32/16, 12 arms/device, up to three updates/arm (stop at nonfinite or exception). Same generated FP64 fixture cast to each dtype, identical binary input and labels, cast initial masters/proxies explicitly recorded. BPTT graph preserved; e-prop no_grad diagnostic per D13 evidence, not production change. Uses actual run_snn/grads_batch/Adamax through prior noise-probe update function. Native dtype and FP64 score reductions, full traces and gradients, master/Q/state, peak allocation and descriptive timing, within-device comparisons to matching FP64 arm. Differences after earlier updates are trajectory comparisons, not fixed-state precision error. No mixed precision, epsilon change or fallback. No real data/test access. Static review only, not executed here. Commands:
+
+```bash
+git pull --ff-only
+for dev in cpu cuda:0; do
+    tag=${dev%%:*}
+    poetry run python scripts/research/rsnn_learning_precision_probe.py --device "$dev" --output "/tmp/rsnn_p2f_learning_precision_${tag}.json"
+done
+zip -j /tmp/rsnn_p2f_learning_precision.zip /tmp/rsnn_p2f_learning_precision_cpu.json /tmp/rsnn_p2f_learning_precision_cuda.json
+mkdir -p results/rsnn_performance/p2f
+cp --update=none /tmp/rsnn_p2f_learning_precision_cpu.json /tmp/rsnn_p2f_learning_precision_cuda.json /tmp/rsnn_p2f_learning_precision.zip results/rsnn_performance/p2f/
+```
+
+P2f remains active; A07/A19/A20 policy review pending, safe persistence/feature-map compatibility and monitoring follow-ups still required. No speedup, new scientific policy, production correction or R1 approval.

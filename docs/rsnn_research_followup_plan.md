@@ -670,3 +670,8 @@ See [historical HPO verification](rsnn_hpo_scope_audit.md). Existing-campaign ev
 ## Permanent local handover evidence
 
 See [local evidence registry](rsnn_early_stopping_evidence_registry.md). Operator verified the initial 10-file preservation manifest (nine pilot ZIPs and one consistent SQLite backup of tvm4lyk7; ~20 MiB). Remaining three NNI DBs, benchmark/smoke/plan artifacts and local-versus-remote ES worktree relationship are pending preservation/inspection. Original weekend campaign remains in its verified persistent directory. Historical snapshot files not found by the initial glob are not claimed preserved. No raw payloads in Git; no cleanup or merge in this task.
+
+
+## Final evidence preservation verification
+
+Operator verified the expanded 132-entry checksum manifest (~38 MiB) at `results/research/early_stopping_handover_20261215/`, all four SQLite backups, seven temporary research directories and historical helper/metadata copies; initial manifest retained, no symbolic links, clean primary worktree. The [evidence registry](rsnn_early_stopping_evidence_registry.md) contains the verified four NNI ID/group mappings and replay access instructions. Local ES checkout is clean, two commits behind remote with zero local-only commits. Preservation complete within identified scope; no raw payload committed, no cleanup or merge performed. E04/E07 consumer review remains pending. Earlier missing historical ZIP bytes not recovered; original result/log directories and backed-up databases available. Independent external backup not verified.

@@ -43,7 +43,7 @@ exports, not necessarily reconstruction of an exact old snapshot.
 
 ## Additional evidence identified by the operator's inventory
 
-Pending copy and verification:
+Identified for copy and verification (completed; see final verification below):
 
 - Remaining NNI SQLite databases: 803vd1kl, k2cwznva, zbon1ymr.
   Source: $HOME/nni-experiments/<id>/db/nni.sqlite. Use read-only SQLite
@@ -104,20 +104,74 @@ cohort semantics before using results.
 
 Operator's inventory showed the local early-stopping branch in
 $HOME/code/tactile_braille_reading_early_stopping at 42cf28b, while the
-verified remote ES handover head was c4b82cd. The relationship is unknown
-until fetching and comparing the local and remote refs. Preserve any
+verified remote ES handover head was c4b82cd. The relationship was subsequently verified: the local branch is two commits behind with no local-only commits (see below). Preserve any
 local-only commits or uncommitted changes before integration. Do not
 reset, force-push, prune or remove worktrees. The local analysis checkout
 was detached at 6db9280; remote research head was 0d813a6 before this
 documentation update. Pinned worktrees are not a substitute for keeping
 committed Git objects and persistent experimental artifacts.
 
-## Remaining acceptance
+## Preservation acceptance procedure
 
 Copy the additional evidence to the ignored handover directory, verify
 byte equality and SQLite integrity, record the NNI ID/group mapping and
 worktree status, and generate an updated SHA256SUMS while retaining the
 initial one. Do not overwrite differing existing files. Report missing
-or changed sources rather than synthesizing historical records. Pending
-operator evidence. No training, stopping/pruning activation, branch merge,
+or changed sources rather than synthesizing historical records. Operator verification recorded below. No training, stopping/pruning activation, branch merge,
 or cleanup performed by this preservation task.
+
+
+## Preservation completed — operator verification, 2026-12-15
+
+The operator confirmed byte comparisons for all seven listed temporary
+experiment directories, copied the four historical helper scripts and
+three metadata/debug files with successful comparisons, and created
+consistent backups of the remaining three NNI databases. All four
+SQLite integrity checks returned ok. The expanded preservation directory
+is approximately 38 MiB; SHA256SUMS covers 132 entries and its complete
+verification succeeded. SHA256SUMS.initial retains the initial 10-entry
+manifest. No symbolic links were reported. The primary repository working
+tree was clean. The cp -n portability warnings did not indicate failure.
+These results are operator terminal evidence, not independent agent access
+to workstation files.
+
+### Verified NNI ID-to-group inventory
+
+| NNI ID | Original result and log group | Recorded SUCCEEDED | Recorded RUNNING | Epochs | Seeds |
+|---|---|---:|---:|---:|---|
+| k2cwznva | hpo_lr_20261209_123456_511259_3789244 | 2 | 0 | 2 | 42 |
+| 803vd1kl | hpo_lr_20261209_132448_027794_3812467 | 2 | 0 | 2 | 42 |
+| zbon1ymr | hpo_lr_20261209_133028_584690_3815757 | 4 | 1 | 30 | 42,43,44 |
+| tvm4lyk7 | hpo_lr_20261209_153622_422592_3885273 | 80 | 8 | 30 | 42,43,44 |
+
+All four use G/H and have their original result and log directories
+available. The ID/group mapping was read from the backed-up database
+profiles using the existing analysis functions, not inferred from
+timestamps. The machine-readable inventory is nni_inventory.json in
+the handover directory. Recorded RUNNING events do not establish current
+process status. Manager SUCCEEDED counts do not guarantee eligibility
+for a specific replay policy; preserve metric/budget/seed cohort checks.
+
+### Worktree ancestry resolved
+
+After git fetch origin, the operator reported remote-only/local-only
+commit counts 2/0 for origin/feature/rsnn-early-stopping versus the
+local branch. The local checkout at 42cf28b is clean and behind by
+7ed6072 and c4b82cd (both documentation commits). No local-only commit
+recovery or conflict resolution is needed for that fast-forward.
+Check current state and active jobs again before changing any executing
+checkout. This preservation task did not update or merge either branch.
+
+### Final handover disposition
+
+The identified additional preservation task is complete within its
+scope. Both evidence roots are persistent and Git-ignored. Original
+result/log directories, source datasets and historical artifacts remain
+local and must not be deleted or committed. Earlier absent snapshot ZIPs
+have not been recovered byte-for-byte; the databases and original trial
+histories are available for fresh derived analysis. No extra copy of
+the weekend campaign is needed. An independent institutional-storage
+backup is advisable but has not been verified. No further local analysis
+or copying is required for the scoped handover. E04/E07 scientific
+consumer acceptance and the separately authorized repository integration
+remain for the next workstream.

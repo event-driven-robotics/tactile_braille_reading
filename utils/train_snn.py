@@ -1342,11 +1342,6 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                     continue
                 if factorized:
                     pre[i] = beta * pre[i] + q
-                    # Frenkel can contract the postsynaptic factor directly
-                    # with the presynaptic vector; no synapse-indexed trace.
-                    if mode == 'frenkel':
-                        continue
-                    eligibility = psi.unsqueeze(-1) * pre[i].unsqueeze(1)
                 else:
                     if soft:
                         pre[i] = beta * pre[i] + q.unsqueeze(1)
@@ -1354,30 +1349,26 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                         pre[i] = beta * (1.-z_prev).unsqueeze(-1) * pre[i] + q.unsqueeze(1)
                     if clamp_gate is not None:
                         pre[i] = pre[i] * clamp_gate[t].unsqueeze(-1)
-                    eligibility = psi.unsqueeze(-1) * pre[i]
                 if mode == "bellec":
-                    filtered[i] = kappa * filtered[i] + eligibility
-                elif i == 0:
-                    e_in = eligibility
-                else:
-                    e_rec = eligibility
+                    local = pre[i].unsqueeze(1) if factorized else pre[i]
+                    filtered[i] = kappa * filtered[i] + psi.unsqueeze(-1) * local
         if t >= start:
             err = yo[t].to(dtype) - yt_float
             if active[0] or active[1]:
                 learning = torch.einsum("bo,or->br",err,w_out)
-                if mode == "frenkel" and factorized:
+                if mode == "frenkel":
                     post = psi * learning
                     if active[0]:
-                        targets[0].grad += lr_in * torch.einsum("br,bi->ri",post,pre[0])
+                        targets[0].grad += lr_in * torch.einsum(
+                            "br,bi->ri" if factorized else "br,bri->ri",post,pre[0])
                     if active[1]:
-                        targets[1].grad += lr_rec * torch.einsum("br,bj->rj",post,pre[1])
+                        targets[1].grad += lr_rec * torch.einsum(
+                            "br,bj->rj" if factorized else "br,brj->rj",post,pre[1])
                 else:
                     if active[0]:
-                        eligibility = filtered[0] if mode == "bellec" else e_in
-                        targets[0].grad += lr_in * torch.einsum("br,bri->ri",learning,eligibility)
+                        targets[0].grad += lr_in * torch.einsum("br,bri->ri",learning,filtered[0])
                     if active[1]:
-                        eligibility = filtered[1] if mode == "bellec" else e_rec
-                        targets[1].grad += lr_rec * torch.einsum("br,brj->rj",learning,eligibility)
+                        targets[1].grad += lr_rec * torch.einsum("br,brj->rj",learning,filtered[1])
             if active[2]:
                 targets[2].grad += lr_out * torch.einsum("bo,br->or",err,bar_z)
         z_prev = z_t

@@ -26,6 +26,8 @@ import torch
 from .rsnn_rng import RNGStreams, current_generator, master_seed
 
 from .neuron_models import quantize_weight
+from .rsnn_integrity import (check_masters, check_activity, finite_tensors,
+                             temporal_sum, probability_softmax)
 
 
 def expand_input_copies(inputs: torch.Tensor, nb_input_copies: int) -> torch.Tensor:
@@ -82,8 +84,9 @@ def compute_winning_neuron(spk_rec_readout: torch.Tensor, params: dict) -> tuple
     >>> print(neuron_idc)  # prediction: tensor([1])  # neuron 1 has more spikes
     """
 
-    summed_spikes = torch.sum(spk_rec_readout,
-                              dim=1)  # sum over time: [batch, output_neurons]
+    finite_tensors([('readout', spk_rec_readout)], 'prediction')
+    summed_spikes = temporal_sum(spk_rec_readout)
+    finite_tensors([('scores', summed_spikes)], 'prediction')
 
     # Select winner based on spike counts
     max_nb_spikes, neuron_idc = torch.max(
@@ -156,6 +159,8 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict) -> tuple:
     """
     return_syn = params.get("return_extended_recs", False)
     rec_layer, ff_layer = layers
+    check_masters(layers, dict(params, dtype_torch=params.get('dtype_torch', inputs.dtype)), training=torch.is_grad_enabled())
+    finite_tensors([('input',inputs)], 'forward')
 
     # Standard STE quantization path:
     # - keep floating-point master parameters for optimizer updates
@@ -170,6 +175,7 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict) -> tuple:
     h1 = torch.einsum(
         "abc,cd->abd", expanded_inputs, rec_ff_weights.t())
 
+    finite_tensors([('input projection', h1)], 'forward')
     if return_syn:
         spk_rec_hidden, mem_rec_hidden, syn_rec_hidden = rec_layer.compute_activity(
             h1, params['data_steps'], params["lower_bound"], rec_weights=rec_rec_weights, return_syn=return_syn)
@@ -180,6 +186,7 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict) -> tuple:
     # Readout layer
     h2 = torch.einsum("abc,cd->abd", (spk_rec_hidden, out_ff_weights.t()))
 
+    finite_tensors([('readout projection', h2)], 'forward')
     if params.get("eprop", False):
         beta_out = float(params.get("beta_mem", ff_layer.beta))
         readout_bias = float(params.get("readout_bias", 0.0))
@@ -196,7 +203,7 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict) -> tuple:
 
         mem_rec_readout = torch.stack(mem_rec, dim=1)
         # Keep first return value compatible with downstream code paths.
-        spk_rec_readout = torch.softmax(mem_rec_readout, dim=2)
+        spk_rec_readout = probability_softmax(mem_rec_readout)
         syn_rec_readout = h2
     else:
         if return_syn:
@@ -212,4 +219,5 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict) -> tuple:
     else:
         other_recs = [mem_rec_hidden, spk_rec_hidden, mem_rec_readout]
 
+    check_activity(spk_rec_readout, other_recs, inputs, params, layers)
     return spk_rec_readout, other_recs

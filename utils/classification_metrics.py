@@ -4,7 +4,8 @@ from numbers import Integral
 
 import numpy as np
 import torch
-import torch.nn.functional as F
+
+from .rsnn_integrity import temporal_sumimport torch.nn.functional as F
 
 
 def normalize_window(delayed_output, steps):
@@ -68,6 +69,8 @@ class ClassificationMetrics:
         scores = scores.detach()
         if not scores.is_floating_point():
             scores = scores.to(torch.float64)
+        elif scores.dtype not in (torch.float32, torch.float64):
+            scores = scores.float()
         targets = targets.detach()
         if hidden_spikes.ndim != 3 or hidden_spikes.shape[0] != scores.shape[0]:
             raise ValueError("Expected hidden spikes [sample, timestep, neuron].")
@@ -87,7 +90,7 @@ class ClassificationMetrics:
         probabilities = log_probs.exp()
         entropy = -(probabilities * log_probs).sum(1) / math.log(c)
         nll = -log_probs.gather(1, targets[:, None]).squeeze(1)
-        hidden = hidden_spikes.detach().sum(1).to(torch.float64).mean(1)
+        hidden = temporal_sum(hidden_spikes.detach()).to(torch.float64).mean(1)
         silent = (scores == 0).all(1)
         self.batches.append(torch.stack([
             correct, incorrect_max, margin, tie, expected, hidden, silent,

@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized; primitive quantization/connectivity/precision measurements complete; learning-path precision complete; D25 FP32 standard approved; persistence and monitoring pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized; primitive quantization/connectivity/precision measurements complete; learning-path precision complete; D25 FP32 standard approved; checkpoint measurements complete; monitoring and policy review pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute P2f.2 synthetic checkpoint/inference/feature-map and update-boundary continuation diagnostics on CPU/CUDA. Review before monitoring and persistence-policy approval. P2g and P3 remain gated.
+**Next action:** execute P2f.3 synthetic monitoring and numerical failure diagnostics on CPU/CUDA, then review remaining P2f policies. P2g and P3 remain gated.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -488,3 +488,23 @@ cp --update=none /tmp/rsnn_p2f_checkpoint_cpu.json /tmp/rsnn_p2f_checkpoint_cuda
 ```
 
 P2f.3 monitoring and failure handling pending. No production edit, new D approval or R1.
+
+
+### P2f.2 checkpoint evidence and P2f.3 monitoring (2026-12-15)
+
+[Checkpoint results](rsnn_performance_p2f_checkpoint_results.md), commit 6cefe82. Uploaded archive and members read directly, SHA256 recorded, ZIP integrity OK, both COMPLETE 14 cases each, no top-level errors. All 12 default inference loads UnpicklingError; explicit trusted matching reloads exact traces/scores, selected copies lose noise and all trainability flags. All 12 larger-batch forwards fail saved counter capacity4 vs requested5; smaller batch works. Conflicting dynamics ignored in saved layer attrs, BPTT traces unchanged 4/4, e-prop readout uses requested beta and changes traces 8/8. Explicit dtype, quantization and algorithm variants run but do not establish coherent semantics or equivalence. All eight incompatible feature-map and four class-order applications accepted by shape-only resume, four wrong shapes rejected, four NaN injections accepted; marker projections differ. All 12 tensor/config weights_only=True update-boundary roundtrips exactly match uninterrupted next update across all recorded fields; all 12 warm starts reproduce forward/gradients but differ in updated master/Q and Adamax state. All 48 updates finite. Same device/environment, synthetic boundary only, not full training continuation. D08 proposed versioned format and separate inference/warm-start/optional continuation; explicit compatibility and conversion policy still requires user review. No new D approvals.
+
+[Monitoring protocol](rsnn_performance_p2f_protocol.md), commit 4ac1603. New `scripts/research/rsnn_monitoring_probe.py`, commit 1dc3eaf, 13 top-level cases/device. FP32 CPU/CUDA, W1, all three modes. A19 synthetic middle-batch exception and NaN fault injection across five evaluator policies, actual binary network with NaN master; A26 actual separate prediction/trace forwards with no noise versus 30% nominal threshold noise, full/partial batch and late e-prop window, captured hashes/scores and predictions, actual circuit exporter on synthetic legacy NPZ keys (positive probability interpreted as event risk), refractory mask availability. A14 independent reporting formula demonstration and source crosswalk, not runtime debug-log check. DataLoader workers0 diagnostic, no throughput claim, no real held-out data or hardware operation, no full CLI invocation. Static review only, not executed here. Commands:
+
+```bash
+git pull --ff-only
+for dev in cpu cuda:0; do
+    tag=${dev%%:*}
+    poetry run python scripts/research/rsnn_monitoring_probe.py --device "$dev" --output "/tmp/rsnn_p2f_monitoring_${tag}.json"
+done
+zip -j /tmp/rsnn_p2f_monitoring.zip /tmp/rsnn_p2f_monitoring_cpu.json /tmp/rsnn_p2f_monitoring_cuda.json
+mkdir -p results/rsnn_performance/p2f
+cp --update=none /tmp/rsnn_p2f_monitoring_cpu.json /tmp/rsnn_p2f_monitoring_cuda.json /tmp/rsnn_p2f_monitoring.zip results/rsnn_performance/p2f/
+```
+
+No P2f closure, P2g or P3 authorization, production edits or R1 approval.

@@ -47,6 +47,33 @@ def _saturating_linear_leak(mem: torch.Tensor, decrement: float) -> torch.Tensor
     return torch.sign(mem) * torch.relu(torch.abs(mem) - decrement)
 
 
+def _threshold_noise_std(nominal, percent):
+    """D01: constructor noise argument is a percentage, stored as absolute std."""
+    if percent is None:
+        return None
+    percent = float(percent)
+    if not math.isfinite(percent) or percent < 0:
+        raise ValueError("Threshold noise percentage must be finite and nonnegative.")
+    std = float(nominal) * percent / 100
+    if not math.isfinite(std) or std < 0:
+        raise ValueError("Threshold noise standard deviation must be finite and nonnegative.")
+    return std
+
+
+def _realized_spike_threshold(nominal, std):
+    """D02/D03: one shared scalar per spiking layer and timestep.
+
+    Preserve the existing CPU/default-dtype Gaussian sampling convention.
+    None and zero use the nominal threshold without consuming RNG. Positive
+    noise is untruncated, including possible nonpositive realized thresholds.
+    Independent RNG streams are a separate D07 correction.
+    """
+    if std is None or std == 0:
+        return nominal
+    return torch.normal(mean=torch.tensor(nominal, device="cpu"),
+                        std=torch.tensor(std, device="cpu"))
+
+
 def normalize_quantization_bits(value) -> int | None:
     """Validate a bit-depth setting, including legacy boolean configurations."""
     if value is None or value is False:
@@ -376,8 +403,8 @@ class feedforward_layer:
         # If True: subtract threshold on spike; else hard reset to 0
         self.soft_reset = soft_reset
 
-        self.weight_variance = self.spike_threshold*weight_variance / \
-            100 if weight_variance is not None else None
+        # Historical argument name: percentage of nominal threshold, not variance.
+        self.weight_variance = _threshold_noise_std(self.spike_threshold, weight_variance)
 
         # Device and dtype
         self.device = device
@@ -486,15 +513,17 @@ class feedforward_layer:
 
         Notes
         -----
-        - Spike threshold: 1.0
+        - Configured nominal threshold; optional scalar Gaussian noise, shared
+          across the batch and neurons, sampled separately each timestep/layer.
+          None and zero-percent noise consume no random numbers.
                 - Reset mechanism:
                     - Hard reset (default): multiplicative (voltage * (1 - spike))
-                    - Soft reset (optional): subtract threshold on spike (voltage - spike * threshold)
+                    - Soft reset (optional): subtract the realized threshold on emitted spike
         - For e-prop: uses hard threshold (no gradient through spikes)
         - For BPTT: uses surrogate gradient function for differentiability
         - Synaptic dynamics: syn = alpha * syn + input (if alpha > 0)
         - Membrane dynamics: mem = beta * mem + syn (exponential decay)
-          or mem = mem - sign(mem)*beta + syn (linear decay)
+          or mem = sign(mem)*max(abs(mem)-beta, 0) + syn (linear decay)
         - Refractory period suppresses spike emission while membrane and
           synaptic-current integration continue
         - The current input is integrated into the membrane recorded at the
@@ -535,12 +564,9 @@ class feedforward_layer:
                 membrane_drive = torch.clamp_min(
                     membrane_drive, float(lower_bound))
 
-            if self.weight_variance is not None:
-                noisy_spike_threshold = torch.normal(mean=torch.tensor(
-                    self.spike_threshold), std=torch.tensor(self.weight_variance))
-                mthr = membrane_drive - noisy_spike_threshold
-            else:
-                mthr = membrane_drive - self.spike_threshold
+            realized_threshold = _realized_spike_threshold(
+                self.spike_threshold, self.weight_variance)
+            mthr = membrane_drive - realized_threshold
             # Use surrogate gradient for BPTT compatibility
             if self.eprop:
                 # For e-prop, use hard threshold (no gradient needed through spikes)
@@ -567,7 +593,8 @@ class feedforward_layer:
                 self.update_refractory_perdiod_counter(rst)
 
             if self.soft_reset:
-                new_mem = membrane_drive - rst * self.spike_threshold
+                # D04: use the same threshold that produced the emitted spike.
+                new_mem = membrane_drive - rst * realized_threshold
             else:
                 new_mem = membrane_drive * (1.0-rst)
 
@@ -714,8 +741,8 @@ class recurrent_layer:
         # If True: subtract threshold on spike; else hard reset to 0
         self.soft_reset = soft_reset
 
-        self.weight_variance = self.spike_threshold*weight_variance / \
-            100 if weight_variance is not None else None
+        # Historical argument name: percentage of nominal threshold, not variance.
+        self.weight_variance = _threshold_noise_std(self.spike_threshold, weight_variance)
 
         # Device and dtype
         self.device = device
@@ -843,16 +870,18 @@ class recurrent_layer:
 
         Notes
         -----
-        - Spike threshold: 1.0
+        - Configured nominal threshold; optional scalar Gaussian noise, shared
+          across the batch and neurons, sampled separately each timestep/layer.
+          None and zero-percent noise consume no random numbers.
                 - Reset mechanism:
                     - Hard reset (default): multiplicative (voltage * (1 - spike))
-                    - Soft reset (optional): subtract threshold on spike (voltage - spike * threshold)
+                    - Soft reset (optional): subtract the realized threshold on emitted spike
         - For e-prop: uses hard threshold (no gradient through spikes)
         - For BPTT: uses surrogate gradient function for differentiability
         - Total input: feedforward input + recurrent input (previous spikes)
         - Synaptic dynamics: syn = alpha * syn + total_input (if alpha > 0)
         - Membrane dynamics: mem = beta * mem + syn (exponential decay)
-          or mem = mem - sign(mem)*beta + syn (linear decay)
+          or mem = sign(mem)*max(abs(mem)-beta, 0) + syn (linear decay)
         - Refractory period suppresses spike emission while membrane and
           synaptic-current integration continue
         - Current input and the previous recurrent spike are integrated into
@@ -903,12 +932,9 @@ class recurrent_layer:
                 membrane_drive = torch.clamp_min(
                     membrane_drive, float(lower_bound))
 
-            if self.weight_variance is not None:
-                noisy_spike_threshold = torch.normal(mean=torch.tensor(
-                    self.spike_threshold), std=torch.tensor(self.weight_variance))
-                mthr = membrane_drive - noisy_spike_threshold
-            else:
-                mthr = membrane_drive - self.spike_threshold
+            realized_threshold = _realized_spike_threshold(
+                self.spike_threshold, self.weight_variance)
+            mthr = membrane_drive - realized_threshold
             # Use surrogate gradient for BPTT compatibility
             if self.eprop:
                 # For e-prop, use hard threshold (no gradient needed through spikes)
@@ -931,7 +957,8 @@ class recurrent_layer:
                 self.update_refractory_perdiod_counter(rst)
 
             if self.soft_reset:
-                new_mem = membrane_drive - rst * self.spike_threshold
+                # D04: use the same threshold that produced the emitted spike.
+                new_mem = membrane_drive - rst * realized_threshold
             else:
                 new_mem = membrane_drive * (1.0-rst)
 

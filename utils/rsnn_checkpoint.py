@@ -288,6 +288,11 @@ def _atomic_publish(path, writer):
         os.unlink(temp)
 
 
+def save_json_record(path, record):
+    """Publish finite JSON run metadata without truncation or replacement."""
+    _atomic_publish(path, lambda f: f.write((json.dumps(record, sort_keys=True, indent=2, allow_nan=False)+"\n").encode()))
+
+
 def save_model_checkpoint(path, checkpoint):
     _validate(checkpoint)
     _atomic_publish(path, lambda f: torch.save(

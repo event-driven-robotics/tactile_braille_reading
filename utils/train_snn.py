@@ -789,6 +789,8 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     params['numerical_integrity_policy'] = POLICY
     if len(dataset) == 0:
         raise ValueError('Empty training dataset')
+    if int(params['epochs']) <= 0:
+        raise ValueError('Training requires at least one epoch')
     weights = [weight for _, weight in all_weights if weight.requires_grad]
     if len(weights) == 0:
         frozen = ", ".join(name for name, _ in all_weights)
@@ -988,7 +990,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             check_update_inputs(loss_val, class_scores, all_weights, optimizer)
             optimizer.step()
             check_masters(layers, params, training=True)
-            check_optimizer(optimizer)
+            check_optimizer(optimizer, after_step=True)
 
             # --- Granular DEBUG logging for gradients and optimizer ---
             if params.get('debug', False):
@@ -1148,6 +1150,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             train_epoch_accuracy, _, _ = compute_classification_accuracy(
                 dataset=dataset, layers=layers, params=evaluation_params(params, "train_epoch"),
                 diagnostics=train_epoch_metrics, return_predictions=False)
+            require_accuracy(train_epoch_accuracy, 'fixed-weight training evaluation')
             train_eval_seconds = time.perf_counter() - started
         if metric_history is not None:
             # Explicit NaNs preserve epoch alignment, never substitute online

@@ -44,3 +44,7 @@ Total median decreases in 5/8 arms; raw measured pair wins CPU linear1/3, expone
 
 ## Disposition
 Recommend accept D05–D07 within validated scope. Versioned fixed common-random-number evaluation replay and independently derived unconfigured split seeds are documented implementation choices, explicit split/controlled seeds preserved. Old trajectories deliberately change; do not compare old seed numbers as identical streams. Same-purpose/batch replay is not same-realization capture; D31 still mandatory. Low-level callers outside scope retain caller-managed global initialization/noise. RNG manifests provide final generator states, not full training recovery or selected-epoch continuation; D08/D28 checkpoint gate, D29 deferred exact continuation remain. Manual e-prop clamp, realized threshold, frozen gradient and delayed-output corrections D12–D17/D23 still required; no efficacy/convergence claim. No new production edit during review, no R1, HPO and early stopping remain deferred. Next D12–D17/D23 only after user acceptance.
+
+## User acceptance (2026-12-15)
+
+User explicitly accepted D05–D07 with documented caveats and authorized D12–D17/D23. Sixteen decisions accepted; all earlier caveats remain. No R1 promotion.

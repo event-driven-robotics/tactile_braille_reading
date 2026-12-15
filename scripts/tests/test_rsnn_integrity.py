@@ -128,9 +128,10 @@ def test_wide_temporal_reductions_and_stable_probabilities(device):
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("metric", ["legacy_accuracy","expected_accuracy"])
 @pytest.mark.parametrize("diagnostics", [False,True])
+@pytest.mark.parametrize("eprop", [False,True])
 @pytest.mark.parametrize("fault", ["clean","exception","nonfinite_readout","nonfinite_hidden",
-                                  "nonfinite_input","missing_history","short_batch","invalid_target","empty"])
-def test_evaluation_never_returns_partial_accuracy(device,metric,diagnostics,fault,local_loaders,monkeypatch):
+                                  "nonfinite_input","missing_history","short_batch","invalid_target","empty","truncated_loader"])
+def test_evaluation_never_returns_partial_accuracy(device,metric,diagnostics,eprop,fault,local_loaders,monkeypatch):
     x=torch.ones((5,4,2),dtype=torch.float32)
     y=torch.zeros(5,dtype=torch.long)
     if fault=="nonfinite_input": x[2,0,0]=float("nan")
@@ -152,7 +153,9 @@ def test_evaluation_never_returns_partial_accuracy(device,metric,diagnostics,fau
             if fault=="short_batch": o=o[:1];r=[v[:1] for v in r]
         return o,r
     monkeypatch.setattr(validation,"run_snn",forward)
-    p=dict(device=device,batch_size=2,eprop=False,random_tie_breaking=False,
+    if fault=="truncated_loader":
+        monkeypatch.setattr(validation,"DataLoader",lambda *a,**kw:list(local_loaders(*a,**kw))[:1])
+    p=dict(device=device,batch_size=2,eprop=eprop,random_tie_breaking=False,
            evaluation_metric=metric,strict_training=False,dtype_torch=torch.float32)
     diag={} if diagnostics else None
     if fault=="clean":
@@ -189,7 +192,7 @@ def test_trace_recording_fails_closed(device,fault,local_loaders,monkeypatch):
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("fault", ["clean","input","frozen_master","activity","gradient",
-                                  "missing_gradient","post_master","optimizer_state","missing_state","incomplete_epoch"])
+                                  "missing_gradient","post_master","optimizer_state","missing_state","incomplete_epoch","loss","scores"])
 def test_actual_training_rejects_numerical_failure(device,mode,fault,local_loaders,monkeypatch):
     p,ds,va=training_fixture(mode,device,0.,"expected_accuracy",0)
     p.update(epochs=1,strict_training=False,quantize_weights=1,lower_bound=-.5)
@@ -210,6 +213,8 @@ def test_actual_training_rejects_numerical_failure(device,mode,fault,local_loade
             recs[0][0,0,0]=float("inf")
         return out,recs
     def check(loss,scores,named,opt):
+        if fault=="loss": loss=torch.full_like(loss,float("inf"))
+        if fault=="scores": scores=torch.full_like(scores,float("nan"))
         if fault in ("gradient","missing_gradient"):
             w=next(w for _,w in named if w.requires_grad)
             if fault=="gradient": w.grad[0,0]=float("nan")
@@ -255,3 +260,34 @@ def test_failure_manifest_and_autocast_gate(tmp_path):
                         error_type="FloatingPointError",error="bad master")
     with pytest.raises(FileExistsError):
         record_failure(tmp_path,0,"training",ValueError("overwrite"))
+
+
+@pytest.mark.parametrize("device",DEVICES)
+@pytest.mark.parametrize("metric",["legacy_accuracy","expected_accuracy"])
+def test_finite_activity_with_overflowing_scores_is_rejected(device,metric,local_loaders,monkeypatch):
+    x=torch.ones((2,4,2),dtype=torch.float32); y=torch.zeros(2,dtype=torch.long)
+    def forward(inputs,layers,params):
+        o=torch.full_like(inputs,torch.finfo(torch.float32).max)
+        h=torch.zeros_like(inputs)
+        return o,[h,h,o]
+    monkeypatch.setattr(validation,"run_snn",forward)
+    with pytest.raises(FloatingPointError,match="scores"):
+        validation.compute_classification_accuracy(TensorDataset(x,y),[],
+            dict(device=device,batch_size=2,eprop=False,random_tie_breaking=False,
+                 evaluation_metric=metric,dtype_torch=torch.float32))
+
+
+@pytest.mark.parametrize("device",DEVICES)
+@pytest.mark.parametrize("metric",["legacy_accuracy","expected_accuracy"])
+@pytest.mark.parametrize("eprop",[False,True])
+def test_actual_evaluation_rejects_nonfinite_frozen_master(device,metric,eprop,local_loaders):
+    layers=layers_for(device,torch.float32,0.,eprop)
+    p=dict(device=device,batch_size=2,nb_input_copies=1,data_steps=4,lower_bound=-1.,
+           eprop=eprop,beta_mem=.5,quantize_weights=1,random_tie_breaking=False,
+           evaluation_metric=metric,strict_training=False,dtype_torch=torch.float32)
+    ds=TensorDataset(torch.ones((3,4,2),dtype=torch.float32),torch.zeros(3,dtype=torch.long))
+    acc,t,pred=validation.compute_classification_accuracy(ds,layers,p)
+    assert np.isfinite(acc) and sum(map(len,t))==3
+    with torch.no_grad(): layers[0].rec_weights[0,0]=float("nan")
+    with pytest.raises(FloatingPointError,match="recurrent master"):
+        validation.compute_classification_accuracy(ds,layers,p)

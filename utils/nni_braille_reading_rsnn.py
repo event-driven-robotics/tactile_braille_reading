@@ -1328,6 +1328,8 @@ def run_training(
         except Exception as e:
             logger.error(
                 f"Failed to save detailed traces for repetition {rep}: {str(e)}")
+            record_failure(results_dir, rep-1, "trace", e)
+            raise
 
     resume_weights = None
     inference_layers = None
@@ -1386,17 +1388,10 @@ def run_training(
         elif params["validation"] and ds_validation is not None and len(ds_validation) > 0:
             dataset_steps = int(ds_validation.tensors[0].shape[1])
 
-        if dataset_steps is None:
-            logger.error(
-                "No samples available to derive simulation timesteps from prepared dataset.")
-            logger.error(f"Skipping repetition {repetition + 1}")
-            continue
-
-        if params.get("data_steps") != dataset_steps:
-            logger.warning(
-                f"data_steps mismatch: params has {params.get('data_steps')}, "
-                f"prepared dataset has {dataset_steps}. Using dataset-derived value.")
-            params["data_steps"] = dataset_steps
+        if dataset_steps is None or params.get("data_steps") != dataset_steps:
+            error = ValueError("Missing or contradictory realized simulation length")
+            record_failure(results_dir, repetition, "data", error)
+            raise error
 
         # Clear GPU cache before training
         torch.cuda.empty_cache()

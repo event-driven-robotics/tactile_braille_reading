@@ -1,0 +1,40 @@
+# P2e actual binned-input impact and raw-recording provenance
+
+2026-12-15. L0 608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7; measured HEAD db0f5a5a2aa7d32df6c551d82e7da004090e023b; harness SHA256 3cb5546b4117e6e21f2451587250a055d0d305f0ba0f2b3241b86e5c48a26333. Archive rsnn_p2e_impact.zip SHA256 8a927e08ce1370eafd41879efb5db2acbbe05502a497bd42d1a2adea7d804d66; member rsnn_p2e_impact.json SHA256 76f81eb9ca2e30d0907be7b7e5f3b2f40bd4a3d6351c61ad36b8991c66481153. ZIP integrity passes. COMPLETE, no errors, both impact and raw_metadata cases present. Python3.11.15/torch2.13.0+cu130/NumPy2.4.6/pandas3.0.5. Trusted local mechanoreceptor file 280212237 bytes, SHA256 cb2ee3e47879767e218c2f4b38ff1fb383999f0ed0d15bc08b47e22425761d02, matches earlier provenance audit. G–L, seed42, declared 840 train/240 validation, all 12 taxels, FA/SA grouped, 3700ms/1ms, 3700 steps. No original held-out feature inspection or evaluation, no training. The declared split has not been verified against historical run manifests.
+
+## Measured effect: index correction isolated from time-grid correction
+All 1080 independent legacy rasters match the actual L0 preprocessing exactly; compare at pre-split boundary on selected-record chunks. Zero-based candidate with same legacy grid and zero-based half-open floor candidate are identical for ALL 1080 samples. The latter is diagnostic only, not corrected production code.
+
+| Quantity | Train | Validation | Total |
+|---|---:|---:|---:|
+| Raw rows | 873592 | 246126 | 1119718 |
+| Legacy channel rejected | 9051 | 2138 | 11189 |
+| Legacy time rejected (after channel filter) | 7822 | 2205 | 10027 |
+| Legacy occupied bins | 856719 | 241783 | 1098502 |
+| Index-only time rejected | 7869 | 2213 | 10082 |
+| Index-only occupied bins | 865723 | 243913 | 1109636 |
+| Recovered taxel0 occupied bins | 9004 | 2130 | 11134 |
+| Binary coordinates changed by index correction | 1381562 | 391846 | 1773408 |
+| Samples changed by index correction | 840 | 240 | 1080 |
+| Extra coordinate changes from floor candidate | 0 | 0 | 0 |
+| Retained physical coordinate changes after undoing legacy column shift | 0 | 0 | 0 |
+
+All accepted row counts equal occupied counts, so no binary collisions in these arms at this resolution. The 55 additional time rejections in the index-only arm are previously channel-rejected taxel0 events outside the retained time grid. 11134 recovered events = 8364 FA + 2770 SA, +1.01356% over legacy occupied count. All 1080 samples changed in storage coordinates; 1773408 of 95904000 binary tensor entries (~1.84915%) change. This is not a percentage of events lost. When explicitly remapping the legacy retained channels back to their correct physical IDs, all retained coordinates agree. Legacy FA11 and SA23 are identically zero; corrected physical taxel11 has 11706 FA and 9237 SA occupied bins. Feature arrays in report permit exact verification. No change in allocated vs simulated lengths for this config.
+
+A28 is established for actual file and tested settings. Historical run attribution requires matching dataset hash, revision and config. Because index-only change with full selection is a permutation of retained physical features plus restored taxel0, a legacy model might be migrated by permuting corresponding input weights and assigning zero weights to newly restored features to preserve the same function on unchanged time grid; this is a mathematical observation, not an approved migration or trained-model equivalence test (quantization, input copies and binary weights require specific treatment). Do not silently use legacy checkpoints on corrected feature maps. Accuracy, training and HPO impact remain unmeasured.
+
+A05: no additional input change with floor at 1ms for this file, consistent with L0 truncating nonnegative timestamps to integer milliseconds before rounding at dt=1. Does not establish equivalent behavior for other bin sizes, negative timestamps or nested sigma-delta. Synthetic A05 evidence remains valid. No claim that all rejected events were beyond physical duration: time-grid rejection aggregate only, inspect/report if needed. Legacy loader summed chunk timings .4515s train/.1188s validation, not repeated full load timing or performance baseline for candidate. 
+
+## Raw source metadata
+Both original raw files contain 2700 trials (100 per A–Z plus Space), 166782788 bytes each. Combined 5400 trials, 200/class; exact label counts match full encoded file. Source hashes:
+- data_braille_letters_0.0.pkl: 7d87b845eec7fb141453a7500afc686866818f28ce856ee1fde4cd5521661d20
+- data_braille_letters_0.000125.pkl: 0ee0dd454f543606f0b39704d9a5a3ee4be76449713dad94d9c634a689025fae
+
+Both have experiment_name, letter, repetition, perturbation, timestamp, taxel_data, robot_state_data. Existing encoded file drops experiment_name/repetition/perturbation/robot_state_data, retains letter/taxel_data/timestamps/FA/SA. Count agreement is not a verified row-level raw-to-encoded mapping. Distinct content hashes despite same byte size and label counts. The actual metadata values and acquisition independent unit are not yet established. Preserve experiment/source ID, original zero-based row ID, repetition and perturbation metadata when regenerating, without treating repetition numbers as globally unique IDs. Do not infer independence from file name or sorted label order. Keep held-out data out of tuning, group-aware splits only after provenance review and explicit policy. Raw-source metadata scope only, no raw sensor values inspected.
+
+## Proposed final P2e policies (pending approval)
+- D22: One fixed timestep grid for every encoding, N=ceil(T/dt), k=floor(t/dt) for finite nonnegative trial-relative t in [0,T), with explicit documented time unit and precision/boundary rule. Accept final partial observation bin; simulation retains fixed dt and explicit horizon N*dt (up to <dt longer than observation window), no events at/after T. Count intentional crop of finite late events, reject negative/nonfinite timestamps as invalid, binary OR on collisions with counts. No implicit origin shift. Candidate decimal diagnostic is not a mandated production implementation; independently test exact boundaries and adjacent representable values. D19 handles invalid schema/IDs. Retain feature ordering per D20.
+- D23: Loader must not overwrite an explicitly requested delayed_output. None means full classification window; explicit positive integer K<=N means final K steps (legacy 0 compatibility must be explicit, not silently allow arbitrary negative values). Same classification window for training/validation/inference metrics, full traces retained for diagnostics, earlier history still builds state/eligibility; regularizer window remains as documented until separately approved. Add independent integration tests, no production implementation yet.
+- D24: Preserve original immutable source file hashes and zero-based source row IDs, experiment_name/repetition/perturbation when available, version encoder config and feature mapping; explicit source-to-encoded mapping at regeneration. Maintain fixed-seed stratified legacy membership baseline, do not claim independent group splits until recording protocol and provenance reviewed. Group-aware validation/held-out split for scientific claims if recordings contain dependent groups; define unit with user and verify disjoint groups before use, no silent resplit or test access. Carry acquisition-group scope review as a P3/pre-reference gate if needed; user can clarify the meanings of raw metadata rather than another feature experiment now.
+
+Initial P2e measurements complete. D18–D21 approved; D22–D24 and P2e closure/P2f authorization pending. No new run needed for initial data correctness review. Retain raw artifacts and legacy models, separate correction commits for A28 and A05, matched before/after validation and appropriate historical labeling. P2f should include persistence of feature map/preprocessing identity and safe legacy checkpoint compatibility under D08. All production code and datasets unchanged.

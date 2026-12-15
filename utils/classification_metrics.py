@@ -155,8 +155,12 @@ def runtime_metadata(params):
              "rng_manifest_file", "evaluation_noise", "evaluation_seed", "quantize_weights",
             "linear_decay", "lower_bound", "eprop", "eprop_mode", "nb_hidden",
             "delayed_output", "eprop_delayed_output", "eligibility_variant", "effective_supervision_steps",
-            "batch_size", "learning_rate", "epochs", "run_id", "data_steps", "weight_telemetry")
-    return {key: params[key] for key in keys if params.get(key) is not None}
+            "batch_size", "learning_rate", "epochs", "run_id", "data_steps", "weight_telemetry",
+            "numerical_integrity_policy", "dtype")
+    result = {key: params[key] for key in keys if params.get(key) is not None}
+    if params.get("dtype_torch") is not None:
+        result["realized_dtype"] = str(params["dtype_torch"])
+    return result
 
 
 def history_metadata(params, history, selection_history):

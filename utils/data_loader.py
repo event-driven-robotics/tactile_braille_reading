@@ -20,6 +20,7 @@ from sklearn.model_selection import train_test_split
 from torch.utils.data import TensorDataset
 
 from utils.encoding_provenance import json_value
+from utils.classification_metrics import resolve_supervision
 
 logger = logging.getLogger("braille_training")
 
@@ -200,8 +201,7 @@ def load_and_extract(params: dict, file_name: str, letter_written: list) -> tupl
 
     Params records content, preprocessing and ordered membership identities
     separately. Original acquisition provenance is optional, record-only and
-    never used to change the split or returned samples. Legacy D23 delayed
-    output handling is unchanged in this isolated data correction.
+    never used to change the split or returned samples. D23 supervision is validated against the realized grid.
     """
     duration = _integer(params["max_time"], "max_time", 1)
     dt = _integer(params["time_bin_size"], "time_bin_size", 1)
@@ -260,7 +260,8 @@ def load_and_extract(params: dict, file_name: str, letter_written: list) -> tupl
         raise ValueError("Requested class missing from source")
     fmap, expanded = _feature_maps(layout, selected, copies)
     params.update(time_step=dt*.001, data_steps=(duration+dt-1)//dt,
-                  delayed_output=None, nb_inputs=len(fmap), selected_channels=selected)
+                  nb_inputs=len(fmap), selected_channels=selected)
+    params['delayed_output'] = resolve_supervision(params, params['data_steps'])
     data_rows, labels, source_ids = [], [], []
     counts = Counter()
     for row, letter in enumerate(source_letters):

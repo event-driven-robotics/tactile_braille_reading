@@ -83,3 +83,16 @@ cp --update=none /tmp/rsnn_p3_integrity_{tests,full_suite}.txt /tmp/rsnn_p3_inte
 ```
 
 Static review only; implementation and all prospective acceptance tests pending user-run WSL. Preserve any error reports; do not lower checks to pass. No R1. Next after acceptance D08/D28–D29 safe persistence and deferred exact continuation, then D26/D30/D31 connectivity/reporting/trace consumers.
+
+## Formal acceptance — 2026-12-15
+
+User explicitly accepted D25/D27 with caveats; 25/31 P3 decisions accepted. Validated commit 179a1830bb94fd6b8dc742c73d58723a0f046719 (import-newline fixes bc04c4f and 179a183); predecessor c2b919540a4f41dcf4dbfadd4459457ee7bbf8f8. Evidence archive rsnn_p3_integrity.zip SHA256 4c8bb64e9ee9dc5450b5e0727b6f93f4fab88bb464eb25de08b271eaeaa16248, retained locally by experimenter. Dedicated 312 passed in 14.25s; full 1165 passed in 48.40s. CPU and CUDA COMPLETE, no errors; exact same-dtype matched scientific records (48 pairs, 160 updates including warmups), including global/private RNG. Harness SHA256 c6d3f4a5312c90ea1b6455484759b6be79a122b8e7c4a5df11a49a6af6a8293e. WSL2 Python 3.11.15, Torch 2.13.0+cu130, NumPy 2.4.6, TF32 false, matmul highest; RTX A500 Laptop GPU 4096 MiB.
+
+| Algorithm | CPU adjusted training median s (old/new) | CUDA adjusted median s (old/new) | CUDA peak MiB (old/new) | CPU/CUDA forward overhead |
+|---|---:|---:|---:|---:|
+| BPTT linear | 15.607/16.105 | 14.913/17.145 | 403.89/431.29 | 6.3%/28.4% |
+| BPTT exponential | 15.203/15.474 | 13.859/15.787 | 306.36/333.76 | 16.4%/26.7% |
+| Bellec | 2.328/2.661 | 6.547/7.794 | 180.82/219.06 | 30.3%/41.7% |
+| Frenkel | 2.173/2.414 | 6.124/7.581 | 180.82/219.06 | 13.8%/37.9% |
+
+FP32 versus FP64 maximum relative gradient L2 for linear BPTT 13.489% CPU / 13.487% CUDA; 12 differing quantized codes per device at third update, no hidden-spike mismatches in measured comparisons. Other modes maximum gradient relative L2 below 2.0e-6. Consistent with D09 sensitivity, not proof of individual gradient cause. Caveats: FP32/64 not interchangeable trajectories; native FP16/BF16/autocast not certified; adjusted training overhead 1.8–23.8%, CUDA peak allocation +6.8–21.2%, endpoint live allocation unchanged; CPU high-water marks cumulative. Failure aborts rather than rolling back optimizer or artifacts; count-preserving duplicate custom samplers uncertified. Single batch, three measured repetitions, laptop hardware; no convergence or workstation generalization. P5–P7 must profile/fuse/consolidate checks without weakening the 312 fault regressions or same-dtype equivalence. No R1 yet; D08/D28–D29 next. HPO and early stopping remain out of scope.

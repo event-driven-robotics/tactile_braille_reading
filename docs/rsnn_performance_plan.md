@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** prepare P2f.2 checkpoint/persistence and inference compatibility diagnostics, including dtype and feature-map identity. P2f.1 complete; D25 FP32 standard approved. P2g and P3 remain gated.
+**Next action:** execute P2f.2 synthetic checkpoint/inference/feature-map and update-boundary continuation diagnostics on CPU/CUDA. Review before monitoring and persistence-policy approval. P2g and P3 remain gated.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -470,3 +470,21 @@ P2f remains active; A07/A19/A20 policy review pending, safe persistence/feature-
 [Learning precision evidence](rsnn_performance_p2f_learning_precision_results.md), commit 22cfcd8. Uploaded ZIP read directly, SHA256 and member checksums recorded, integrity OK. Both COMPLETE, no harness errors, 24 finite updates each FP64 and FP32; all eight FP16 arms fail first update despite finite gradients. Nonfinite masters input/rec/out 0/24/7 linear BPTT, 0/23/7 exponential BPTT, 0/26/6 each e-prop, both devices. Exponential BPTT and both e-prop modes have identical hidden spikes and all 8-bit code indices across FP32/64 within each device for three updates; max gradient relative L2 1.980e-6 exponential BPTT, 2.315e-7 Bellec, 2.182e-7 Frenkel. Legacy linear CPU gradient discrepancy up to .806732 relative L2, one hidden spike and 62 code indices differ at third update; CUDA linear same codes/spikes in this fixture. Consistent with prior A27 near-zero discontinuity, not exclusive causal proof. Repeat after D09. Small GPU memory/timing observations not accepted speedup.
 
 User explicitly chose FP32 as standard. D25 approved default direction for corrected training/inference, retain explicit FP64 verification/compatibility; production default changes P3-gated. AGENTS 5960e92, consolidated acceptance register a1ce57f. Keep FP64 historical baselines and add matched FP32 L0 and corrected FP32 profiles. No silent checkpoint casts or TF32/autocast/quantizer working dtype change. Pure FP16 rejection/mixed precision and precise accumulation policy pending review. P2f.1 complete at initial scope; next P2f.2 persistence/inference including A28 feature-map identity and D25 dtype identity, then P2f.3 monitoring/failure handling. A07/A19 remaining policy decisions pending. No new runtime run requested in this turn, no production changes or R1 approval.
+
+
+### P2f.2 checkpoint and inference diagnostics (2026-12-15)
+
+User authorized continuation. D01–D25 approved, P2a–P2e closed, P2f active. [Executable protocol](rsnn_performance_p2f_protocol.md), commit 0c95a38. Source review confirms actual inference helper retains existing serialized dynamics while params control other runtime choices, moves but does not resize existing refractory capacity, and uses default torch.load despite legacy full-object serialization. Actual training resume applies weight arrays after shape checks, creates fresh optimizer; no feature/class identity or finite master validation. A28 and D25 mandatory checkpoint compatibility gates remain. New `scripts/research/rsnn_checkpoint_probe.py`, commits 3491996/1b0a204, 14 synthetic cases/device, FP32/64, three learning modes. Actual default inference helper and separately explicit trusted diagnostic on self-generated files only, requested dynamics/dtype/quantization/algorithm/batch conflicts, selected snapshot metadata. Actual apply_resume_weights on incompatible same-shape feature/class maps, wrong shape and nonfinite master; marker projection. Research-only tensor/config weights_only=True checkpoint at update boundary with optimizer and CPU/active CUDA RNG, compare uninterrupted vs restored vs fresh optimizer warm start under matching input order. No automatic fallback, full training resume guarantee or final schema approval. No real data/test access. Static review only, not executed here. Commands:
+
+```bash
+git pull --ff-only
+for dev in cpu cuda:0; do
+    tag=${dev%%:*}
+    poetry run python scripts/research/rsnn_checkpoint_probe.py --device "$dev" --output "/tmp/rsnn_p2f_checkpoint_${tag}.json"
+done
+zip -j /tmp/rsnn_p2f_checkpoint.zip /tmp/rsnn_p2f_checkpoint_cpu.json /tmp/rsnn_p2f_checkpoint_cuda.json
+mkdir -p results/rsnn_performance/p2f
+cp --update=none /tmp/rsnn_p2f_checkpoint_cpu.json /tmp/rsnn_p2f_checkpoint_cuda.json /tmp/rsnn_p2f_checkpoint.zip results/rsnn_performance/p2f/
+```
+
+P2f.3 monitoring and failure handling pending. No production edit, new D approval or R1.

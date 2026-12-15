@@ -233,7 +233,7 @@ command line. Defaults below reflect `scripts/braille_reading_rsnn.py`.
 | `--debug` | off | Enables detailed diagnostics and sets `--log_level DEBUG`. |
 | `--log_level {DEBUG,INFO,WARNING,ERROR}` | `INFO` | Console and file logging verbosity. |
 | `--seed <int>` | unset | Fix NumPy/PyTorch/random hash seeds for reproducibility. |
-| `--dtype {float16,float32,float64}` | `float64` | Torch dtype used for computations. |
+| `--dtype {float32,float64}` | `float32` | FP32 standard; explicit FP64 scientific verification. Native FP16 and mixed precision are not certified. |
 | `--epochs <int>` | `50` | Number of training epochs. |
 | `--repetitions <int>` | `1` | Number of independent repeated training runs. |
 | `--batch_size <int>` | `128` | Training and evaluation batch size. |

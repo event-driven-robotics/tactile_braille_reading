@@ -5,7 +5,8 @@ from numbers import Integral
 import numpy as np
 import torch
 
-from .rsnn_integrity import temporal_sumimport torch.nn.functional as F
+from .rsnn_integrity import temporal_sum
+import torch.nn.functional as F
 
 
 def normalize_window(delayed_output, steps):

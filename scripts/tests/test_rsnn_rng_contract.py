@@ -71,8 +71,11 @@ def test_copy_preserves_config_and_trainability_without_rng(device,dtype,percent
     stream=RNGStreams(44)
     g=stream.generator("noise")
     gs=g.get_state().clone()
-    with rng_scope(noise=g,initialization=stream.generator("init",device)):
+    init=stream.generator("init",device)
+    init_before=init.get_state().clone()
+    with rng_scope(noise=g,initialization=init):
         clone=training.copy_layers(layers)
+    assert torch.equal(init_before,init.get_state())
     assert same_state(before,global_state(device))
     assert torch.equal(gs,g.get_state())
     for original,copied in zip(layers,clone):
@@ -297,3 +300,26 @@ def test_training_reproducibility_with_extra_diagnostics(device,mode,metric,nois
     torch.manual_seed(99)
     b=training_arm(mode,device,noise,metric,True,monkeypatch)
     assert a==b
+
+
+def test_evaluation_cli_options():
+    from utils import nni_braille_reading_rsnn as nni
+    for parser in (cli.parse_arguments,nni.parse_arguments):
+        default=parser([])
+        assert default["evaluation_noise"]=="configured"
+        assert default["evaluation_seed"] is None
+        explicit=parser(["--evaluation-noise","disabled","--evaluation-seed","123"])
+        assert explicit["evaluation_noise"]=="disabled"
+        assert explicit["evaluation_seed"]==123
+
+
+def test_invalid_rng_state_version_and_duplicate_streams():
+    s=RNGStreams(42); s.generator("noise")
+    state=s.state_dict()
+    with pytest.raises(ValueError,match="version"):
+        RNGStreams.from_state_dict(dict(state,version="unknown"))
+    with pytest.raises(ValueError,match="Duplicate"):
+        RNGStreams.from_state_dict(dict(state,streams=state["streams"]*2))
+    broken=dict(state["streams"][0],state=[256])
+    with pytest.raises(ValueError,match="bytes"):
+        RNGStreams.from_state_dict(dict(state,streams=[broken]))

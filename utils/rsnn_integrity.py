@@ -99,7 +99,7 @@ def check_update_inputs(loss, scores, named, optimizer):
     check_optimizer(optimizer)
 
 
-def check_optimizer(optimizer):
+def check_optimizer(optimizer, *, after_step=False):
     named = []
     for group in optimizer.param_groups:
         for key in ("lr","eps"):
@@ -107,8 +107,23 @@ def check_optimizer(optimizer):
                 raise FloatingPointError(f"Non-finite optimizer {key}")
         if any(not math.isfinite(float(v)) for v in group["betas"]):
             raise FloatingPointError("Non-finite optimizer betas")
-    for i,state in enumerate(optimizer.state.values()):
-        named.extend((f"optimizer {i} {key}",v) for key,v in state.items() if torch.is_tensor(v))
+    for group in optimizer.param_groups:
+        for i,w in enumerate(group["params"]):
+            state = optimizer.state.get(w, {})
+            if after_step or state:
+                if not {"step", "exp_avg", "exp_inf"} <= state.keys():
+                    raise RuntimeError("Incomplete Adamax state")
+                for key in ("exp_avg", "exp_inf"):
+                    v = state[key]
+                    if not torch.is_tensor(v) or v.shape != w.shape or v.dtype != w.dtype or v.device != w.device:
+                        raise ValueError(f"Invalid Adamax {key} tensor")
+                if not torch.is_tensor(state["step"]) or state["step"].numel() != 1:
+                    raise ValueError("Invalid Adamax step state")
+                for key,v in state.items():
+                    if torch.is_tensor(v):
+                        named.append((f"optimizer {i} {key}",v))
+                    elif isinstance(v, (float,int)) and not math.isfinite(v):
+                        raise FloatingPointError(f"Non-finite optimizer state {key}")
     finite_tensors(named, "optimizer state")
 
 

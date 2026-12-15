@@ -51,7 +51,8 @@ PROVENANCE_FIELDS = {
     "nb_hidden", "batch_size", "learning_rate", "nb_epochs", "random_tie_breaking",
     "quantize_weights", "split_seed", "repository_commit", "repository_dirty", "gpu_model",
     "split_fingerprint", "dataset_identifier", "preprocessing_identifier", "data_manifest_file", "linear_decay", "lower_bound",
-    "repetition_seed", "epochs", "run_id", "data_steps", "weight_telemetry",
+    "repetition_seed", "rng_run_seed", "rng_master_seed", "rng_policy", "rng_manifest_file",
+    "evaluation_noise", "evaluation_seed", "epochs", "run_id", "data_steps", "weight_telemetry",
 }
 
 
@@ -343,7 +344,8 @@ PARAM_FIELDS = {
     "repository_commit", "repository_dirty", "gpu_model", "split_fingerprint",
     "dataset_identifier", "preprocessing_identifier", "data_manifest_file",
     "preprocessing", "split_source_rows", "encoding_import", "event_counts", "record_provenance",
-    "run_id", "timestamp", "repetition_seeds", "weight_telemetry",
+    "rng_run_seed", "rng_master_seed", "rng_policy", "rng_manifest_file",
+    "evaluation_noise", "evaluation_seed", "run_id", "timestamp", "repetition_seeds", "weight_telemetry",
 }
 
 

@@ -75,7 +75,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from utils.data_loader import load_and_extract, write_data_manifest
 from utils.rsnn_checkpoint import (capture_model, save_model_checkpoint, load_model_checkpoint,
                                    require_compatible, restore_model, save_weight_export,
-                                   source_split_seed, write_import_manifest)
+                                   source_split_seed, write_import_manifest, save_json_record)
 from utils.rsnn_integrity import POLICY as INTEGRITY_POLICY, require_precision, record_failure
 from utils.rsnn_rng import VERSION as RNG_VERSION, run_seed, begin_repetition, evaluation_params, write_rng_manifest
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
@@ -888,11 +888,12 @@ if __name__ == '__main__':
 
     params_file = os.path.join(results_dir, 'experiment_parameters.json')
     try:
-        with open(params_file, 'w') as f:
-            json.dump(params_to_save, f, indent=4, sort_keys=True)
+        save_json_record(params_file, params_to_save)
         logger.info(f"Parameters saved to {params_file}")
     except Exception as e:
         logger.error(f"Failed to save parameters to {params_file}: {str(e)}")
+        record_failure(results_dir, 0, "persistence", e)
+        raise
 
     ##############################################################################
     # DATA FILE CONFIGURATION
@@ -1205,7 +1206,11 @@ if __name__ == '__main__':
             record_failure(results_dir, repetition, "data", e)
             raise
 
-        write_data_manifest(params, results_dir, repetition)
+        try:
+            write_data_manifest(params, results_dir, repetition)
+        except Exception as e:
+            record_failure(results_dir, repetition, "persistence", e)
+            raise
         if source_checkpoint is not None:
             try:
                 require_compatible(source_checkpoint, params)

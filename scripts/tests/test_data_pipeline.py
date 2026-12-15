@@ -38,6 +38,9 @@ def test_stratified_disjoint_splits(tmp_path, encoding, use_validation):
         "max_time": 8, "time_bin_size": 1, "encoding_type": encoding,
         "selected_channels": [0], "dtype_torch": torch.float64,
         "validation": use_validation, "debug": False, "split_seed": 42,
+        # This historical fixture deliberately uses one-based FA/SA row IDs.
+        "source_channel_base": 1 if encoding == "mechanoreceptor" else None,
+        "source_schema_provenance": "synthetic historical one-based fixture",
     }
     train, val, test, all_labels = load_and_extract(params, str(filename), letters)
     # Unrelated random draws must not alter fixed train/validation/test membership.

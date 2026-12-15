@@ -242,3 +242,42 @@ def test_joint_l1_export_keeps_factor_and_actual_coefficient(tmp_path):
         assert json.loads(z.read("epochs.jsonl").splitlines()[0])["reg_spikes_coefficient"]==.015
     journal.write_text(journal.read_text().replace("0.015","0.15"))
     assert any("reg_spikes_coefficient mismatch" in i for i in monitor.collect(run)[3])
+
+
+def test_group_and_direct_trial_use_same_log_timing(tmp_path):
+    import zipfile
+    group = tmp_path / "results" / "hpo_group"
+    trial = group / "trial_a"
+    trial.mkdir(parents=True)
+    (trial/"experiment_parameters.json").write_text(json.dumps({
+        "epochs": 2, "letters": ["A", "B", "C"], "repetitions": 1,
+        "repetition_seeds": [42]}))
+    np.savez(trial/"braille_reading_rsnn_12_rep_1.npz", repetition=1, nb_epochs=2,
+             loss_train=[2., 1.], acc_train=[.3, .5], acc_validation=[.4, .6])
+    log_dir = tmp_path / "logs" / group.name / trial.name
+    log_dir.mkdir(parents=True)
+    (log_dir/"training_log_trial_a.txt").write_text(
+        "2026-12-10 11:00:00,000 - INFO - Repetition training seed: 42; fixed split seed: 42\n"
+        "2026-12-10 11:00:30,000 - INFO - Epoch 1/2 complete - Train 30.00%, Validation 40.00%, Mean loss: 2.0\n"
+        "2026-12-10 11:01:00,000 - INFO - Epoch 2/2 complete - Train 50.00%, Validation 60.00%, Mean loss: 1.0\n")
+    histories = []
+    for source in (group, trial):
+        out = tmp_path/(source.name+".zip")
+        monitor.export_research(source, out)
+        with zipfile.ZipFile(out) as z:
+            rows = [json.loads(line) for line in z.read("epochs.jsonl").splitlines()]
+            assert not json.loads(z.read("issues.json"))
+            assert [r["acc_validation"] for r in rows] == [.4, .6]
+            assert [r["timing_source"] for r in rows] == ["unavailable", "log_interval"]
+            assert rows[1]["timing_epoch_seconds"] == 30.
+            assert rows[1]["metric_sources"]["timing_epoch_seconds"] == "log_rounded"
+            histories.append(rows)
+    assert all(a["epoch_id"] != b["epoch_id"] for a,b in zip(*histories))
+
+
+def test_non_grid_log_folder_preserves_ordinary_and_custom_layout(tmp_path):
+    ordinary = tmp_path/"results"/"ordinary"
+    assert monitor.non_grid_log_folder(ordinary, ordinary) == tmp_path/"logs"/"ordinary"
+    group = tmp_path/"custom"/"group"
+    trial = group/"trial_a"
+    assert monitor.non_grid_log_folder(group, trial) == tmp_path/"logs"/"group"/"trial_a"

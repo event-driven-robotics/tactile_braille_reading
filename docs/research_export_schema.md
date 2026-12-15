@@ -83,3 +83,8 @@ Sparse BPTT gradient diagnostics are implemented as opt-in additive scalar field
 ### Joint coefficient grids
 
 The optional `--reg-spikes-grid` runner option varies L1 per condition. For these grids `reg_spikes` moves from fixed_parameters to conditions and each epoch's planned factor; actual `reg_spikes_coefficient` and `reg_neurons_coefficient` are independently retained from the journal/NPZ metadata and verified against the plan. Legacy scalar-L1 exports remain valid. The archive members, canonical IDs, objective version and required base schema are unchanged. Strict analysis compares cells by (LR,L1,L2), varies one factor at a time for paired contrasts, and derives total emitted spikes only for explicit full-window BPTT scores. Existing adapters should not group joint grids by LR/L2 alone; consumer validation remains open. No alternative regularizer or checkpoint policy enabled.
+
+
+### Historical nested-trial log discovery
+
+The [E02 historical alias audit](rsnn_hpo_scope_audit.md) verified exact agreement and mixed-scope rejection but exposed 87 missing log-derived timing estimates in direct-trial export. The targeted R03 fix mirrors original results/<ordinary> and results/<group>/<trial> under logs/, retaining the legacy lookup for nonstandard layouts. No change to canonical scope IDs, schema, provenance meaning or exact-source priority. Local re-audit and CI pending. Missing metadata stays unknown.

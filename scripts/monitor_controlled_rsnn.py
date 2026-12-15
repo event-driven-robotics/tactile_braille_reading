@@ -372,6 +372,19 @@ def read_parameters(folder):
     return result
 
 
+def non_grid_log_folder(run, folder):
+    """Mirror original results/<run> or results/<group>/<trial> under logs.
+
+    Scope IDs are unchanged. For nonstandard layouts retain the historical
+    lookup rather than search unrelated log directories by trial name.
+    """
+    for results_root in (folder.parent, folder.parent.parent):
+        if results_root.name == "results":
+            return results_root.parent / "logs" / folder.relative_to(results_root)
+    log_root = run.parents[1] / "logs" / run.name
+    return log_root if folder == run else log_root / folder.name
+
+
 def discover_non_grid(run):
     """Discover ordinary and grouped HPO results without reading NNI test outcomes."""
     folders = [run] if (run / "experiment_parameters.json").is_file() or any(run.glob("braille_reading_rsnn_*_rep_*.npz")) else sorted(p for p in run.iterdir() if p.is_dir() and ((p / "experiment_parameters.json").is_file() or any(p.glob("braille_reading_rsnn_*_rep_*.npz"))))
@@ -403,8 +416,7 @@ def discover_non_grid(run):
                 n = max([int(params.get("repetitions") or 0), *rep_numbers, 0])
                 # Ordinary runs may seed once for all repetitions. Do not invent independent seeds.
                 seeds = [None] * n
-            log_root = run.parents[1] / "logs" / run.name
-            log_folder = log_root if folder == run else log_root / trial
+            log_folder = non_grid_log_folder(run, folder)
             try:
                 records, _, _ = read_log(log_folder / f"training_log_{trial}.txt", seeds)
             except (OSError,ValueError) as exc:

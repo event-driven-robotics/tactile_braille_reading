@@ -46,3 +46,55 @@ removing private paths. NNI manager/API/SQLite status and stable canonical
 scope across differently exported roots are separate R03 design issues,
 not claimed solved by this audit. No SQLite modification, no GPU run,
 no policy activation. E04/E07 explicit consumer review remains pending.
+
+## Verified historical HPO audit — 2026-12-15 13:57 CET
+
+Operator reports 2/2 targeted regression tests passed at 683f5cd.
+Received `hpo_scope_audit_20261215_135749.zip`, SHA-256
+`86b2df838800d7cbfc6ae03fdf424a7c5b694ce4705843c89859fa28d2616867`.
+ZIP CRC and both listed checksums verified, no unlisted payloads.
+Local exporter and pinned reader execution reported, not independently
+re-executed against original result folders here.
+
+| Scope | Conditions | Epochs | Repetitions | Eligible | Producer issues | Consumer issues |
+|---|---:|---:|---:|---:|---:|---:|
+| Grouped | 88 | 7556 | 256 | 248 | 0 | 8 |
+| Direct trial | 1 | 90 | 3 | 3 | 0 | 0 |
+
+Grouped validation sources: 7440 NPZ, 116 rounded log; timing 7300
+log_interval and 256 unavailable, no measured_epoch values. 80 conditions
+FINAL_SUMMARY_PRESENT, eight UNKNOWN; not authoritative NNI manager status.
+All observed epoch/repetition seeds known. All ten audited epoch provenance
+fields absent in both scopes. Eight repetitions ineligible; the compact
+report does not specify their individual exclusion reasons. Eligibility here
+means reader exact-full-budget, not verified compatibility with all ES
+policy semantics or a complete HPO ranking.
+
+All 90 shared physical epochs have different canonical scope IDs as expected;
+270 shared exact fields agree, no exact conflicts or unmatched epochs.
+Mixed scopes rejected. The scoped alias check passed. However grouped
+export contains 87 log-derived timing estimates for that trial and direct
+export contains none. Source inspection identifies a concrete bug:
+discover_non_grid builds logs from the export root, rather than the
+physical nested trial path.
+
+## R03 targeted log lookup correction
+
+For the supported original repository layout, map
+results/<ordinary> to logs/<ordinary> and results/<group>/<trial> to
+logs/<group>/<trial>, independent of export scope. Retain the prior lookup
+for nonstandard layouts; do not recursively search for ambiguous trial
+names. Keep canonical scope IDs, exact-field priority, schema and
+source files unchanged. Add regression tests for group/direct timing
+agreement and ordinary/custom layout lookup. No historical timing is
+invented or relabeled measured. Re-export the same completed group using
+the existing audit command after tests pass; expect 87 direct log_interval
+timings, three unavailable, and zero timing-source differences for this
+trial, with unchanged exact values and scope rejection. These are expected
+results, not yet verified.
+
+R03 remaining: NNI manager/SQLite status ingestion, structured issue
+reporting, stable cross-scope identity design and corrected-input
+content-addressed provenance. Defer broader changes pending design review;
+do not infer historical metadata or merge aliases. E04/E07 explicit consumer
+review remains open. No new training or runtime policy.

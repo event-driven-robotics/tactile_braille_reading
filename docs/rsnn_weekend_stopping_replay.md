@@ -88,3 +88,8 @@ before considering independent full-budget validation or selecting a policy.
 ES branch owns engine and eventual runtime integration; A06 here is only
 campaign evidence. Adapter acceptance (R02) and arbitrary overlapping snapshot
 reconciliation are separate open milestones. No branch merge or GPU run.
+
+
+## Follow-up
+
+Initial replay evidence verified; see [class safety, timing and efficiency-aware pruning](rsnn_weekend_stopping_followup.md) for the next local analysis and findings.

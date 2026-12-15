@@ -34,6 +34,7 @@ from sklearn.metrics import confusion_matrix
 from torch.utils.data import DataLoader, TensorDataset
 
 from .snn import compute_winning_neuron, run_snn
+from .rsnn_rng import current_generator, evaluation_scope
 from .classification_metrics import ClassificationMetrics, classification_window, expected_correctness
 
 
@@ -51,16 +52,11 @@ def compute_classification_accuracy(dataset: TensorDataset, layers: list, params
     mode = params.get("evaluation_metric", "legacy_accuracy")
     if mode not in ("legacy_accuracy", "expected_accuracy"):
         raise ValueError(f"Unknown evaluation metric: {mode}")
-    # Isolate evaluation RNG (including DataLoader initialization and any
-    # stochastic neuron dynamics) only in the explicitly selected new mode.
-    if mode == "expected_accuracy":
-        device = torch.device(params["device"])
-        devices = [device.index if device.index is not None else torch.cuda.current_device()] if device.type == "cuda" else []
-        with torch.random.fork_rng(devices=devices):
-            return _evaluate_classification(dataset, layers, params, diagnostics,
-                                            return_predictions, mode)
-    return _evaluate_classification(dataset, layers, params, diagnostics,
-                                    return_predictions, mode)
+    # Both metric modes use a fixed, purpose-specific evaluation replay.
+    # Noise and tie streams are independent of training and of each other.
+    with evaluation_scope(params, "classification"):
+        return _evaluate_classification(dataset, layers, params, diagnostics,
+                                        return_predictions, mode)
 
 
 @torch.no_grad()
@@ -68,7 +64,7 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
                              return_predictions, mode):
     logger = logging.getLogger('braille_training')
     generator = DataLoader(dataset=dataset, batch_size=params["batch_size"], pin_memory=True,
-                           shuffle=False, num_workers=4)
+                           shuffle=False, num_workers=4, generator=current_generator("loader"))
     strict = params.get("strict_training", False) or diagnostics is not None or mode == "expected_accuracy"
     collector = ClassificationMetrics(eprop=params["eprop"]) if diagnostics is not None else None
     trues, preds, pending_scores, expected_batches = [], [], [], []
@@ -477,6 +473,12 @@ def plot_confusion_matrix(path: str, trues: list, preds: list, labels: list) -> 
 
 
 def get_network_activity(dataset: TensorDataset, layers: list, params: dict) -> tuple:
+    """Independent trace replay (not a claim of same-realization capture; D31)."""
+    with evaluation_scope(params, "trace"):
+        return _get_network_activity(dataset, layers, params)
+
+
+def _get_network_activity(dataset: TensorDataset, layers: list, params: dict) -> tuple:
     """
     Record network activity (spike trains) for all samples in a dataset.
 
@@ -572,7 +574,7 @@ def get_network_activity(dataset: TensorDataset, layers: list, params: dict) -> 
     run_snn : Forward pass function for spike generation
     """
     generator = DataLoader(dataset=dataset, batch_size=params["batch_size"], pin_memory=True,
-                           shuffle=False, num_workers=4)
+                           shuffle=False, num_workers=4, generator=current_generator("loader"))
 
     spk_rec_readout_list = []
     spk_rec_hidden_list = []

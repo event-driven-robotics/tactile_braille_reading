@@ -335,3 +335,7 @@ derived report; full real-data validation and index semantics verification
 pending. No new GPU runs or objective changes. Prior weekend plan CI
 [48779698931](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/48779698931)
 passed. New analyzer CI pending at time of writing.
+
+### Local campaign integration correction — 2026-12-15
+
+Operator ran four new helper tests on Python 3.12: 4 passed. First actual stage passed the existing controlled archive analyzer, but campaign execution stopped at its return-value unpacking (five returned values, four expected). Fixed caller to discard the individual-stage contrasts explicitly, preserving the curve output. Added aggregate-only integration regression using actual synthetic schema-v1 ZIPs for all four stages, 11,160 epochs and 372 repetitions, rather than only testing helpers. Fix and test committed at 1fe5d021f8a605bd8168fd5f1227d2ca06df6a64; CI and real rerun pending. No source archive or training change, and no indexing correction. Full companion/plot execution still requires real-workstation verification.

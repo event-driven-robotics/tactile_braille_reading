@@ -217,6 +217,14 @@ def load_and_extract(params: dict, file_name: str, letter_written: list) -> tupl
         data = pickle.load(f)
     if isinstance(data, pd.DataFrame):
         data = {k: data[k].tolist() for k in data.columns}
+    elif isinstance(data, list):
+        # Original utils/event_transform.py wrote a list of nested records.
+        if not data or not all(isinstance(row, dict) and {"letter", "events"} <= row.keys() for row in data):
+            raise ValueError("Invalid historical nested record list")
+        fields = set(data[0])
+        if any(set(row) != fields for row in data) or "encoding_schema" in fields:
+            raise ValueError("Inconsistent historical nested record fields")
+        data = {k: [row[k] for row in data] for k in fields}
     if not isinstance(data, dict):
         raise ValueError("Expected encoded mapping or legacy DataFrame")
     layout, base, declaration, legacy_empty = _resolve_schema(data, params, checksum)
@@ -313,6 +321,12 @@ def load_and_extract(params: dict, file_name: str, letter_written: list) -> tupl
         # Only train/validation provenance is persisted by this loader.
         train=None if provenance is None else [provenance[i] for i in ordered["train"]],
         validation=None if provenance is None else [provenance[i] for i in ordered["validation"]])
+    if params.get("debug", False):
+        for name, targets in (("all filtered", y), ("training", y[tr]),
+                              ("validation", y[va]), ("test", y[te])):
+            if len(targets):
+                logger.debug("%s label counts: %s", name,
+                             dict(zip(letters, torch.bincount(targets, minlength=len(letters)).tolist())))
     logger.info("Encoded data: %s, %s, %d train/%d validation, %s",
                 params["dataset_identifier"], layout, len(tr), len(va), dict(counts))
     return ds_train, ds_validation, ds_test, y

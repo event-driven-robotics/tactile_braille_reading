@@ -34,6 +34,8 @@ from sklearn.metrics import confusion_matrix
 from torch.utils.data import DataLoader, TensorDataset
 
 from .snn import compute_winning_neuron, run_snn
+from .rsnn_integrity import (check_masters, check_batch, check_activity, finite_tensors,
+                             temporal_sum, probability_softmax, require_accuracy, require_precision)
 from .rsnn_rng import current_generator, evaluation_scope
 from .classification_metrics import ClassificationMetrics, classification_window, expected_correctness, resolve_supervision
 
@@ -68,7 +70,10 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
     logger = logging.getLogger('braille_training')
     generator = DataLoader(dataset=dataset, batch_size=params["batch_size"], pin_memory=True,
                            shuffle=False, num_workers=4, generator=current_generator("loader"))
-    strict = params.get("strict_training", False) or diagnostics is not None or mode == "expected_accuracy"
+    if len(dataset) == 0:
+        raise ValueError("Empty evaluation dataset")
+    if layers:
+        check_masters(layers, params, training=False)
     collector = ClassificationMetrics(eprop=params["eprop"]) if diagnostics is not None else None
     trues, preds, pending_scores, expected_batches = [], [], [], []
     seen = correct = 0
@@ -77,11 +82,12 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
             if x_local.numel() == 0 or y_local.numel() == 0:
                 raise ValueError("Empty evaluation batch.")
             x_local, y_local = x_local.to(params["device"]), y_local.to(params["device"])
+            check_batch(x_local, y_local, params, layers, training=False)
             readout_activity, recs = run_snn(inputs=x_local, layers=layers, params=params)
-            if strict and (not torch.isfinite(readout_activity).all()
-                           or any(not torch.isfinite(trace).all() for trace in recs)):
-                raise FloatingPointError("Non-finite network activity during evaluation.")
-            activity = torch.softmax(recs[2], dim=2) if params["eprop"] else readout_activity
+            check_activity(readout_activity, recs, x_local, params, layers)
+            if bool((y_local >= readout_activity.shape[-1]).any()):
+                raise ValueError("Target class ID out of range")
+            activity = probability_softmax(recs[2]) if params["eprop"] else readout_activity
             activity = classification_window(activity, resolve_supervision(params, activity.shape[1]))
             if mode == "legacy_accuracy":
                 scores, predictions = compute_winning_neuron(activity, params=params)
@@ -92,7 +98,8 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
                     trues.append(y_local.detach().cpu().numpy())
                     preds.append(predictions.detach().cpu().numpy())
             else:
-                scores = activity.sum(dim=1)
+                scores = temporal_sum(activity)
+                finite_tensors([("scores",scores)], "evaluation")
                 if collector is None:
                     expected_batches.append(expected_correctness(scores, y_local))
                 if return_predictions:
@@ -105,12 +112,9 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
             seen += len(y_local)
         except Exception as exc:
             logger.error("Exception during evaluation in batch %d: %s", batch_count, exc)
-            if strict:
-                raise
-    if strict and (seen == 0 or seen != len(dataset)):
+            raise
+    if seen == 0 or seen != len(dataset):
         raise RuntimeError("Missing samples during evaluation.")
-    if seen == 0:
-        return 0.0, trues, preds
     if mode == "expected_accuracy" and return_predictions:
         for scores, targets in zip(pending_scores, trues):
             _, predictions = compute_winning_neuron(scores.unsqueeze(1), params=params)
@@ -128,6 +132,9 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
             raise FloatingPointError("Non-finite expected accuracy.")
     else:
         accuracy = correct / seen
+    require_accuracy(accuracy, "evaluation")
+    if return_predictions and (sum(map(len,trues)) != seen or sum(map(len,preds)) != seen):
+        raise RuntimeError("Incomplete evaluation predictions")
     return float(accuracy), trues, preds
 
 
@@ -585,22 +592,26 @@ def _get_network_activity(dataset: TensorDataset, layers: list, params: dict) ->
     mem_rec_readout_list = []
     syn_rec_hidden_list = []
     syn_rec_readout_list = []
+    if len(dataset) == 0:
+        raise ValueError("Empty trace dataset")
+    if layers:
+        check_masters(layers, params, training=False)
+    seen = 0
     for x_local, y_local in generator:
         x_local, y_local = x_local.to(
             params['device']), y_local.to(params['device'])
+        check_batch(x_local, y_local, params, layers, training=False)
         activity_params = dict(params)
         activity_params['return_extended_recs'] = True
         with torch.no_grad():
             spk_rec_readout, recs = run_snn(
                 inputs=x_local, layers=layers, params=activity_params)
 
-        if len(recs) == 5:
-            mem_rec_hidden, spk_rec_hidden, mem_rec_readout, syn_rec_hidden, syn_rec_readout = recs
-        else:
-            logging.warning("run_snn did not return synaptic recordings. Filling with zeros.")
-            mem_rec_hidden, spk_rec_hidden, mem_rec_readout = recs
-            syn_rec_hidden = torch.zeros_like(mem_rec_hidden)
-            syn_rec_readout = torch.zeros_like(mem_rec_readout)
+        check_activity(spk_rec_readout, recs, x_local, params, layers)
+        if len(recs) != 5:
+            raise RuntimeError("Incomplete extended activity recordings")
+        mem_rec_hidden, spk_rec_hidden, mem_rec_readout, syn_rec_hidden, syn_rec_readout = recs
+        seen += len(y_local)
 
         spk_rec_readout_list.append(spk_rec_readout.detach().cpu().numpy())
         spk_rec_hidden_list.append(spk_rec_hidden.detach().cpu().numpy())
@@ -609,6 +620,8 @@ def _get_network_activity(dataset: TensorDataset, layers: list, params: dict) ->
         syn_rec_hidden_list.append(syn_rec_hidden.detach().cpu().numpy())
         syn_rec_readout_list.append(syn_rec_readout.detach().cpu().numpy())
 
+    if seen != len(dataset) or seen == 0:
+        raise RuntimeError("Incomplete trace dataset")
     return (
         spk_rec_readout_list,
         spk_rec_hidden_list,

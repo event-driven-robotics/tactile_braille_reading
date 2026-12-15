@@ -121,7 +121,7 @@ def test_strict_evaluation_does_not_hide_nonfinite_outputs(monkeypatch):
 
     monkeypatch.setattr(validation, "DataLoader", loader)
     monkeypatch.setattr(validation, "run_snn", lambda **kwargs: (
-        torch.full((2, 1, 2), float("nan")), []))
+        torch.full((2, 1, 2), float("nan")), [torch.zeros((2, 1, 2)) for _ in range(3)]))
     dataset = TensorDataset(torch.ones((2, 1, 2)), torch.tensor([0, 1]))
     params = {"device": torch.device("cpu"), "batch_size": 2,
               "eprop": False, "strict_training": True}

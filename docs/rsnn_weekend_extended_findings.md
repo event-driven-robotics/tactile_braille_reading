@@ -79,3 +79,8 @@ One split, three seeds, seed/device confounded outside bridges; no test data.
 A05 semantic sample difficulty deferred to indexing audit; A06 formal
 checkpoint/early-stopping replay requires coordination with separate workstream.
 No further training approved. Reevaluate after indexing impact is established.
+
+
+## Operator-local reproduction verification
+
+A01–A04 report regenerated from a strict preserved-path numerical replay; all 13 source campaign files byte-identical, 25 supplementary output checksums, 15 CSVs, four PNG/PDF pairs and 19 Markdown links verified locally. See [E04/E05 audit evidence](rsnn_companion_reproducibility.md). E05 complete. Earlier class-index caveats superseded by operator confirmation: defect is in input channels, not class identity; no corrected-input transfer claim.

@@ -67,3 +67,6 @@ Keep using the aggregate schema-v1 ZIP unchanged. The companion is optional, lin
 ## Current consumer acceptance work
 
 See [E04/E05 local boundary/reproduction audit](rsnn_companion_reproducibility.md) and [E07 handover proposal](rsnn_early_stopping_research_handover.md). Aggregate-only consumer acceptance verified under E01/E02; explicit companion contract review pending. Original ZIPs remain local; share compact derived evidence only. Operator confirms class indexing and identity correct; historical defect concerns missing input channels, not class remapping.
+
+
+E04 technical boundary audit verified locally: four complete linked archive pairs and all 1,339,200 sample observations validated, companion-as-aggregate and wrong-pair rejections passed. See [verified evidence](rsnn_companion_reproducibility.md). Explicit ES contract acceptance remains open.

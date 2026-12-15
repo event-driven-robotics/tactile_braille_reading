@@ -482,3 +482,36 @@ three seeds, seed/device confounded, grid weighting. No new training,
 test-set use, or corrected-input claims. E03 complete within scope.
 
 E04/E05 next: [local companion/reproducibility audit](rsnn_companion_reproducibility.md) implemented with three synthetic tests. Verify preservation hashes, full companion replay on persistent path, 13 numerical files, four companion-as-aggregate and one mismatched-pair rejection, regenerate and verify local A01–A04 report. Only compact audit shared. Local tests, actual execution and CI pending; E04 explicit consumer agreement remains open. E07 [handover proposal](rsnn_early_stopping_research_handover.md) prepared for ES review; no ES branch change. E02 historical/grouped NNI provenance remains open. No training or raw transfer.
+
+
+## E04/E05 verified operator-local results — 2026-12-15 13:49 CET
+
+Received `companion_repro_audit_20261215_134911.zip`, SHA-256
+`8971f3051014e53df0f8b05aa7953965d7cade32e9d20312d497d81f662c988c`.
+ZIP CRC and both listed SHA-256 checksums verified, no unlisted payloads.
+Independently checked every one of the 13 original/replay numerical hashes
+against the previously shared campaign ZIP, all eight aggregate/companion
+hashes against its summary, all eight extended-report source hashes against
+the numerical replay, and stage count totals. The operator-local audit
+reports all scoped checks passed. [Health Check 49543487950](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/49543487950)
+passed at `4d470deb18650ed924786d5985bc32a63499a532`. Targeted local pytest
+output not supplied.
+
+- Original preservation manifest: 2,601 entries verified locally.
+- Four strict linked aggregate/companion replays: 372 repetitions, 11,160
+  epochs, 1,339,200 validation sample observations (includes 12 bridges).
+- Four companion-as-aggregate rejections and one wrong-pair rejection passed.
+- Preserved-path full numerical replay: all 12 CSVs and summary.json
+  byte-identical to original. Full replay kept locally.
+- A01–A04 report: 25 output hashes verified locally, 15 CSVs, four PNG/PDF
+  pairs, 19 valid relative links. Report and manifest hashes recorded in
+  audit.json. Full report kept locally; no PDF byte-equality claim.
+
+The original archive bytes and full regenerated report were not independently
+revalidated in chat; verification here concerns the compact evidence and
+its consistency with previous derived artifacts. E05 complete; E04 technical
+boundary checks verified. Explicit ES consumer-contract review and E07
+handover acceptance remain pending, not automatically closed by these
+negative tests. No sample-aware ES support, live stopping or new training.
+
+E06 prepared: [measured campaign cost analysis](rsnn_campaign_cost.md), CPU-only, grouped timing and archive storage evidence, no per-epoch transfer. Gradient timer nested in optimization, no causal overhead or makespan inference. Local tests, CI and execution pending. E02 historical/grouped provenance, E04/E07 explicit review remain open; N04 repeated benchmarks require approval.

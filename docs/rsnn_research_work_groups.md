@@ -30,9 +30,9 @@ superseded by this clarification, not silently rewritten.
 | E01 | R02, R10 | Verified; complete within scoped acceptance | Cross-workstream audit of all four preserved aggregate archives against pinned ES consumer; compare exact fields, all 19 policy decisions, duplicate-archive idempotence and mixed-scope rejection. |
 | E02 | R02, R03 | Controlled overlap verified; historical/grouped provenance open | Real same-scope partial/final snapshot reconciliation; historical/grouped NNI scope and provenance/issue audit; request local paths only if needed. |
 | E03 | R06, R07/A05 | Verified within historical-input scope | Grid-wide sample difficulty/persistence, class-conditioned errors and seed/configuration stability; output anonymized aggregate evidence; no claim of corrected-input difficulty. |
-| E04 | R06 | Boundary audit implemented; local evidence and consumer agreement pending | Companion consumer agreement and allowlist/provenance checks; no merging sample fields into v1 without agreement. |
-| E05 | R07, R10 | Reproduction audit implemented; local evidence pending | Confirm preserved-path full companion replay invocation and workstation-local A01–A04 report; preserve hashes and evidence. |
-| E06 | R05, R08 | Optional | Existing timing/resource and gradient measurement cost description, separate causal overhead from observed sums. |
+| E04 | R06 | Technical boundary verified; explicit consumer agreement pending | Companion consumer agreement and allowlist/provenance checks; no merging sample fields into v1 without agreement. |
+| E05 | R07, R10 | Verified; complete within scoped acceptance | Confirm preserved-path full companion replay invocation and workstation-local A01–A04 report; preserve hashes and evidence. |
+| E06 | R05, R08 | Optional cost audit implemented; local execution pending | Existing timing/resource and gradient measurement cost description, separate causal overhead from observed sums. |
 | E07 | R02, R10/A06 | Handover prepared; ES review pending | Send verified A06 findings to ES workstream; no runtime changes. A06 exploratory replay itself complete. |
 
 ## Group I — Requires input-channel correction or audit
@@ -59,5 +59,5 @@ R10 continues across groups. R03 exporter fixes can be implemented separately
 after E02 identifies concrete gaps. No live stopping/pruning, new training,
 test-set use, objective change or branch merge approved.
 
-**Current priority: E04/E05**; E07 handover is prepared, historical/grouped NNI provenance remains E02. I01 proceeds separately. The input defect does not invalidate
+**Current priority: E06 (optional offline cost audit)**; E04/E07 explicit consumer review and E02 historical/grouped NNI provenance remain open. I01 proceeds separately. The input defect does not invalidate
 the software acceptance audit or descriptive old-input scientific analysis.

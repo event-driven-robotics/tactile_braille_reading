@@ -45,3 +45,8 @@ or a sample-dependent stopping rule without separate validation and agreement.
 E04/E05 local audit will document boundary checks and preserved replay.
 Request explicit ES-workstream review of this proposal and the evidence
 before closing E04/E07. No cross-branch merge or runtime policy.
+
+
+## E04/E05 local evidence update
+
+The [companion and preserved-path audit](rsnn_companion_reproducibility.md) passed for all four linked pairs and 1,339,200 observations, with all 13 numerical artifacts byte-identical and the supplementary report regenerated. Four companion-as-aggregate and one wrong-pair rejection passed. This supports the proposed independent companion boundary; it is not ES sample-aware support or explicit consumer acceptance. Review still requested.

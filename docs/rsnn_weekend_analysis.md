@@ -214,3 +214,6 @@ See [E/I/N forward queue](rsnn_research_work_groups.md) for the operator-confirm
 ## E04/E05 preserved-path and companion audit
 
 See [local audit instructions](rsnn_companion_reproducibility.md) for full numerical replay, negative format-boundary tests and local A01–A04 report verification. Keep full replay and reports local; share only the compact audit. [E03 sample difficulty](rsnn_sample_difficulty.md) verified for historical incomplete input representation.
+
+
+E05 preserved-path numerical reproduction and supplementary report execution verified locally on 2026-12-15; see [E04/E05 evidence](rsnn_companion_reproducibility.md). All 13 numerical files match the original bytes. E06 [optional measured cost analysis](rsnn_campaign_cost.md) prepared; no new GPU runs.

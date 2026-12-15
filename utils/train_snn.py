@@ -39,6 +39,7 @@ from typing import cast
 import numpy as np
 import torch
 
+from .rsnn_checkpoint import ModelCheckpoint, apply_checkpoint, load_model_checkpoint
 from .rsnn_integrity import (POLICY, require_precision, check_masters, check_batch,
     check_activity, check_update_inputs, check_optimizer, temporal_sum, probability_softmax,
     require_accuracy)
@@ -266,7 +267,7 @@ def build_and_train(
     params: dict,
     ds_train: TensorDataset,
     ds_test: TensorDataset,
-    resume_weights: dict[str, np.ndarray] | None = None,
+    resume_weights: dict[str, np.ndarray] | ModelCheckpoint | None = None,
     ds_validation: TensorDataset | None = None,
     model_callback: Callable[[float, float], None] | None = None,
     *, metric_history: dict | None = None, epoch_callback=None,
@@ -546,10 +547,6 @@ def build_and_train(
 
     layers = [rec_layer, ff_layer]
 
-    if resume_weights is not None:
-        apply_resume_weights(layers, resume_weights, params)
-        logger.info("Resume weights applied to initialized layers.")
-
     train_rec_ff = bool(params.get("train_rec_ff", True))
     train_rec_rec = bool(params.get("train_rec_rec", True))
     train_out_ff = bool(params.get("train_out_ff", True))
@@ -557,6 +554,10 @@ def build_and_train(
     rec_layer.ff_weights.requires_grad_(train_rec_ff)
     rec_layer.rec_weights.requires_grad_(train_rec_rec)
     ff_layer.ff_weights.requires_grad_(train_out_ff)
+
+    if resume_weights is not None:
+        apply_resume_weights(layers, resume_weights, params)
+        logger.info("Warm-start master weights applied; optimizer and RNG start fresh.")
 
     logger.info(
         "Trainable weights: rec_ff=%s, rec_rec=%s, out_ff=%s",
@@ -1455,70 +1456,40 @@ def save_weights(
     return weights
 
 
-def apply_resume_weights(layers: list, weights: dict[str, np.ndarray], params: dict) -> None:
-    """
-    Apply pretrained weights to newly initialized layers.
-
-    Parameters
-    ----------
-    layers : list
-        [recurrent_layer, feedforward_layer] objects to receive weights.
-    weights : dict
-        Weight dictionary with keys 'rec_ff_weights', 'rec_rec_weights', 'out_weights'.
-    params : dict
-        Training params containing 'device' and 'dtype_torch'.
-    """
-    if params.get("preprocessing_identifier") is not None:
-        raise ValueError("Checkpoint import temporarily gated: corrected input maps require D28 compatibility validation.")
-    required_keys = ["rec_ff_weights", "rec_rec_weights", "out_weights"]
-    missing = [key for key in required_keys if key not in weights]
-    if missing:
-        raise ValueError(f"Resume weights missing keys: {missing}")
-
-    rec_layer, ff_layer = layers
-
-    rec_ff = np.asarray(weights["rec_ff_weights"])
-    rec_rec = np.asarray(weights["rec_rec_weights"])
-    out = np.asarray(weights["out_weights"])
-
-    if rec_ff.shape != tuple(rec_layer.ff_weights.shape):
-        raise ValueError(
-            f"rec_ff_weights shape mismatch: expected {tuple(rec_layer.ff_weights.shape)}, "
-            f"got {rec_ff.shape}")
-    if rec_rec.shape != tuple(rec_layer.rec_weights.shape):
-        raise ValueError(
-            f"rec_rec_weights shape mismatch: expected {tuple(rec_layer.rec_weights.shape)}, "
-            f"got {rec_rec.shape}")
-    if out.shape != tuple(ff_layer.ff_weights.shape):
-        raise ValueError(
-            f"out_weights shape mismatch: expected {tuple(ff_layer.ff_weights.shape)}, "
-            f"got {out.shape}")
-
-    rec_ff_tensor = torch.as_tensor(rec_ff, device=params["device"], dtype=params["dtype_torch"])
-    rec_rec_tensor = torch.as_tensor(rec_rec, device=params["device"], dtype=params["dtype_torch"])
-    out_tensor = torch.as_tensor(out, device=params["device"], dtype=params["dtype_torch"])
-
-    rec_layer.ff_weights.data.copy_(rec_ff_tensor)
-    rec_layer.rec_weights.data.copy_(rec_rec_tensor)
-    ff_layer.ff_weights.data.copy_(out_tensor)
+def apply_resume_weights(layers: list, weights, params: dict) -> None:
+    """Verified checkpoint warm start; raw arrays only for synthetic callers."""
+    if isinstance(weights, ModelCheckpoint):
+        apply_checkpoint(layers, weights, params)
+        return
+    if params.get("preprocessing_identifier") is not None or params.get("preprocessing") is not None:
+        raise ValueError("Realized data requires a compatible versioned model checkpoint")
+    required = ("rec_ff_weights", "rec_rec_weights", "out_weights")
+    if not isinstance(weights, dict) or set(weights) != set(required):
+        raise ValueError("Invalid synthetic resume weight keys")
+    dst = (layers[0].ff_weights, layers[0].rec_weights, layers[1].ff_weights)
+    src = []
+    for key, tensor in zip(required, dst):
+        array = np.asarray(weights[key])
+        expected = tensor.detach().cpu().numpy().dtype
+        if array.shape != tuple(tensor.shape) or array.dtype != expected:
+            raise ValueError(f"{key} shape or dtype mismatch; no implicit conversion")
+        if not np.isfinite(array).all():
+            raise FloatingPointError(f"Nonfinite master weights: {key}")
+        src.append(torch.as_tensor(array, device=tensor.device))
+    with torch.no_grad():
+        for tensor, value in zip(dst, src):
+            tensor.copy_(value)
 
 
 def load_weights_from_model(model_path: str, map_location="cpu") -> dict:
-    """
-    Load a saved model (.pt) and return a weight dictionary.
+    """Read master arrays from a restricted checkpoint, for inspection only.
 
-    Parameters
-    ----------
-    model_path : str
-        Path to a saved model file created with torch.save(best_layers, ...).
-    map_location : str or torch.device
-        Device mapping for torch.load (default: "cpu").
+    Real-data warm start must retain its metadata via load_model_checkpoint.
+    Arrays are independent CPU NumPy snapshots; map_location is retained for
+    compatibility, not a request for dtype/device conversion.
     """
-    # NOTE: these checkpoints store full layer objects; weights_only must be False.
-    layers = torch.load(model_path, map_location=map_location, weights_only=False)
-    if not isinstance(layers, (list, tuple)) or len(layers) != 2:
-        raise ValueError("Expected a list/tuple of [recurrent_layer, feedforward_layer].")
-    return save_weights(layers)
+    checkpoint = load_model_checkpoint(model_path)
+    return {key: value.numpy().copy() for key, value in checkpoint.weights.items()}
 
 
 def copy_layers(layers: list) -> list:

@@ -262,6 +262,10 @@ def _validate(checkpoint):
 def capture_model(layers, params, repetition, *, migration=None):
     """Capture selected model metadata immediately for its own repetition."""
     config = scientific_config(params)
+    _, hidden_beta, output_beta = _decays(config)
+    for name, value in (("beta_mem_rec", hidden_beta), ("beta_mem", output_beta)):
+        if name in params and params[name] != value:
+            raise ValueError(f"Contradictory realized decay: {name}")
     tensors = _validate_layers(layers, config)
     weights = {k: t.detach().to(device="cpu", copy=True).contiguous()
                for k, t in zip(KEYS, tensors)}
@@ -345,6 +349,13 @@ def apply_checkpoint(layers, checkpoint, params):
     with torch.no_grad():
         for dst, src in zip(tensors, converted):
             dst.copy_(src)
+
+
+def require_source_success(source_results_dir):
+    """A failure marker overrides otherwise readable checkpoint artifacts."""
+    folder = Path(source_results_dir)
+    if any(folder.glob("failed_rep_*.json")):
+        raise ValueError("Source run has failure markers; refusing checkpoint restoration")
 
 
 def source_split_seed(checkpoint, configured=None, *, explicit=False):

@@ -8,7 +8,7 @@ this analysis. Results are exploratory under recorded semantics, not evidence
 that the target or sample indexing is semantically correct. If the fix changes
 training/evaluation semantics, reassess conclusions or rerun as appropriate.
 
-## Run locally
+## Run locally (original temporary layout)
 
 Use an isolated analysis worktree, not the training worktrees.
 
@@ -83,3 +83,48 @@ The strict stage analyzer and companion reader are reused, not replaced.
 Synthetic regression tests check campaign design, primary/bridge separation,
 known paired interaction and provenance rejection; real campaign execution
 and indexing semantics verification remain outstanding.
+
+
+## Persistent campaign storage and replay
+
+Operator confirmed copying the complete weekend campaign to
+`$HOME/code/tactile_braille_reading/results/research/rsnn_weekend_20261211/`
+on 2026-12-15 (~555 MiB), generating SHA256SUMS and successfully checking it,
+with a clean Git status and results/* ignored. Keep inventory.json unchanged
+as a historical locator. Layout: analysis/, reports/{initial,gpu0_missing_l2,
+gpu0_remaining_grid,gpu1_full_grid}/, raw_runs/, logs/, original combined
+ZIP, run_lane.sh, inventory.json and SHA256SUMS. Original archive bytes
+and canonical experiment identities are retained. The relocated raw runs
+and logs are archival copies, not active scheduler directories.
+
+Use a separate analysis checkout of the current analysis branch:
+
+```bash
+ROOT="$HOME/code/tactile_braille_reading"
+DEST="$ROOT/results/research/rsnn_weekend_20261211"
+(cd "$DEST" && sha256sum -c SHA256SUMS --quiet)
+OUT="$DEST/analysis_replay_$(date +%Y%m%d_%H%M%S)"
+python scripts/analyze_rsnn_campaign.py \
+    --inventory "$DEST/inventory.json" --campaign-dir "$DEST" --output "$OUT"
+(cd "$OUT" && zip -r "$OUT.zip" .)
+```
+
+--campaign-dir selects the preserved reports directory by explicit stage
+role; original manifest, archive size, dataset checksum and downstream
+payload/identity checks remain unchanged. No /tmp lookup is required for
+source data. Output must be a new directory outside the reports/raw_runs/
+logs and original source paths; never overwrite existing analysis.
+Regression covers all four synthetic stage archives relocated away from
+nonexistent original paths. Existing SHA256SUMS covers the initial
+preservation snapshot, not newly generated replay artifacts. Save a separate
+checksum manifest for each future analysis or additional backup. Preserve
+the original manifest rather than replacing it silently.
+
+General workflow: use persistent ignored results/research/<campaign_id>
+for reports, raw runs, logs, manifests and derived outputs. Temporary
+worktrees may be used for execution but must not be the only copy of
+scientific artifacts. Record exact code revision, dataset checksum,
+settings and canonical identities. Copy and verify before removing any
+temporary data; keep an independent backup on institutional storage if
+available. No large experiment outputs or test metrics in Git. This is
+a storage convention, not a change to the default training runner.

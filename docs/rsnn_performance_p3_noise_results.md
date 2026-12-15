@@ -42,3 +42,7 @@ Forward median decreases in 7/8 arms; total median decreases in 5/8. All 3 measu
 
 ## Disposition
 Recommend accept D01–D04/D10–D11 for validated scope, pending explicit user acceptance. Positive-noise distribution and scalar sampling convention retained; separate streams, copy/selection noise preservation and RNG-neutral cloning still D05–D07. Manual e-prop gradient corrections D12–D17/D23 remain required, especially clamp and realized threshold surrogate. D28 checkpoint gate, D31 trace/export contract, larger batch capacity and prior data/D09 caveats remain. Next D05–D07 after acceptance. No production edit during review, no R1, HPO and early stopping remain deferred.
+
+## User acceptance (2026-12-15)
+
+User explicitly accepted D01–D04 and D10–D11 with documented caveats and authorized D05–D07. Thirteen decisions accepted. Retain the noisy e-prop gradient, checkpoint, trace/export, capacity and prior numerical/data caveats. No R1 promotion.

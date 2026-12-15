@@ -2,7 +2,7 @@
 
 Updated: 2026-12-15 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **none**. Current authorization: P2a–P2d closed; D01–D22 and D24 approved; D23 pending; P2e data loading, encoder compatibility and temporal discretization diagnostics on laptop WSL.
+Approved reference: **none**. Current authorization: P2a–P2d closed; D01–D24 approved; P2e data loading, encoder compatibility and temporal discretization diagnostics on laptop WSL.
 Read [AGENTS.md](../AGENTS.md) before proceeding. No production changes, no remote workstation jobs, no merge.
 
 ## Objective
@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D22 and D24 approved; D23 and closure review pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; initial P2e measurements and policy review complete; closure/P2f authorization pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** resolve D23 e-prop supervision versus classification window and explicit BPTT compatibility policy, then review P2e closure and P2f authorization. D22 and D24 approved (provenance record-only). No production changes.
+**Next action:** approve P2e closure and explicitly authorize P2f quantization, precision, monitoring and persistence diagnostics. D01–D24 approved; no production changes.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -418,3 +418,8 @@ Proposed D22 unified half-open floor time grid, N=ceil(T/dt), fixed dt/horizon N
 User explicitly approved D22 unified half-open floor binning and D24 recording provenance, specifying provenance is for the record only and never used in learning. D23 remains open: user considers delayed output relevant primarily to e-prop learning; possible BPTT extension not main objective, requested code review and discussion. AGENTS update f6b94f2. [Detailed D23 source crosswalk and proposed decision](rsnn_performance_p2e_delayed_output_review.md), commit a319cf2. D24 record-only invariant: model-facing samples remain encoded tactile features and class targets; no acquisition/source metadata, robot state, displacement, trial ID, repetition or perturbation used as model inputs, targets, conditioning, weights, loss, eligibility or optimizer signals; no implicit change of split/order/RNG. Group-aware split design requires separate explicit approval.
 
 D23 source review: loader forces None; both e-prop modes build complete history and gate all three gradient contributions to final K timesteps; e-prop monitored NLL uses late summed probabilities, not its manual gradient objective. BPTT already supports late classification loss programmatically, with full-trial hidden regularizers and full BPTT history; both evaluation modes apply same generic late-window helper; activity recorder returns complete traces. Existing tests cover delayed e-prop history (full .45 vs last-step .15) and final-window evaluation for both modes. No dedicated CLI argument identified. Proposed separate supervision and readout concepts: default full trial; e-prop final K error contributions while retaining complete causal state; decide final-K versus full-trial prediction/selection with user (recommend matching supervised interval); BPTT default full, decide explicit compatibility for existing programmatic late loss rather than silent removal or ignored configuration. Validate integer K in [1,N] or None, legacy zero handling explicit. No new experiment executed, no changes to production code or tests, no P2e closure/P2f authorization.
+
+
+### D23 approval and publication review (2026-12-15)
+
+User approved e-prop delayed supervision with full eligibility history from t=0, task error/assignment only in final K steps, same final-K classification window. BPTT separate, full trial default, preserve explicitly requested legacy late-loss capability without automatic propagation of e-prop settings. [Publication review and final D23 semantics](rsnn_performance_p2e_delayed_output_review.md), commit 5a1f360. Bellec Results Fig. 3b and Supplement S3.4 confirm late decision supervision (150ms; example 2250ms trial, variable delay in protocol); ReckOn Fig. 1 shows early traces and late learning signals; paper regularization and optimizer conventions distinct. Supplement text accessible, screenshot unavailable. Our Braille summed-softmax readout and separate interface remain project choices, not exact paper reproduction. No new runtime tests, no production edits. P3 tests include full history, all matrices, boundary K, early/late contradictory predictions, config persistence, BPTT separation and explicit compatibility. All 24 policy decisions approved at initial scope; P2e ready for closure, P2f authorization pending. No R1.

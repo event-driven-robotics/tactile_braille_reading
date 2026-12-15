@@ -92,7 +92,9 @@ def test_accuracy_weights_unequal_batches_by_sample(monkeypatch):
     # Three known predictions, two correct in the first batch and one wrong
     # in the shorter final batch. The correct accuracy is 2/3, not 1/2.
     def known_forward(inputs, layers, params):
-        return inputs, []
+        # D27 requires complete finite hidden/readout histories.
+        hidden = torch.zeros_like(inputs)
+        return inputs, [hidden, hidden, inputs]
 
     monkeypatch.setattr(validation, "run_snn", known_forward)
     inputs = torch.tensor([[[1., 0.]], [[0., 1.]], [[1., 0.]]])

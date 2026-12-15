@@ -1,7 +1,7 @@
 # P3 correction and disposition register
 
 2026-12-15 | Immutable L0: 608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7.
-P2a–P2f closed by user; D01–D31 approved. P2g active. This is a consolidated implementation/acceptance backlog, NOT authorization to change production. No R1 approved. Keep detailed evidence in the linked reports; later findings append here. Each entry must receive a documented disposition, implementation commit where applicable, matched L0 and corrected evidence, independent regression tests, and explicit review before R1. Do not equate "measured" or "policy approved" with "fixed".
+P2 closed in revised scope; D01–D31 approved. P3 authorized by user, first isolated D09 correction implemented pending validation. This register controls implementation and acceptance, not R1 promotion. No R1 approved. Keep detailed evidence in the linked reports; later findings append here. Each entry must receive a documented disposition, implementation commit where applicable, matched L0 and corrected evidence, independent regression tests, and explicit review before R1. Do not equate "measured" or "policy approved" with "fixed".
 
 ## Mandatory scientific corrections and contracts
 
@@ -10,7 +10,7 @@ P2a–P2f closed by user; D01–D31 approved. P2g active. This is a consolidated
 | A01 | D05,D06,D08 | Copy/selected/checkpoint layers preserve threshold-noise and other model semantics; explicit nominal/noisy evaluation; trusted legacy migration. Verify fixed injected draws and roundtrip. |
 | A02 | D03,D07 | Zero noise consumes no random draws; matched forward and gradient results, document changed RNG trajectories. |
 | A03 | D11,D12 | Gate both entire local eligibility recursions using actual pre-clamp derivative, equality passes; both input/recurrent weights and both modes. |
-| A04,A27 | D09 | Saturating signed linear leak, no oscillations; zero derivative inside and at dead-zone boundary. Validate forward, BPTT, matched-input CPU/CUDA comparison. |
+| A04,A27 | D09 | Implemented candidate a1b4ea2, validation pending. Saturating signed linear leak, no oscillations; zero derivative inside and at dead-zone boundary. Validate forward, BPTT, matched-input CPU/CUDA comparison. |
 | A05 | D22 | Unified half-open floor grid, ceil length, explicit final partial observation bin and fixed dt; reject negative/nonfinite, count late cropping/collisions. Both encodings and boundary-adjacent representable values. |
 | A06,A23 | D05,D07 | RNG-neutral copy; separate initialization, shuffling, training/evaluation noise and tie RNG; serialize relevant states, test cadence invariance and replay. |
 | A08 | D16 | Preserve sum over batch/time and layer multipliers for e-prop. Do not equate monitored NLL to manual gradient objective; normalization separate. |
@@ -44,12 +44,12 @@ Evidence: [initial data cases](rsnn_performance_p2e_initial_results.md), [featur
 | A07 | P2f | Distinguish floating master, quantized codebook Q, physically active M*Q; diagonal structural zeros even binary. Actual export/telemetry and downstream consumer checks. |
 | A13 | P2f | Inference saved config/CLI conflicts, class/feature identity, batch capacity, dtype/device, warm start vs exact continuation. |
 | A14 | P2f/P2g | Epoch batch-mean vs sample-weighted reporting and debug axes/quantized projection; do not silently change objective. |
-| A16 | P2g/review | HPO test completeness gating; no real held-out tuning or evaluation in diagnostics. Separate user-approved protocol decision, not automatic HPO redesign. |
+| A16 | Deferred: separate work package | HPO test completeness gating; user explicitly excluded from this branch's implementation and acceptance gate. Preserve finding and coordinate integration. |
 | A19 | P2f | Nonfinite/failing evaluation batch must not silently report subset accuracy; test all metric modes and finite checks. |
 | A20 | P2f/P3, D25 | FP32 standard approved; retain explicit FP64, matched FP32 L0 and corrected baseline; actual FP16 failures recorded. Review rejection/mixed precision, accumulation and conversion policies; no silent dtype or arithmetic changes. |
 | A21 | P3/P4 | Update stale docs/defaults/capability labels and tests to approved semantics; no unrelated behavioral changes. |
 | A22 | P5+ | Avoid redundant histories/softmax/allocations only after R1, preserve all outputs and gradients; profile first. |
-| A24 | P2g/review | Legacy early stop exact window semantics; coordinate other branch and user, no unapproved redesign. |
+| A24 | Deferred: separate work package | Legacy early stop semantics; user explicitly excluded from this branch's implementation and acceptance gate. Preserve finding and coordinate integration. |
 | A26 | P2f | Predictions and exported activity must identify same noise realization or explicitly distinguish; refractory and e-prop output metadata; full diagnostic recording. |
 | Hardware clock address7 overlap | P2f/review | Explicit protocol mapping vs array indices; do not assume address-only decoder or change external convention without specification. |
 
@@ -75,3 +75,10 @@ Crosswalk evidence: [original finding register](rsnn_performance_p1_audit.md), [
 - [ ] A26: all12 expected-eval/trace pairs matched in measured setup because RNG is restored; not proof of general separate-pass consistency. Obtain discriminating legacy non-forking/intervening RNG baseline before correction. Same-realization predictions/scores/full trace and tie policy; distinguish probabilities from spikes. Actual legacy circuit exporter emits 384 fictitious output events per e-prop sample in 64x6 test, reject probability export and retain valid hidden spike export. Preserve refractory history when applicable; no imaginary readout spikes or hardware clock-address redesign.
 
 User approval 2026-12-15: D26–D31 approved in full as presented, P2f closed and P2g authorized. A07/D26, A19/A20/D27, A09/A13/A28/D28, D29, A14/D30 and A26/D31 acceptance requirements remain mandatory, not implemented. Full continuation deferred until after R1. A14/A26 outstanding discriminating baseline measurements carry to P2g. No P3 authorization.
+
+
+## P2 closure and P3 D09 entry (2026-12-15)
+
+User authorized P3 if remaining evidence ready; explicitly deferred HPO A16 and early stopping A24 to another work package. [Final P2g results](rsnn_performance_p2g_final_results.md), commit 1e5239c; actual A14 logs and A26 noisy mismatch now measured. No additional HPO/early stop policy or implementation required here. All other acceptance requirements remain, especially A28/D18 zero-based indexing, A29/D20 and D22. No R1 or performance optimization authorization.
+
+D09 isolated implementation a1b4ea2 (both RSNN neuron classes, finite nonnegative linear decrement, sign times ReLU of magnitude minus decrement). Regression 0fe00a2, matched corrected phase runner f0ca186, precision runner 02fd9b9. All validation pending user-run WSL. No scientific correction accepted yet. D09 baseline references P2c scalar/tangent, P2f.1b W1 learning precision, P2g full phase evidence. No legacy artifact migration by this commit; do not silently treat old linear models as equivalent, D28 still required. Next after D09 review: coordinated A28/D18, A17/D19, A29/D20 and D22 data contracts, explicit import and feature-map identities. Keep all original historical measurements and test harnesses immutable. 

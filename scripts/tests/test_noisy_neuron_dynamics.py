@@ -248,3 +248,21 @@ def test_integer_nominal_threshold_with_noise(kind):
         z,v=m.compute_activity(torch.ones((1,3,2),dtype=torch.float32),3)
     assert m.weight_variance==pytest.approx(.1)
     assert torch.isfinite(v).all() and torch.isfinite(z).all()
+
+
+@pytest.mark.parametrize("device",DEVICES)
+@pytest.mark.parametrize("kind",KINDS)
+def test_nonpositive_realized_threshold_on_emitted_spikes(device,kind,monkeypatch):
+    # A zero threshold can emit without changing the membrane, and a negative
+    # threshold can increase it under the approved subtractive-reset rule.
+    # Do not silently clamp or resample these Gaussian realizations.
+    m=layer(kind,device,torch.float64,10.,ref_per=None,soft_reset=True,
+            eprop=True,alpha=0.,beta=1.)
+    if kind=="rec":
+        with torch.no_grad(): m.rec_weights.zero_()
+    draws=iter([0.,0.,-.25,1.])
+    monkeypatch.setattr(torch,"normal",lambda *,mean,std: mean.new_tensor(next(draws)))
+    x=torch.tensor([[[0.,0.],[.5,.5],[0.,0.],[0.,0.]]],device=device,dtype=torch.float64)
+    z,v=m.compute_activity(x,4)
+    torch.testing.assert_close(z,x.new_tensor([[[0.,0.],[1.,1.],[1.,1.],[0.,0.]]]),rtol=0,atol=0)
+    torch.testing.assert_close(v,x.new_tensor([[[0.,0.],[.5,.5],[.5,.5],[.75,.75]]]),rtol=0,atol=0)

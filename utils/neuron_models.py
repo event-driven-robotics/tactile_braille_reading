@@ -910,6 +910,9 @@ class recurrent_layer:
         spk_rec = []
         syn_rec = []
         refractory_rec = [] if self.ref_per is not None and self.ref_per > 0 else None
+        # Same-forward histories for manual local eligibility. No BPTT graph changes.
+        clamp_rec = [] if self.eprop and lower_bound is not None else None
+        threshold_rec = [] if self.eprop else None
 
         recurrent_weights = self.rec_weights if rec_weights is None else rec_weights
         rec_mask = 1.0 - torch.eye(
@@ -936,6 +939,8 @@ class recurrent_layer:
             else:
                 membrane_drive = self.beta*mem + syn_drive
 
+            if clamp_rec is not None:
+                clamp_rec.append((membrane_drive >= float(lower_bound)).detach())
             if lower_bound is not None:
                 membrane_drive = torch.clamp_min(
                     membrane_drive, float(lower_bound))
@@ -943,6 +948,9 @@ class recurrent_layer:
             realized_threshold = _realized_spike_threshold(
                 self.spike_threshold, self.weight_variance)
             mthr = membrane_drive - realized_threshold
+            if threshold_rec is not None:
+                threshold_rec.append(torch.as_tensor(realized_threshold, dtype=mthr.dtype,
+                                                     device=mthr.device).detach())
             # Use surrogate gradient for BPTT compatibility
             if self.eprop:
                 # For e-prop, use hard threshold (no gradient needed through spikes)
@@ -986,6 +994,8 @@ class recurrent_layer:
             torch.stack(refractory_rec, dim=1)
             if refractory_rec is not None else None
         )
+        self.clamp_rec = torch.stack(clamp_rec, dim=1) if clamp_rec is not None else None
+        self.threshold_rec = torch.stack(threshold_rec) if threshold_rec is not None else None
         if return_syn:
             return spk_rec, mem_rec, syn_rec
         return spk_rec, mem_rec

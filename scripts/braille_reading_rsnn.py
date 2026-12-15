@@ -72,7 +72,7 @@ from torch.utils.data import TensorDataset
 # Add parent directory to path to import from utils
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from utils.data_loader import load_and_extract
+from utils.data_loader import load_and_extract, write_data_manifest
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
 from utils.run_ids import create_run_directories
 from utils.research_provenance import capture_runtime_provenance, utc_now, write_repetition_timing
@@ -183,6 +183,16 @@ def parse_arguments(argv=None):
                              'With 26 classes (3.85%% chance), 5.0 means 8.85%% accuracy. '
                              'If training accuracy stays below this adaptive threshold for the first '
                              'early_stop_epochs, training is stopped. (default: 5.0)')
+
+    # Versioned data import. Historical row formats need explicit provenance.
+    parser.add_argument('--encoded-data-path', dest='encoded_file', default=None,
+                        help='Explicit trusted encoded pickle path')
+    parser.add_argument('--source-channel-base', '--source_channel_base', type=int, choices=[0, 1], default=None,
+                        help='Declared physical ID base for an unversioned row-format import')
+    parser.add_argument('--source-schema-provenance', '--source_schema_provenance', default=None,
+                        help='Source producer/version evidence for an unversioned row-format import')
+    parser.add_argument('--split-seed', '--split_seed', type=int, default=None,
+                        help='Independent stratified split seed; set explicitly for reproducibility')
 
     # Network architecture
     parser.add_argument('--selected_channels', type=int, nargs='+', default=list(range(12)),
@@ -559,12 +569,13 @@ def _plot_neuron_debug_diagnostic(
 
     fig, axes = plt.subplots(4, 1, figsize=(11, 9), sharex=True)
 
-    axes[0].scatter(time_axis[spike_t], spike_ch + 1,
+    axes[0].scatter(time_axis[spike_t], selected_channels[spike_ch],
                     marker='|', s=18, c='k', linewidths=0.8)
     axes[0].set_ylabel('Input ID')
     axes[0].set_title(
         f'{layer_name} | rep {rep} | sample {sample_idx} | neuron {neuron_idx}')
-    axes[0].set_ylim(0.5, max(1.5, len(selected_channels) + 0.5))
+    axes[0].set_yticks(selected_channels)
+    axes[0].set_ylim(float(selected_channels.min()) - 0.5, float(selected_channels.max()) + 0.5)
 
     if params.get('synapse', False):
         axes[1].plot(time_axis, syn_current, color='tab:orange', linewidth=1.0)
@@ -907,13 +918,15 @@ if __name__ == '__main__':
 
     # Determine which data file to load based on encoding method
     file_dir_data = params['input_data_path']
-    if params["encoding_type"] == 'mechanoreceptor':
-        file_name = file_dir_data + 'mechanoreceptor_encoded.pkl'
+    if params.get('encoded_file') is not None:
+        file_name = str(Path(params['encoded_file']).expanduser())
+    elif params["encoding_type"] == 'mechanoreceptor':
+        file_name = os.path.join(file_dir_data, 'mechanoreceptor_encoded.pkl')
     else:
         # Use sigma-delta encoding with specified threshold
         file_type = 'data_braille_letters_100Hz_th'
         file_thr = str(params["threshold"])
-        file_name = file_dir_data + file_type + file_thr + '.pkl'
+        file_name = os.path.join(file_dir_data, file_type + file_thr + '.pkl')
 
     """
     Main training pipeline execution.
@@ -1179,30 +1192,9 @@ if __name__ == '__main__':
     resume_weights = None
     inference_layers = None
     if params.get("resume_from"):
-        resume_path = params["resume_from"]
-        if not os.path.isfile(resume_path):
-            logger.error(f"Resume file not found: {resume_path}")
-            sys.exit(1)
-        try:
-            resume_weights = load_weights_from_model(
-                resume_path, map_location="cpu")
-            logger.info(f"Resuming from model: {resume_path}")
-        except Exception as e:
-            logger.error(f"Failed to load resume model: {resume_path}")
-            logger.error(str(e))
-            sys.exit(1)
-
-        if params.get('inference_only', False):
-            try:
-                inference_layers = _prepare_layers_for_inference(
-                    resume_path, params)
-                logger.info(
-                    "Inference-only mode enabled: loaded resumed model for evaluation.")
-            except Exception as e:
-                logger.error(
-                    f"Failed to load model layers for inference from: {resume_path}")
-                logger.error(str(e))
-                sys.exit(1)
+        # Fail closed during the isolated data migration. D28 restores
+        # supported resume only with verified scientific/map identity.
+        raise ValueError('Checkpoint import temporarily gated: corrected input maps require D28 compatibility validation.')
 
     for repetition in range(params['repetitions']):
         repetition_started = time.perf_counter()
@@ -1227,6 +1219,8 @@ if __name__ == '__main__':
             logger.error(f"Failed to load data from {file_name}: {str(e)}")
             logger.error(f"Skipping repetition {repetition + 1}")
             continue
+
+        write_data_manifest(params, results_dir, repetition)
 
         dataset_steps = None
         if len(ds_train) > 0:
@@ -1262,8 +1256,7 @@ if __name__ == '__main__':
                         len(ds_validation))
         logger.info("Number of testing samples %i." % len(ds_test))
         logger.info("Number of output classes %i." % len(np.unique(labels)))
-        logger.info("Number of input channels %i." %
-                    len(params["selected_channels"]))
+        logger.info("Number of input features %i." % params["nb_inputs"])
         logger.info("Number of hidden neurons %i." % nb_hidden)
         logger.info("Simulation time step %.3f ms (%.6f s)." %
                     (params["time_step"] * 1000.0, params["time_step"]))

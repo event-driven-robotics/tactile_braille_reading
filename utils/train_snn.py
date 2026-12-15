@@ -49,7 +49,8 @@ from .validate_snn import compute_classification_accuracy
 from .rsnn_rng import RNGStreams, VERSION as RNG_VERSION, master_seed, rng_scope, evaluation_params
 from .weight_telemetry import WeightTelemetry
 from .classification_metrics import (ClassificationMetrics, append_history,
-                                     classification_window, expected_correctness, epoch_record)
+                                     classification_window, expected_correctness, epoch_record,
+                                     resolve_supervision, normalize_window)
 
 # Get logger instance
 logger = logging.getLogger('braille_training')
@@ -229,13 +230,14 @@ def _eprop_spike_derivative(
     params: dict,
     mode: str,
     refractory_mask: torch.Tensor | None = None,
+    realized_threshold: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Return the mode-specific spike surrogate, masked during refractoriness."""
-    if threshold <= 0.0:
+    if not np.isfinite(threshold) or threshold <= 0.0:
         raise ValueError(f"spike_threshold must be > 0 for e-prop, got {threshold}")
 
     triangular_support = torch.clamp(
-        1.0 - torch.abs((voltage - threshold) / threshold),
+        1.0 - torch.abs((voltage - (threshold if realized_threshold is None else realized_threshold)) / threshold),
         min=0.0,
     )
     if mode == 'bellec':
@@ -786,6 +788,14 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     log_softmax_fn = nn.LogSoftmax(dim=1)
     loss_fn = nn.NLLLoss()  # The negative log likelihood loss function
 
+    params["delayed_output"] = resolve_supervision(params, int(params["data_steps"]))
+    params["eligibility_variant"] = (
+        eprop_eligibility_variant(params) if params["eprop"] else "not_applicable")
+    # Stale gradients on frozen masters are not optimizer state and must not persist.
+    if params["eprop"]:
+        for _, weight in all_weights:
+            if not weight.requires_grad:
+                weight.grad = None
     params["rng_master_seed"] = master_seed(params)
     params["rng_policy"] = RNG_VERSION
     training_rng = RNGStreams(params["rng_master_seed"])
@@ -849,7 +859,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
 
             optimizer.zero_grad()
 
-            with rng_scope(noise=noise_generator, noise_enabled=True):
+            with rng_scope(noise=noise_generator, noise_enabled=True), torch.set_grad_enabled(not params['eprop']):
                 spk_rec_readout, recs = run_snn(
                     inputs=x_local, layers=layers, params=params)
 
@@ -862,68 +872,71 @@ def train(params: dict, dataset: TensorDataset, layers: list,
 
             # Compute gradients based on selected learning algorithm
             if params["eprop"]:
-                eprop_mode = _normalize_eprop_mode(
-                    params.get("eprop_mode", "frenkel")
-                )
-                one_hot_encoded = torch.nn.functional.one_hot(
-                    y_local, num_classes=len(params['letters']))
-                # E-prop: manual gradient computation via eligibility traces
-                mem_rec_hidden, spk_rec_hidden, mem_rec_readout = recs[:3]
-                # For classification, use time-resolved class probabilities
-                # derived from the readout membrane state.
-                yo = torch.softmax(mem_rec_readout, dim=2)
-
-                # The loss depends only on scores, never on a sampled winner.
-                class_scores = classification_window(yo, params.get("delayed_output")).sum(dim=1)
-
-                w_in_math: torch.Tensor
-                w_rec_math: torch.Tensor
-                w_out_math: torch.Tensor
-                grad_targets: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None
-
-                bits = normalize_quantization_bits(params.get("quantize_weights"))
-                if bits is not None:
-                    w_in_math = quantize_weight(layers[0].ff_weights, bits)
-                    w_rec_math = quantize_weight(layers[0].rec_weights, bits)
-                    w_out_math = quantize_weight(layers[1].ff_weights, bits)
-                    grad_targets = (
-                        layers[0].ff_weights,
-                        layers[0].rec_weights,
-                        layers[1].ff_weights,
+                with torch.no_grad():
+                    eprop_mode = _normalize_eprop_mode(
+                        params.get("eprop_mode", "frenkel")
                     )
-                else:
-                    w_in_math = layers[0].ff_weights
-                    w_rec_math = layers[0].rec_weights
-                    w_out_math = layers[1].ff_weights
-                    grad_targets = None
-
-                eprop_input = expand_input_copies(
-                    x_local, params["nb_input_copies"])
-                refractory_hidden = getattr(
-                    layers[0], "refractory_rec", None)
-                if refractory_hidden is not None:
-                    refractory_hidden = refractory_hidden.permute(1, 0, 2)
-
-                grads_batch(x=eprop_input.permute(1, 0, 2),
-                            yo=yo.permute(1, 0, 2),
-                            yt=one_hot_encoded,
-                            thr=params["spike_threshold"],
-                            v=mem_rec_hidden.permute(1, 0, 2),
-                            z=spk_rec_hidden.permute(1, 0, 2),
-                            w_in=w_in_math,
-                            w_rec=w_rec_math,
-                            w_out=w_out_math,
-                            params=params,
-                            grad_targets=grad_targets,
-                            refractory_mask=refractory_hidden)
-
-                # Compute loss for tracking purposes (not used for gradients in e-prop)
-                log_p_y = log_softmax_fn(class_scores)
-                classification_loss = loss_fn(log_p_y, y_local)
-                loss_val = classification_loss
-                if online_metrics is not None:
-                    spike_regularization_loss = neuron_regularization_loss = loss_val.new_zeros(())
-                    spike_count_l1 = mean_neuron_spike_count_l2 = loss_val.new_full((), float('nan'))
+                    one_hot_encoded = torch.nn.functional.one_hot(
+                        y_local, num_classes=len(params['letters']))
+                    # E-prop: manual gradient computation via eligibility traces
+                    mem_rec_hidden, spk_rec_hidden, mem_rec_readout = recs[:3]
+                    # For classification, use time-resolved class probabilities
+                    # derived from the readout membrane state.
+                    yo = torch.softmax(mem_rec_readout, dim=2)
+    
+                    # The loss depends only on scores, never on a sampled winner.
+                    class_scores = classification_window(yo, params.get("delayed_output")).sum(dim=1)
+    
+                    w_in_math: torch.Tensor
+                    w_rec_math: torch.Tensor
+                    w_out_math: torch.Tensor
+                    grad_targets: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None
+    
+                    bits = normalize_quantization_bits(params.get("quantize_weights"))
+                    if bits is not None:
+                        w_in_math = quantize_weight(layers[0].ff_weights, bits)
+                        w_rec_math = quantize_weight(layers[0].rec_weights, bits)
+                        w_out_math = quantize_weight(layers[1].ff_weights, bits)
+                        grad_targets = (
+                            layers[0].ff_weights,
+                            layers[0].rec_weights,
+                            layers[1].ff_weights,
+                        )
+                    else:
+                        w_in_math = layers[0].ff_weights
+                        w_rec_math = layers[0].rec_weights
+                        w_out_math = layers[1].ff_weights
+                        grad_targets = None
+    
+                    eprop_input = expand_input_copies(
+                        x_local, params["nb_input_copies"])
+                    refractory_hidden = getattr(
+                        layers[0], "refractory_rec", None)
+                    if refractory_hidden is not None:
+                        refractory_hidden = refractory_hidden.permute(1, 0, 2)
+    
+                    grads_batch(x=eprop_input.permute(1, 0, 2),
+                                yo=yo.permute(1, 0, 2),
+                                yt=one_hot_encoded,
+                                thr=params["spike_threshold"],
+                                v=mem_rec_hidden.permute(1, 0, 2),
+                                z=spk_rec_hidden.permute(1, 0, 2),
+                                w_in=w_in_math,
+                                w_rec=w_rec_math,
+                                w_out=w_out_math,
+                                params=params,
+                                grad_targets=grad_targets,
+                                refractory_mask=refractory_hidden,
+                                clamp_gate=(None if layers[0].clamp_rec is None else layers[0].clamp_rec.permute(1, 0, 2)),
+                                realized_threshold=layers[0].threshold_rec)
+    
+                    # Compute loss for tracking purposes (not used for gradients in e-prop)
+                    log_p_y = log_softmax_fn(class_scores)
+                    classification_loss = loss_fn(log_p_y, y_local)
+                    loss_val = classification_loss
+                    if online_metrics is not None:
+                        spike_regularization_loss = neuron_regularization_loss = loss_val.new_zeros(())
+                        spike_count_l1 = mean_neuron_spike_count_l2 = loss_val.new_full((), float('nan'))
             else:
                 class_scores = classification_window(
                     spk_rec_readout, params.get("delayed_output")).sum(dim=1)
@@ -1243,348 +1256,122 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     return loss_hist_epochs, accs_hist_epochs, best_acc_layers
 
 
-def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: int, v: torch.Tensor, z: torch.Tensor, w_in: torch.Tensor, w_rec: torch.Tensor, w_out: torch.Tensor, params: dict, grad_targets: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None, refractory_mask: torch.Tensor | None = None) -> None:
-    """
-    Compute weight gradients using e-prop (eligibility propagation) for spiking neural networks.
-
-    This function implements the e-prop learning algorithm for recurrent spiking neural networks.
-    It computes eligibility traces for input, recurrent, and output connections using efficient
-    1D convolutions, then combines these traces with the error signal to calculate weight gradients.
-    Gradients are accumulated directly into the .grad attributes of the weight tensors for subsequent
-    optimization steps.
-
-    Parameters
-    ----------
-    x : torch.Tensor
-        Input spike trains with shape [time, batch, input_features]
-        Binary spikes (0 or 1) representing input activity over time
-
-    yo : torch.Tensor
-        Network output (predicted labels, one-hot encoded) with shape [time, batch, output_units]
-        Predicted class probabilities or spike counts processed through one-hot encoding
-
-    yt : torch.Tensor
-        Target labels (one-hot encoded) with shape [batch, output_units]
-        Ground truth class labels in one-hot format
-
-    thr : int
-        Firing threshold for neurons (typically 1.0)
-        Neurons spike when membrane potential exceeds this threshold
-
-    v : torch.Tensor
-        Membrane potential traces of hidden neurons with shape [time, batch, hidden_neurons]
-        Continuous voltage values before spike thresholding
-
-    z : torch.Tensor
-        Spike trains of hidden neurons with shape [time, batch, hidden_neurons]
-        Binary spikes (0 or 1) representing hidden layer activity
-
-    w_in : torch.Tensor
-        Input-to-hidden weight matrix with shape [hidden_neurons, input_features]
-        Gradients are accumulated in w_in.grad (initialized to zeros if None)
-
-    w_rec : torch.Tensor
-        Recurrent (hidden-to-hidden) weight matrix with shape [hidden_neurons, hidden_neurons]
-        Gradients are accumulated in w_rec.grad (initialized to zeros if None)
-
-    w_out : torch.Tensor
-        Hidden-to-output weight matrix with shape [output_units, hidden_neurons]
-        Gradients are accumulated in w_out.grad (initialized to zeros if None)
-
-    params : dict
-        Dictionary containing experimental parameters:
-        - 'data_steps' : int
-            Number of simulation timesteps (length of time dimension)
-        - 'device' : str
-            Device for computation ("cuda:0", "cpu", etc.)
-        - 'dtype_torch' : torch.dtype
-            Data type for tensors (float32, float64, etc.)
-        - 'nb_hidden' : int
-            Number of hidden neurons
-        - 'eprop' : bool
-            Should be True when calling this function
-        - 'delayed_output' : int or None
-            If set, only uses final delayed_output timesteps for gradient computation
-            If None or 0, uses all timesteps
-        - 'gamma' : float
-            Surrogate gradient scaling factor for the spike function derivative approximation
-            Typical value: 15.0 (controls steepness of surrogate gradient)
-        - 'beta_mem_rec' : float
-            Recurrent membrane retention factor and hidden eligibility decay
-        - 'beta_mem' : float
-            Readout membrane retention factor and output eligibility decay
-
-    Returns
-    -------
-    None
-        This function modifies weight gradients in-place via:
-        - w_in.grad : Gradients for input-to-hidden weights
-        - w_rec.grad : Gradients for recurrent weights  
-        - w_out.grad : Gradients for hidden-to-output weights
-
-    Notes
-    -----
-    **E-prop Algorithm Overview:**
-
-    E-prop computes gradients using eligibility traces that track the causal relationship
-    between weight changes and neuron spikes. This allows for online, memory-efficient learning
-    without storing full network activations over time (required for BPTT).
-
-    **Eligibility Trace Computation:**
-
-    1. Mode-specific spike derivative approximation
-       - Bellec: (0.3 / threshold) * triangular_support
-       - Frenkel: gamma * triangular_support (software STE choice)
-       - Both are zero during refractory steps
-
-    2. Input traces: trace_in[b,r,i,t] tracks influence of input i on hidden neuron r at time t
-       - Filtered by beta_mem_rec (exponential decay over time)
-       - Modulated by surrogate gradient h
-
-    3. Recurrent traces: trace_rec[b,r,j,t] tracks influence of hidden neuron j on neuron r
-       - Captures recurrent dependencies in the network
-       - Also filtered by beta_mem_rec
-
-    4. Output traces: trace_out[b,r,t] tracks influence of hidden neuron r on output
-       - Filtered by beta_mem
-
-    **Time-Loop Implementation:**
-
-    - Updates forward eligibility recursions explicitly at each timestep
-    - Supports reset-aware and refractory-aware state updates
-    - Accumulates batch and time contributions before the optimizer step
-
-    **Error Signal:**
-
-    - Error: err = predicted_output - target (one-hot encoded)
-    - Backpropagated through output weights: L = err @ w_out.T
-    - Combined with eligibility traces to compute gradients
-
-    **Gradient Accumulation:**
-
-    - w_in.grad += sum over batch and time of: L * trace_in
-    - w_rec.grad += sum over batch and time of: L * trace_rec  
-    - w_out.grad += sum over time of: err @ trace_out
-
-    **Delayed Output Option:**
-
-    If params["delayed_output"] is set:
-    - Only uses final delayed_output timesteps for gradient computation
-    - Reduces temporal credit assignment window
-    - Can improve learning stability in some cases
-
-    **Memory Optimization:**
-
-    - Intermediate tensors (h, trace_in, trace_rec) are large (batch * neurons * time)
-    - Commented-out deletions can be enabled to free memory explicitly
-    - Consider reducing batch_size or data_steps if memory is limited
-
-    References
-    ----------
-    Bellec et al. (2020). "A solution to the learning dilemma for recurrent networks 
-    of spiking neurons." Nature Communications, 11(1), 3625.
-
-    Examples
-    --------
-    >>> # After forward pass through network with e-prop
-    >>> grads_batch(x, yo, yt, thr=1, v=mem_rec, z=spk_rec,
-    ...            w_in=rec_layer.ff_weights, w_rec=rec_layer.rec_weights,
-    ...            w_out=ff_layer.ff_weights, params=params)
-    >>> # Now w_in.grad, w_rec.grad, w_out.grad contain accumulated gradients
-    >>> optimizer.step()  # Apply gradients to weights
-    """
-    nb_inputs = x.shape[-1]
-
-    if grad_targets is None:
-        grad_w_in, grad_w_rec, grad_w_out = w_in, w_rec, w_out
-    else:
-        grad_w_in, grad_w_rec, grad_w_out = grad_targets
-
-    if grad_w_in.grad is None:
-        grad_w_in.grad = torch.zeros_like(grad_w_in)
-    if grad_w_rec.grad is None:
-        grad_w_rec.grad = torch.zeros_like(grad_w_rec)
-    if grad_w_out.grad is None:
-        grad_w_out.grad = torch.zeros_like(grad_w_out)
-
+def eprop_eligibility_variant(params):
     mode = _normalize_eprop_mode(params.get("eprop_mode", "frenkel"))
-    soft_reset = bool(params.get("soft_reset", False))
+    factorized = bool(params.get("soft_reset", False)) and params.get("lower_bound") is None
+    return mode + ("_factorized_presynaptic" if factorized else "_extended_reset_clamp")
 
-    if mode == "bellec":
-        nb_hidden = int(params['nb_hidden'])
-        batch_size = x.shape[1]
-        dtype = params['dtype_torch']
-        device = params['device']
-        hidden_decay = float(params['beta_mem_rec'])
-        beta_out = float(params['beta_mem'])
-        lr_in, lr_rec, lr_out = params.get('eprop_lr_layer', (1.0, 1.0, 1.0))
-        thr_value = float(thr)
 
-        # Bellec et al. e-prop (online recursion):
-        # epsilon_t = d h_t / d h_{t-1} * epsilon_{t-1} + d h_t / dW
-        # e_t = d z_t / d h_t * epsilon_t
-        # gradient = sum_t L_t * \bar{e}_t, with \bar{e}_t low-pass filtered by output leak.
-        if soft_reset:
-            pre_in = torch.zeros(
-                (batch_size, nb_inputs), device=device, dtype=dtype)
-            pre_rec = torch.zeros(
-                (batch_size, nb_hidden), device=device, dtype=dtype)
-        else:
-            epsilon_in = torch.zeros(
-                (batch_size, nb_hidden, nb_inputs), device=device, dtype=dtype)
-            epsilon_rec = torch.zeros(
-                (batch_size, nb_hidden, nb_hidden), device=device, dtype=dtype)
-        z_prev = torch.zeros((batch_size, nb_hidden), device=device, dtype=dtype)
+@torch.no_grad()
+def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
+                v: torch.Tensor, z: torch.Tensor, w_in: torch.Tensor,
+                w_rec: torch.Tensor, w_out: torch.Tensor, params: dict,
+                grad_targets: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None,
+                refractory_mask: torch.Tensor | None = None,
+                clamp_gate: torch.Tensor | None = None,
+                realized_threshold: torch.Tensor | None = None) -> None:
+    """D12–D17/D23 local e-prop, time-major tensors [T,B,features].
 
-        bar_e_in = torch.zeros((batch_size, nb_hidden, nb_inputs), device=device, dtype=dtype)
-        bar_e_rec = torch.zeros((batch_size, nb_hidden, nb_hidden), device=device, dtype=dtype)
-        bar_z = torch.zeros((batch_size, nb_hidden), device=device, dtype=dtype)
+    The pre-clamp Jacobian gates the entire local eligibility recurrence,
+    including direct input. Reset spikes are stopped. Bellec filters the
+    instantaneous eligibility; Frenkel does not. Both filter emitted spikes
+    for output weights. All histories begin at zero, even for delayed loss.
 
-        start_idx = 0
-        if params["eprop"] and params["delayed_output"] is not None and params["delayed_output"] > 0:
-            start_idx = max(0, x.shape[0] - int(params["delayed_output"]))
-
-        yt_float = yt.to(dtype)
-
-        for t in range(x.shape[0]):
-            x_t = x[t]
-            z_t = z[t]
-            v_t = v[t]
-
-            # With subtractive stopped reset, the state Jacobian is beta.  A
-            # multiplicative stopped reset contributes the exact (1-z[t-1])
-            # gate and makes epsilon postsynaptic/synapse specific.
-            if soft_reset:
-                pre_in = hidden_decay * pre_in + x_t
-                pre_rec = hidden_decay * pre_rec + z_prev
-            else:
-                reset_jacobian = 1.0 - z_prev
-                epsilon_in = (
-                    hidden_decay * reset_jacobian.unsqueeze(-1) * epsilon_in
-                    + x_t.unsqueeze(1)
-                )
-                epsilon_rec = (
-                    hidden_decay * reset_jacobian.unsqueeze(-1) * epsilon_rec
-                    + z_prev.unsqueeze(1)
-                )
-
-            refractory_t = None if refractory_mask is None else refractory_mask[t]
-            psi = _eprop_spike_derivative(
-                v_t, thr_value, params, mode, refractory_t
-            )
-
-            if soft_reset:
-                e_in = psi.unsqueeze(-1) * pre_in.unsqueeze(1)
-                e_rec = psi.unsqueeze(-1) * pre_rec.unsqueeze(1)
-            else:
-                e_in = psi.unsqueeze(-1) * epsilon_in
-                e_rec = psi.unsqueeze(-1) * epsilon_rec
-
-            bar_e_in = beta_out * bar_e_in + e_in
-            bar_e_rec = beta_out * bar_e_rec + e_rec
-            bar_z = beta_out * bar_z + z_t
-
-            if t >= start_idx:
-                err_t = yo[t].to(dtype) - yt_float
-                learning_t = torch.einsum('bo,or->br', err_t, w_out)
-
-                grad_w_in.grad += float(lr_in) * torch.einsum('br,bri->ri', learning_t, bar_e_in)
-                grad_w_rec.grad += float(lr_rec) * torch.einsum('br,brj->rj', learning_t, bar_e_rec)
-                grad_w_out.grad += float(lr_out) * torch.einsum('bo,br->or', err_t, bar_z)
-
-            z_prev = z_t
-
-        # The recurrent forward path masks self-connections.
-        grad_w_rec.grad.fill_diagonal_(0.0)
+    Explicit grad_targets are floating masters when mathematical weights are
+    quantized. Frozen matrices contribute to forward/feedback but have no
+    eligibility allocations or gradient accumulation. This is not BPTT.
+    """
+    if params.get("linear_decay", False) or params.get("synapse", False):
+        raise ValueError("Manual e-prop supports exponential membrane decay without synapse dynamics")
+    mode = _normalize_eprop_mode(params.get("eprop_mode", "frenkel"))
+    T, B, I = x.shape
+    H = z.shape[-1]
+    soft = bool(params.get("soft_reset", False))
+    beta = float(params["beta_mem_rec"])
+    kappa = float(params["beta_mem"])
+    nominal = float(thr)
+    if not np.isfinite(nominal) or nominal <= 0:
+        raise ValueError("Nominal e-prop threshold must be positive and finite")
+    if v.shape != z.shape or z.shape[:2] != (T,B) or yo.shape[:2] != (T,B):
+        raise ValueError("Incompatible time/batch histories")
+    if clamp_gate is None and params.get("lower_bound") is not None:
+        raise ValueError("E-prop clamp requires the same-forward pre-clamp gate")
+    if clamp_gate is not None and (clamp_gate.shape != z.shape or clamp_gate.dtype != torch.bool):
+        raise ValueError("clamp_gate must be boolean and match hidden history")
+    if refractory_mask is not None and refractory_mask.shape != z.shape:
+        raise ValueError("refractory_mask must match hidden history")
+    if realized_threshold is None and params.get("threshold_noise_std") not in (None,0):
+        raise ValueError("Noisy e-prop requires same-forward realized thresholds")
+    if realized_threshold is not None and realized_threshold.shape != (T,):
+        raise ValueError("Expected one realized scalar threshold per timestep")
+    K = resolve_supervision(params, T)
+    start = 0 if K is None else T-K
+    targets = (w_in,w_rec,w_out) if grad_targets is None else grad_targets
+    active = tuple(w.requires_grad for w in targets)
+    for w, enabled in zip(targets,active):
+        if enabled and w.grad is None:
+            w.grad = torch.zeros_like(w)
+        elif not enabled:
+            w.grad = None
+    if not any(active):
         return
-
-    # Frenkel/ReckOn-inspired mode: subtractive reset uses decoupled
-    # presynaptic traces and postsynaptic LS*STE factors. Multiplicative hard
-    # reset uses exact synapse-indexed reset-aware traces instead.
-    dtype = params['dtype_torch']
-    device = params['device']
-    nb_hidden = int(params['nb_hidden'])
-    batch_size = x.shape[1]
-    thr_value = float(thr)
-    lr_in, lr_rec, lr_out = params.get('eprop_lr_layer', (1.0, 1.0, 1.0))
-
-    decay_out_raw = params.get('beta_mem')
-    decay_rec_raw = params.get('beta_mem_rec')
-    if decay_out_raw is None or decay_rec_raw is None:
-        raise ValueError(
-            "Missing decay constants for experimental e-prop: "
-            "expected beta_mem and beta_mem_rec."
-        )
-    decay_out = float(decay_out_raw)
-    decay_rec = float(decay_rec_raw)
-
-    if soft_reset:
-        pre_in_trace = torch.zeros(
-            (batch_size, nb_inputs), device=device, dtype=dtype)
-        pre_rec_trace = torch.zeros(
-            (batch_size, nb_hidden), device=device, dtype=dtype)
-    output_trace = torch.zeros((batch_size, nb_hidden), device=device, dtype=dtype)
-    z_prev = torch.zeros((batch_size, nb_hidden), device=device, dtype=dtype)
-    if not soft_reset:
-        reset_epsilon_in = torch.zeros(
-            (batch_size, nb_hidden, nb_inputs), device=device, dtype=dtype)
-        reset_epsilon_rec = torch.zeros(
-            (batch_size, nb_hidden, nb_hidden), device=device, dtype=dtype)
-
-    start_idx = 0
-    if params["eprop"] and params["delayed_output"] is not None and params["delayed_output"] > 0:
-        start_idx = max(0, x.shape[0] - int(params["delayed_output"]))
-
+    lr_in,lr_rec,lr_out = map(float,params.get("eprop_lr_layer",(1.,1.,1.)))
+    dtype = x.dtype
+    # Keep factorization only when the local membrane Jacobian is shared.
+    factorized = soft and clamp_gate is None
+    pre = [None,None]
+    filtered = [None,None]
+    for i, width in enumerate((I,H)):
+        if active[i]:
+            pre[i] = x.new_zeros((B,width) if factorized else (B,H,width))
+            if mode == "bellec":
+                filtered[i] = x.new_zeros((B,H,width))
+    bar_z = x.new_zeros((B,H)) if active[2] else None
+    z_prev = x.new_zeros((B,H))
     yt_float = yt.to(dtype)
-
-    for t in range(x.shape[0]):
-        x_t = x[t].to(dtype)
-        z_t = z[t].to(dtype)
-        v_t = v[t].to(dtype)
-
-        if soft_reset:
-            pre_in_trace = decay_rec * pre_in_trace + x_t
-            pre_rec_trace = decay_rec * pre_rec_trace + z_prev
-        else:
-            reset_jacobian = 1.0 - z_prev
-            reset_epsilon_in = (
-                decay_rec * reset_jacobian.unsqueeze(-1) * reset_epsilon_in
-                + x_t.unsqueeze(1)
-            )
-            reset_epsilon_rec = (
-                decay_rec * reset_jacobian.unsqueeze(-1) * reset_epsilon_rec
-                + z_prev.unsqueeze(1)
-            )
-        output_trace = decay_out * output_trace + z_t
-
-        refractory_t = None if refractory_mask is None else refractory_mask[t]
-        ste_t = _eprop_spike_derivative(
-            v_t, thr_value, params, mode, refractory_t
-        )
-
-        err_t = yo[t].to(dtype) - yt_float
-        ls_t = torch.einsum('bo,or->br', err_t, w_out)
-        post_factor = ste_t * ls_t
-
-        if t >= start_idx:
-            if soft_reset:
-                grad_w_in.grad += float(lr_in) * torch.einsum('br,bi->ri', post_factor, pre_in_trace)
-                grad_w_rec.grad += float(lr_rec) * torch.einsum('br,bj->rj', post_factor, pre_rec_trace)
-            else:
-                grad_w_in.grad += float(lr_in) * torch.einsum(
-                    'br,bri->ri', post_factor, reset_epsilon_in)
-                grad_w_rec.grad += float(lr_rec) * torch.einsum(
-                    'br,brj->rj', post_factor, reset_epsilon_rec)
-            grad_w_out.grad += float(lr_out) * torch.einsum('bo,br->or', err_t, output_trace)
-
+    for t in range(T):
+        z_t = z[t]
+        if active[2]:
+            bar_z = kappa * bar_z + z_t
+        if active[0] or active[1]:
+            theta = None if realized_threshold is None else realized_threshold[t]
+            ref = None if refractory_mask is None else refractory_mask[t]
+            psi = _eprop_spike_derivative(v[t],nominal,params,mode,ref,theta)
+            for i, q in enumerate((x[t],z_prev)):
+                if not active[i]:
+                    continue
+                if factorized:
+                    pre[i] = beta * pre[i] + q
+                    eligibility = psi.unsqueeze(-1) * pre[i].unsqueeze(1)
+                else:
+                    if soft:
+                        pre[i] = beta * pre[i] + q.unsqueeze(1)
+                    else:
+                        pre[i] = beta * (1.-z_prev).unsqueeze(-1) * pre[i] + q.unsqueeze(1)
+                    if clamp_gate is not None:
+                        pre[i] = pre[i] * clamp_gate[t].unsqueeze(-1)
+                    eligibility = psi.unsqueeze(-1) * pre[i]
+                if mode == "bellec":
+                    filtered[i] = kappa * filtered[i] + eligibility
+                elif i == 0:
+                    e_in = eligibility
+                else:
+                    e_rec = eligibility
+        if t >= start:
+            err = yo[t].to(dtype) - yt_float
+            if active[0] or active[1]:
+                learning = torch.einsum("bo,or->br",err,w_out)
+                if active[0]:
+                    eligibility = filtered[0] if mode == "bellec" else e_in
+                    targets[0].grad += lr_in * torch.einsum("br,bri->ri",learning,eligibility)
+                if active[1]:
+                    eligibility = filtered[1] if mode == "bellec" else e_rec
+                    targets[1].grad += lr_rec * torch.einsum("br,brj->rj",learning,eligibility)
+            if active[2]:
+                targets[2].grad += lr_out * torch.einsum("bo,br->or",err,bar_z)
         z_prev = z_t
-
-    # Self-connections are masked out of the recurrent forward pass, so their
-    # exact gradient is zero in both e-prop modes.
-    grad_w_rec.grad.fill_diagonal_(0.0)
-
-    # Free remaining large tensors
-    # del trace_out, L, err
+    if active[1]:
+        targets[1].grad.fill_diagonal_(0.)
 
 
 def save_weights(
@@ -1730,7 +1517,7 @@ def copy_layers(layers: list) -> list:
                 setattr(clone, name, value.detach().clone().requires_grad_(value.requires_grad))
             elif name == "ref_per_tensor":
                 setattr(clone, name, torch.zeros_like(value))
-            elif name == "refractory_rec":
+            elif name in ("refractory_rec", "clamp_rec", "threshold_rec"):
                 setattr(clone, name, None)
             elif torch.is_tensor(value):
                 raise ValueError(f"Unclassified layer tensor in scientific copy: {name}")

@@ -23,6 +23,8 @@ Date: January 13, 2026
 
 import torch
 
+from .rsnn_rng import RNGStreams, current_generator, master_seed
+
 from .neuron_models import quantize_weight
 
 
@@ -87,6 +89,11 @@ def compute_winning_neuron(spk_rec_readout: torch.Tensor, params: dict) -> tuple
     max_nb_spikes, neuron_idc = torch.max(
         summed_spikes, dim=1)  # argmax over output units
     if params['random_tie_breaking']:
+        tie_generator = current_generator("tie")
+        if tie_generator is None:
+            # Standalone predictions use an explicitly replayable tie stream,
+            # never the training or global threshold-noise generator.
+            tie_generator = RNGStreams(master_seed(params)).generator("standalone_tie")
         # Handle ties: if multiple neurons have the same max spike count, select randomly
         mask = torch.sum(
             summed_spikes == max_nb_spikes.unsqueeze(-1), dim=-1) > 1
@@ -96,7 +103,7 @@ def compute_winning_neuron(spk_rec_readout: torch.Tensor, params: dict) -> tuple
                 candidates = torch.nonzero(
                     summed_spikes[i] == max_nb_spikes[i], as_tuple=True)[0]
                 neuron_idc[i] = candidates[torch.randint(
-                    0, len(candidates), (1,))]
+                    0, len(candidates), (1,), device="cpu", generator=tie_generator)]
 
     return summed_spikes, neuron_idc
 

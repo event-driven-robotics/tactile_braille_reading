@@ -950,7 +950,7 @@ class recurrent_layer:
             mthr = membrane_drive - realized_threshold
             if threshold_rec is not None:
                 threshold_rec.append(torch.as_tensor(realized_threshold, dtype=mthr.dtype,
-                                                     device=mthr.device).detach())
+                                                     device="cpu").detach())
             # Use surrogate gradient for BPTT compatibility
             if self.eprop:
                 # For e-prop, use hard threshold (no gradient needed through spikes)
@@ -995,7 +995,8 @@ class recurrent_layer:
             if refractory_rec is not None else None
         )
         self.clamp_rec = torch.stack(clamp_rec, dim=1) if clamp_rec is not None else None
-        self.threshold_rec = torch.stack(threshold_rec) if threshold_rec is not None else None
+        self.threshold_rec = (torch.stack(threshold_rec).to(mem_rec.device)
+                              if threshold_rec is not None else None)
         if return_syn:
             return spk_rec, mem_rec, syn_rec
         return spk_rec, mem_rec

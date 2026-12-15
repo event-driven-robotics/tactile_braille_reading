@@ -1342,6 +1342,10 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                     continue
                 if factorized:
                     pre[i] = beta * pre[i] + q
+                    # Frenkel can contract the postsynaptic factor directly
+                    # with the presynaptic vector; no synapse-indexed trace.
+                    if mode == 'frenkel':
+                        continue
                     eligibility = psi.unsqueeze(-1) * pre[i].unsqueeze(1)
                 else:
                     if soft:
@@ -1361,12 +1365,19 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
             err = yo[t].to(dtype) - yt_float
             if active[0] or active[1]:
                 learning = torch.einsum("bo,or->br",err,w_out)
-                if active[0]:
-                    eligibility = filtered[0] if mode == "bellec" else e_in
-                    targets[0].grad += lr_in * torch.einsum("br,bri->ri",learning,eligibility)
-                if active[1]:
-                    eligibility = filtered[1] if mode == "bellec" else e_rec
-                    targets[1].grad += lr_rec * torch.einsum("br,brj->rj",learning,eligibility)
+                if mode == "frenkel" and factorized:
+                    post = psi * learning
+                    if active[0]:
+                        targets[0].grad += lr_in * torch.einsum("br,bi->ri",post,pre[0])
+                    if active[1]:
+                        targets[1].grad += lr_rec * torch.einsum("br,bj->rj",post,pre[1])
+                else:
+                    if active[0]:
+                        eligibility = filtered[0] if mode == "bellec" else e_in
+                        targets[0].grad += lr_in * torch.einsum("br,bri->ri",learning,eligibility)
+                    if active[1]:
+                        eligibility = filtered[1] if mode == "bellec" else e_rec
+                        targets[1].grad += lr_rec * torch.einsum("br,brj->rj",learning,eligibility)
             if active[2]:
                 targets[2].grad += lr_out * torch.einsum("bo,br->or",err,bar_z)
         z_prev = z_t

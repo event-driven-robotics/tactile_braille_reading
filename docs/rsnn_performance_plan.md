@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e indexing/provenance measurements complete; D18–D21 approved; actual binned-input impact and remaining policy review pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D21 approved; D22–D24 and closure review pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute P2e actual train/validation binned-input impact and trusted raw-source metadata audit, then review temporal discretization, delayed output and group-aware policy. P2f–P2g and P3 remain gated.
+**Next action:** review D22–D24 (time grid, delayed-output window, recording provenance/group independence), approve P2e closure and explicitly authorize P2f. No production changes or reference approval.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -402,3 +402,12 @@ cp --update=none /tmp/rsnn_p2e_impact.json /tmp/rsnn_p2e_impact.zip results/rsnn
 ```
 
 No P2f/P3 or R1 approval. P2e remains active. All production code and datasets unchanged.
+
+
+### P2e real binned-input impact results (2026-12-15)
+
+[Real data impact and raw recording metadata](rsnn_performance_p2e_impact_results.md), commit 3345216. Uploaded ZIP/member checksums verified, COMPLETE, no errors. Same encoded file hash cb2ee3e47879767e218c2f4b38ff1fb383999f0ed0d15bc08b47e22425761d02, declared G–L seed42 840/240 train/validation, all 12 taxels, 3700ms/1ms. All 1080 independent legacy rasters exact against actual loader. Raw rows 1119718; legacy occupied bins 1098502, index-only 1109636 (+11134, +1.01356%), 1773408 binary entries changed across all 1080 samples. No collisions. Legacy rejects 11189 channel-zero rows; 55 would also be rejected by time grid, leaving 11134 recovered (8364 FA/2770 SA). Reverse erroneous shift and every retained physical coordinate matches exactly. Legacy FA11/SA23 always empty; corrected physical taxel11 contains 11706/9237 bins. Zero-based floor candidate exactly equals index-only candidate on all inspected records at this resolution; A05 synthetic boundary and other encoding issues remain valid. No accuracy/HPO impact established, no legacy checkpoint migration approved, no historical membership/file attribution without matching manifests. Single aggregate chunk timings descriptive only. No original held-out feature inspection or evaluation.
+
+Both trusted original raw displacement files contain 2700 trials (100/class), combined 5400 and 200/class match full encoded label counts exactly; distinct SHA256 recorded in report. Raw schema experiment_name, letter, repetition, perturbation, timestamp, taxel_data, robot_state_data; current encoding discards acquisition identifiers. No verified raw-to-encoded row mapping, recording-group independence, or actual metadata-value analysis; no raw sensor values inspected. Preserve immutable source provenance and group metadata in future encodings.
+
+Proposed D22 unified half-open floor time grid, N=ceil(T/dt), fixed dt/horizon N*dt including partial final observation bin, crop finite late events with accounting, reject invalid negative/nonfinite timestamps, explicit origin and binary collision policy. D23 preserve explicit delayed_output (None or positive window <=N), consistent classification across train/validation/inference, earlier history retained, legacy 0 handling explicit. D24 source-to-encoded provenance with original file hashes/row IDs and acquisition metadata, group-aware splits only after recording protocol/independent-unit review and explicit approval; keep current stratified baseline and no silent resplit/test tuning. D18–D21 already approved; D22–D24 pending. P2e initial measurements complete, request closure and P2f authorization; group-scope review may carry forward as pre-reference gate, not evidence of real leakage. P2f includes feature-map/preprocessing identity and safe legacy checkpoint compatibility. All production code and data unchanged.

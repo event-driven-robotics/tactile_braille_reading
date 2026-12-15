@@ -44,7 +44,7 @@ ALLOWED={
     "utils/train_snn.py","utils/classification_metrics.py",
     "scripts/tests/test_event_data_contract.py","scripts/tests/test_data_pipeline.py",
     "scripts/tests/test_nni_training_hpo.py","scripts/tests/test_saturating_linear_decay.py",
-    "scripts/monitor_controlled_rsnn.py",
+    "scripts/monitor_controlled_rsnn.py","utils/event_transform.py",
 }
 
 def legacy_module():
@@ -151,6 +151,11 @@ def prepare(source,folder,chunk):
         expected_hash={"train":"cbd30562ad7b465519c940297b8983b3e881b692fcdc7860ef75e20cbce77b8b",
                        "validation":"778d5195d405503aafea20cdaee1f31a4a0b42dac9ab188e36094f7ba9f93073"}[name]
         assert membership_hash==expected_hash,"P2g ordered membership mismatch"
+        expected_legacy={"train":"8e189d8a2fc667962b2e00c4775d4e76ef681722ab25ffa99c6fdaa8fea9dfd0",
+                         "validation":"94f1c84ff661b8242b84e5529d31e22fe6413e1cfbe53287e8012d9bf80aefe8"}[name]
+        expected_labels={"train":"cd9566edc3f4b0b8adc659dcf2facad0a4c2940337135d434a54ee77af3cddb9",
+                         "validation":"00de0a04284428be16483a5ebd98cdd2a5c29da02019449f564b6165e304de77"}[name]
+        assert sha(old)==expected_legacy and sha(y)==expected_labels, "P2g tensor identity mismatch"
         report["splits"][name]=dict(source_row_ids=membership.tolist(),ordered_membership_sha256=membership_hash,
             legacy_hash=sha(old),corrected_hash=sha(new),labels_hash=sha(y),
             legacy_occupied=expected_old,corrected_occupied=expected_new,
@@ -214,7 +219,10 @@ def main():
     p.output.parent.mkdir(parents=True,exist_ok=True)
     with p.output.open("x") as f: f.write('{"status":"RUNNING"}\n')
     report=dict(status="RUNNING",legacy=L0,head=git("rev-parse","HEAD"),
-        harness_sha256=file_hash(Path(__file__)),args={**vars(p),"output":str(p.output),"trusted_encoded":str(p.trusted_encoded)},
+        harness_sha256=file_hash(Path(__file__)),
+        imported_harness_sha256={s:file_hash(Path(__file__).parent/s) for s in
+            ("rsnn_noise_probe.py","rsnn_realistic_profile.py","rsnn_data_impact_probe.py",
+             "rsnn_learning_precision_probe.py","rsnn_noise_replay.py","rsnn_index_probe.py")},args={**vars(p),"output":str(p.output),"trusted_encoded":str(p.trusted_encoded)},
         python=sys.version,torch=str(torch.__version__),numpy=np.__version__,platform=platform.platform(),
         gpu_before=gpu_status() if device.type=="cuda" else None,
         tf32=torch.backends.cuda.matmul.allow_tf32,matmul_precision=torch.get_float32_matmul_precision(),

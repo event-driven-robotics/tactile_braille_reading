@@ -1335,8 +1335,19 @@ def run_training(
         repetition_started_at = utc_now()
         begin_repetition(params, rng_run_seed, repetition, split_seed=configured_split_seed,
                          explicit_seed=seeds[repetition] if repetition_seeds is not None else None)
-        logger.info('Repetition training seed: %d; realized split seed: %d',
-                    params['repetition_seed'], params['split_seed'])
+        if repetition_seeds is not None:
+            # Retain external callback/global seed compatibility. The actual
+            # initialization, sampler, noise and metrics use private streams.
+            rep_seed = seeds[repetition]
+            random.seed(rep_seed)
+            np.random.seed(rep_seed)
+            torch.manual_seed(rep_seed)
+            if torch.cuda.is_available():
+                torch.cuda.manual_seed_all(rep_seed)
+            logger.info('Repetition training seed: %d; fixed split seed: %d', rep_seed, split_seed)
+        else:
+            logger.info('Realized repetition RNG seed: %d; split seed: %d',
+                        params['repetition_seed'], params['split_seed'])
         logger.info(
             f"\n{'#'*20} Starting repetition {repetition + 1} of {params['repetitions']} {'#'*20}\n")
 

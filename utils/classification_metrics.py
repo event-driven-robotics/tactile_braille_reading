@@ -122,7 +122,8 @@ def runtime_metadata(params):
     """Scalar/list metadata suitable for NPZ and JSON; omit unknown NPZ values."""
     keys = ("repository_commit", "repository_dirty", "gpu_model", "split_fingerprint",
             "dataset_identifier", "preprocessing_identifier", "data_manifest_file",
-             "repetition_seed", "split_seed", "quantize_weights",
+             "repetition_seed", "split_seed", "rng_run_seed", "rng_master_seed", "rng_policy",
+             "rng_manifest_file", "evaluation_noise", "evaluation_seed", "quantize_weights",
             "linear_decay", "lower_bound", "eprop", "eprop_mode", "nb_hidden",
             "batch_size", "learning_rate", "epochs", "run_id", "data_steps", "weight_telemetry")
     return {key: params[key] for key in keys if params.get(key) is not None}

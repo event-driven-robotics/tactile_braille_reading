@@ -2,7 +2,7 @@
 
 Updated: 2026-12-15 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **none**. Current authorization: P2a–P2d closed; D01–D18 approved; P2e data loading, encoder compatibility and temporal discretization diagnostics on laptop WSL.
+Approved reference: **none**. Current authorization: P2a–P2d closed; D01–D21 approved; P2e data loading, encoder compatibility and temporal discretization diagnostics on laptop WSL.
 Read [AGENTS.md](../AGENTS.md) before proceeding. No production changes, no remote workstation jobs, no merge.
 
 ## Objective
@@ -15,7 +15,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 |---|---|---|---|
 | P0 | Approved 2026-12-11 | Branch, rules and roadmap | User approves scope and next stage |
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
-| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete; D18 zero-based indexing approved; end-to-end mapping and provenance follow-up pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
+| P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e indexing/provenance measurements complete; D18–D21 approved; actual binned-input impact and remaining policy review pending | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Blocked by P2 review | Resolve correctness discrepancies | Each proposed fix separately approved, tested and measured before/after; document scientific impact |
 | P4 | Blocked by P3 review | Approve reference R1 | User explicitly approves revision, specification, capability matrix, evidence and comparison tolerances |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute P2e zero-based feature/projection/address roundtrip and, if available, trusted dataset provenance audit on declared train/validation records only; review remaining data policies. P2f–P2g and P3 remain gated.
+**Next action:** execute P2e actual train/validation binned-input impact and trusted raw-source metadata audit, then review temporal discretization, delayed output and group-aware policy. P2f–P2g and P3 remain gated.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -381,3 +381,24 @@ cp --update=none /tmp/rsnn_p2e_index*.json /tmp/rsnn_p2e_index.zip results/rsnn_
 ```
 
 No P2f/P3 authorization or R1 approval, no production changes. P2e remains active. Prioritize historical data compatibility and D18 regression coverage before any correction or optimization.
+
+
+### P2e indexing evidence and additional policy approvals (2026-12-15)
+
+[Roundtrip and historical file evidence](rsnn_performance_p2e_index_results.md), commit 8d989c7. Both uploaded reports COMPLETE, no errors; repeated same 36 synthetic feature configurations, not independent samples. All input copies and actual hidden projection match actual loader input; all 12 zero-based mechanoreceptor cases fail physical oracle, all 12 one-based and all 12 nested zero-based sigma cases pass. Both circuit sizes and all four layer roundtrips pass reversed-address mapping and times using known writer row order; address7 overlaps hidden local10 in [6,12], protocol ambiguity carried to P2f. No arbitrary-stream decode claim.
+
+Actual file mechanoreceptor_encoded.pkl SHA256 cb2ee3e47879767e218c2f4b38ff1fb383999f0ed0d15bc08b47e22425761d02, 280212237 bytes. Declared G–L seed42 split 840 train/240 validation, all inspected IDs integer 0..11, both streams contain 0, no empty/malformed records, zero invalid under zero-based base. FA 592862 rows, ID0 8400; SA 526856 rows, ID0 2789; total 1119718, ID0 11189 (~1.00%). Legacy drops ID0 before binning and shifts other IDs, FA11/SA23 empty with full selection. Actual pre-binning source evidence, not measured tensor loss or accuracy impact. Historical runs using exact file and L0 affected, verify historical identity separately. Preserve artifacts; do not invalidate relative HPO results automatically. User confirms local raw displacement files data/100Hz/data_braille_letters_0.0.pkl and data_braille_letters_0.000125.pkl, as encoder scripts use. Other encoded files available locally. No real held-out event contents inspected.
+
+User explicitly agreed A17, A29 and dataset splitting/reproducibility recommendations; document as D19 strict input validation, D20 explicit versioned schema compatibility and canonical empty streams, D21 distinct dataset/preprocessing/ordered membership identities, fixed-seed stratified baseline and preserved source identifiers. See detailed scope in index results; temporal/window policy and group-aware independent unit not assumed approved. AGENTS update 95c54b8. No production authorization.
+
+New `scripts/research/rsnn_data_impact_probe.py`, commit 5bfa8df. Trusted local file only; declared train and validation membership, chunk16; actual L0 preprocessing observed at pre-split boundary via capture of tensors from subset (does not invoke second split or access original held-out features), independent L0 raster checked exactly per record, index-only diagnostic preserves legacy time grid, index+floor candidate uses half-open bounds and Decimal(str(seconds)) for diagnostic arithmetic. Aggregate occupied bins, channel/time rejection, collisions, changed coordinates, retained physical-coordinate equivalence and counts by feature, no raw events or membership exported. Separate raw-file metadata only: content SHA256, keys, trial/label counts and equality to encoded label counts, no original raw sensor values inspected or re-encoding. Counts do not prove source-to-trial mapping or acquisition group independence. Static review only, not executed here. Default config matches prior 3700ms/1ms G–L seed42; adjust only for known historical settings. Commands:
+
+```bash
+git pull --ff-only
+poetry run python scripts/research/rsnn_data_impact_probe.py --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl --trusted-raw data/100Hz/data_braille_letters_0.0.pkl data/100Hz/data_braille_letters_0.000125.pkl --letters G H I J K L --split-seed 42 --output /tmp/rsnn_p2e_impact.json
+zip -j /tmp/rsnn_p2e_impact.zip /tmp/rsnn_p2e_impact.json
+mkdir -p results/rsnn_performance/p2e
+cp --update=none /tmp/rsnn_p2e_impact.json /tmp/rsnn_p2e_impact.zip results/rsnn_performance/p2e/
+```
+
+No P2f/P3 or R1 approval. P2e remains active. All production code and datasets unchanged.

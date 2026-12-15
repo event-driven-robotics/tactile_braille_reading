@@ -1,0 +1,56 @@
+# P3 correction and disposition register
+
+2026-12-15 | Immutable L0: 608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7.
+P2a–P2e closed by user; D01–D24 approved. P2f active. This is a consolidated implementation/acceptance backlog, NOT authorization to change production. No R1 approved. Keep detailed evidence in the linked reports; later findings append here. Each entry must receive a documented disposition, implementation commit where applicable, matched L0 and corrected evidence, independent regression tests, and explicit review before R1. Do not equate "measured" or "policy approved" with "fixed".
+
+## Mandatory scientific corrections and contracts
+
+| Finding | Approved decision(s) | Required correction / acceptance gate |
+|---|---|---|
+| A01 | D05,D06,D08 | Copy/selected/checkpoint layers preserve threshold-noise and other model semantics; explicit nominal/noisy evaluation; trusted legacy migration. Verify fixed injected draws and roundtrip. |
+| A02 | D03,D07 | Zero noise consumes no random draws; matched forward and gradient results, document changed RNG trajectories. |
+| A03 | D11,D12 | Gate both entire local eligibility recursions using actual pre-clamp derivative, equality passes; both input/recurrent weights and both modes. |
+| A04,A27 | D09 | Saturating signed linear leak, no oscillations; zero derivative inside and at dead-zone boundary. Validate forward, BPTT, matched-input CPU/CUDA comparison. |
+| A05 | D22 | Unified half-open floor grid, ceil length, explicit final partial observation bin and fixed dt; reject negative/nonfinite, count late cropping/collisions. Both encodings and boundary-adjacent representable values. |
+| A06,A23 | D05,D07 | RNG-neutral copy; separate initialization, shuffling, training/evaluation noise and tie RNG; serialize relevant states, test cadence invariance and replay. |
+| A08 | D16 | Preserve sum over batch/time and layer multipliers for e-prop. Do not equate monitored NLL to manual gradient objective; normalization separate. |
+| A09 | D08 | Versioned safe tensor/config checkpoint; explicit trusted legacy opt-in, no automatic unsafe fallback. Actual inference and resume tests. |
+| A10 | D14 | Skip frozen gradient computation/accumulation; retain fixed weights in forward and feedback. Test all nonempty trainability combinations. |
+| A11 | D01,D02 | Gaussian std percentage of nominal threshold; scalar per layer/timestep shared over samples/neurons, independent draws across time/layers. |
+| A12 | D17 | Surrogate centered on sampled threshold, nominal positive width/amplitude (.3/nominal for Bellec, gamma for Frenkel); finite behavior at zero, tiny and negative sampled thresholds; refractory gate. |
+| A15 | D23 | E-prop full causal history, task error/gradient and classification final K; loader does not overwrite; separate BPTT full-trial default and explicit existing late-loss compatibility; full diagnostic traces. |
+| A17 | D18,D19,D20 | Strict schema, length, integer IDs, class/selection and range validation, explicit feature order, resolve all-taxel selection consistently, no silent fallback/negative wrap. |
+| A18 | D21,D24 | Dataset/preprocessing/ordered membership identities, source and trial provenance. Provenance record-only, never model input/target/weight/optimizer signal or implicit split change. Separate approval required for group-aware splits. |
+| A25 | D13 | E-prop no unnecessary autograd; preserve BPTT graph, compare gradients, optimizer, histories and memory in actual training. |
+| A28 | D18 | **Zero-based indexing end to end.** Remove undocumented subtraction for canonical zero-based FA/SA; explicit import conversion only for declared historical one-based data. Reject invalid IDs before casting/indexing. Preserve physical-to-feature mapping across ordered selection and input copies, checkpoint/export and numeric diagnostic labels. |
+| A29 | D20 | Explicit versioned encoder schema compatibility, modern FA/SA and ON/OFF rows plus historical nested sigma-delta; canonical empty (0,2) streams. Other encoding families not silently claimed supported. |
+| Dynamics extensions | D04,D10,D11,D15 | Sampled threshold soft reset, refractory suppresses next R emissions but integrates, preserve agreed operation order and detached emitted reset. Distinguish Bellec filtered eligibility, neuron-factorized Frenkel and extended reset/clamp-aware Frenkel; no chip-exact claim. |
+
+## A28/D18 dedicated acceptance checklist (all unchecked; P3)
+- [ ] Independent marker events for physical taxels 0 and last, both streams, full/reordered/subset selection; correct exact feature coordinates for each supported schema.
+- [ ] Current raw encoder outputs pass canonical loader with no index shift; declared historical one-based import converts exactly once; ambiguous/invalid base rejected. Existing one-based synthetic tests explicitly label their format, not used as canonical convention.
+- [ ] Input copies and actual network projections agree with independent physical map; class IDs, neuron indices and timestep/trial IDs zero-based.
+- [ ] Compare actual file train/validation inputs against P2e legacy and index-only oracle at 3700ms/1ms; every one of 1080 inspected samples changes, recover 11134 occupied taxel-zero bins, 1773408 changed coordinates, retained physical coordinates agree after inverse shift. Compare same exact dataset hash/split/order; no claim that these counts apply to other data/configs.
+- [ ] No implicit +1 in numeric channel/neuron diagnostic labels, no silent negative indexing. Audit downstream consumers and explicit hardware address map/inverse; human menu numbering is not a data index.
+- [ ] Persist preprocessing schema/version, channel base, ordered feature and class maps with checkpoints/artifacts. Reject mismatched maps or require explicit migration. Legacy models trained on shifted inputs must not silently run on corrected input mapping. Keep original artifacts immutable.
+- [ ] Measure relevant matched legacy/corrected validation training separately before R1; prior HPO results labeled legacy preprocessing, not automatically discarded or deemed equivalent.
+
+Evidence: [initial data cases](rsnn_performance_p2e_initial_results.md), [feature/index and actual dataset audit](rsnn_performance_p2e_index_results.md), [actual binned-input impact](rsnn_performance_p2e_impact_results.md), [delayed supervision](rsnn_performance_p2e_delayed_output_review.md). Actual encoded file SHA256 cb2ee3e47879767e218c2f4b38ff1fb383999f0ed0d15bc08b47e22425761d02. Both streams IDs 0..11. Legacy drops ID0, shifts remaining IDs and leaves final slot empty; index-only candidate recovers 11134 bins in G–L seed42 train/validation. Floor produces zero additional changes at this specific resolution. Historical run attribution requires matching file/config/revision. No accuracy impact measured.
+
+## Remaining finding dispositions to investigate/review
+
+| Finding | Owner stage | Required decision/evidence (not yet approved implementation) |
+|---|---|---|
+| A07 | P2f | Distinguish floating master, quantized codebook Q, physically active M*Q; diagonal structural zeros even binary. Actual export/telemetry and downstream consumer checks. |
+| A13 | P2f | Inference saved config/CLI conflicts, class/feature identity, batch capacity, dtype/device, warm start vs exact continuation. |
+| A14 | P2f/P2g | Epoch batch-mean vs sample-weighted reporting and debug axes/quantized projection; do not silently change objective. |
+| A16 | P2g/review | HPO test completeness gating; no real held-out tuning or evaluation in diagnostics. Separate user-approved protocol decision, not automatic HPO redesign. |
+| A19 | P2f | Nonfinite/failing evaluation batch must not silently report subset accuracy; test all metric modes and finite checks. |
+| A20 | P2f | Precision support, effective codebook levels, accumulator precision, optimizer eps/underflow; no automatic reduced precision. |
+| A21 | P3/P4 | Update stale docs/defaults/capability labels and tests to approved semantics; no unrelated behavioral changes. |
+| A22 | P5+ | Avoid redundant histories/softmax/allocations only after R1, preserve all outputs and gradients; profile first. |
+| A24 | P2g/review | Legacy early stop exact window semantics; coordinate other branch and user, no unapproved redesign. |
+| A26 | P2f | Predictions and exported activity must identify same noise realization or explicitly distinguish; refractory and e-prop output metadata; full diagnostic recording. |
+| Hardware clock address7 overlap | P2f/review | Explicit protocol mapping vs array indices; do not assume address-only decoder or change external convention without specification. |
+
+Crosswalk evidence: [original finding register](rsnn_performance_p1_audit.md), [roadmap](rsnn_performance_plan.md), P2b noise replay and profiles, P2c W1/W23, P2d W1/paper/train/copy RNG reports. For each item carry unresolved combinations to P3/P4 review; no exhaustive correctness claim. Additional discovered defects must append to this register rather than disappear in experiment notes.

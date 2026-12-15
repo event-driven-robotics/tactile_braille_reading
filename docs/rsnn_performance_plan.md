@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute P2g.1 realistic FP32 legacy training/validation epoch baselines, starting with BPTT linear CPU/CUDA; then review remaining modes, synchronized profiles, A14/A26 runtime baselines and A16/A24 policies. P3 remains gated.
+**Next action:** execute remaining P2g.1 realistic FP32 legacy epoch baselines (exponential BPTT, Bellec, Frenkel; CPU/CUDA sequentially). Linear BPTT accepted as initial descriptive baseline. Then review phase profiling, A14/A26 runtime checks and A16/A24 policies. P3 remains gated.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -535,3 +535,25 @@ cp --update=none /tmp/rsnn_p2g_bptt_linear_cpu.json /tmp/rsnn_p2g_bptt_linear_cu
 ```
 
 P2g remaining: synchronized phase/kernel profiling; A14 actual partial-batch training log and pre-update projection; A26 non-forking/intervening RNG discrimination; A16 synthetic HPO test-gating and A24 early-stop behavior review. See protocol. No real test evaluation, production edits or R1.
+
+
+### P2g.1 realistic linear BPTT results (2026-12-15)
+
+[Accepted baseline report](rsnn_performance_p2g_bptt_linear_results.md), commit 5cf47f1. User requested document and continue if accepted. Uploaded ZIP directly inspected, integrity and hashes recorded. Both COMPLETE, two epochs x seven updates/device, no errors, finite final masters. Exact matching dataset hash, train/validation ordered unique/disjoint membership, FP32 tensors, labels, occupied bins and initial master/Q hashes. Native CPU/CUDA total wall246.123/236.095s (1.04247x ratio), optimization239.340/206.349s, validation6.638/29.445s (CUDA4.43565x slower). CUDA epoch peak allocated375.132/375.787MiB, reserved484MiB both. Single trajectories, no statistical speedup claim. Epoch1 Q hashes match all three matrices despite different master hashes; epoch2 Q differ. CPU RNG differs after epoch1, batch order not recorded, do not attribute exclusively to numerical precision. CPU validation26.0417% both epochs, selects second on tie; CUDA26.0417/25.9722%, selects first. A14 actual runtime classification batch-mean vs sample-weighted online NLL discrepancy confirmed (CPU epoch2 9.610910 vs10.038220, CUDA10.817369 vs11.213289); debug axis/projection targeted baseline still needed. All prior policies remain mandatory; no production edits or R1 approval.
+
+Next runs use unchanged harness, same data/weights/configuration except learning mode and its required decay; native e-prop graph, no automatic fallback. One mode/device per process, sequential laptop WSL. Commands:
+
+```bash
+git pull --ff-only
+mkdir -p results/rsnn_performance/p2g
+for mode in bptt_exponential bellec frenkel; do
+    for dev in cpu cuda:0; do
+        tag=${dev%%:*}
+        poetry run python scripts/research/rsnn_realistic_profile.py --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl --device "$dev" --mode "$mode" --epochs 2 --output "/tmp/rsnn_p2g_${mode}_${tag}.json"
+    done
+done
+zip -j /tmp/rsnn_p2g_remaining_modes.zip /tmp/rsnn_p2g_{bptt_exponential,bellec,frenkel}_{cpu,cuda}.json
+cp --update=none /tmp/rsnn_p2g_{bptt_exponential,bellec,frenkel}_{cpu,cuda}.json /tmp/rsnn_p2g_remaining_modes.zip results/rsnn_performance/p2g/
+```
+
+If a configuration fails, retain its ERROR JSON and console error; do not silently reduce workload or disable autograd. No real held-out evaluation. P2g remains active; P3 separately gated.

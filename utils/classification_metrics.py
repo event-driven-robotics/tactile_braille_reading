@@ -151,7 +151,7 @@ def runtime_metadata(params):
              "repetition_seed", "split_seed", "rng_run_seed", "rng_master_seed", "rng_policy",
              "rng_manifest_file", "evaluation_noise", "evaluation_seed", "quantize_weights",
             "linear_decay", "lower_bound", "eprop", "eprop_mode", "nb_hidden",
-            "delayed_output", "eprop_delayed_output", "eligibility_variant",
+            "delayed_output", "eprop_delayed_output", "eligibility_variant", "effective_supervision_steps",
             "batch_size", "learning_rate", "epochs", "run_id", "data_steps", "weight_telemetry")
     return {key: params[key] for key in keys if params.get(key) is not None}
 
@@ -262,7 +262,9 @@ def epoch_jsonl_writer(path, params, repetition, seed=None):
         pass
 
     def append(record):
-        line = json.dumps(json_safe({**metadata, **record}), allow_nan=False)
+        realized = {k: params[k] for k in ("delayed_output", "eligibility_variant", "effective_supervision_steps")
+                    if params.get(k) is not None}
+        line = json.dumps(json_safe({**metadata, **realized, **record}), allow_nan=False)
         with path.open("a", encoding="utf-8") as handle:
             handle.write(line + "\n")
             handle.flush()

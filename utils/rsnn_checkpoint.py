@@ -225,11 +225,24 @@ def _validate(checkpoint):
         raise TypeError("Expected a validated selected-model checkpoint")
     m = checkpoint.metadata
     if (type(m) is not dict or set(m) != {"format", "scientific_contract", "integrity_policy",
-            "kind", "repetition", "split_fingerprint", "split_seed", "config", "weight_sha256"}
+            "kind", "repetition", "split_fingerprint", "split_seed", "config", "weight_sha256", "origin"}
             or m["format"] != FORMAT or m["scientific_contract"] != SCIENTIFIC_CONTRACT
             or m["integrity_policy"] != POLICY or m["kind"] != "selected-model"):
         raise ValueError("Unknown or incompatible checkpoint schema")
     _positive_int(m["repetition"], "one-based source repetition")
+    origin = m["origin"]
+    if (type(origin) is not dict or set(origin) != {"run_id", "repository_commit", "repository_dirty", "migration"}
+            or (origin["run_id"] is not None and type(origin["run_id"]) is not str)
+            or (origin["repository_commit"] is not None and
+                (type(origin["repository_commit"]) is not str or len(origin["repository_commit"]) != 40
+                 or any(c not in "0123456789abcdef" for c in origin["repository_commit"])))
+            or (origin["repository_dirty"] is not None and type(origin["repository_dirty"]) is not bool)):
+        raise ValueError("Invalid source provenance")
+    migration = origin["migration"]
+    if migration is not None and (
+            type(migration) is not dict or set(migration) != {"legacy_sha256", "parameters_sha256", "manifest_sha256"}
+            or not all(_hex(v) for v in migration.values())):
+        raise ValueError("Invalid trusted legacy migration provenance")
     if not _hex(m["split_fingerprint"], "ordered-source-membership-v2:"):
         raise ValueError("Missing source split identity")
     if type(m["split_seed"]) is not int or not 0 <= m["split_seed"] < 2**32:
@@ -246,7 +259,7 @@ def _validate(checkpoint):
     return checkpoint
 
 
-def capture_model(layers, params, repetition):
+def capture_model(layers, params, repetition, *, migration=None):
     """Capture selected model metadata immediately for its own repetition."""
     config = scientific_config(params)
     tensors = _validate_layers(layers, config)
@@ -255,7 +268,9 @@ def capture_model(layers, params, repetition):
     m = dict(format=FORMAT, scientific_contract=SCIENTIFIC_CONTRACT,
              integrity_policy=POLICY, kind="selected-model", repetition=repetition,
              split_fingerprint=params.get("split_fingerprint"), split_seed=params.get("split_seed"),
-             config=config, weight_sha256=_weight_hashes(weights))
+             config=config, weight_sha256=_weight_hashes(weights),
+             origin=dict(run_id=params.get("run_id"), repository_commit=params.get("repository_commit"),
+                         repository_dirty=params.get("repository_dirty"), migration=migration))
     return _validate(ModelCheckpoint(m, weights))
 
 
@@ -339,6 +354,7 @@ def write_import_manifest(path, checkpoint, source_path, mode):
     record = dict(mode=mode, source_path=str(source_path), exact_continuation=False,
                   source_metadata_sha256=_identity(checkpoint.metadata),
                   source_repetition=checkpoint.metadata["repetition"],
+                  source_origin=checkpoint.metadata["origin"],
                   source_split_seed=checkpoint.metadata["split_seed"],
                   source_split_fingerprint=checkpoint.metadata["split_fingerprint"],
                   source_weight_sha256=checkpoint.metadata["weight_sha256"])

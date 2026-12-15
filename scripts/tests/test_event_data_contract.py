@@ -252,3 +252,39 @@ def test_actual_producer_schema_and_raw_mapping(tmp_path,layout,silent):
     before=target.read_bytes()
     with pytest.raises(FileExistsError): save_encoded_output(out,target)
     assert target.read_bytes()==before
+
+
+@pytest.mark.parametrize("layout",LAYOUTS)
+@pytest.mark.parametrize("time,bin_id",[(np.nextafter(.003,0.),0),(.003,1),
+    (np.nextafter(.003,1.),1),(np.nextafter(.010,0.),3),(.010,None),
+    (np.nextafter(.010,1.),None)])
+def test_individual_boundary_markers(tmp_path,layout,time,bin_id):
+    # A single marker avoids collision masking a wrong boundary decision.
+    p=payload(layout)
+    if layout=="on-off-nested":
+        p["events"]=[[[[time],[]],[[],[]],[[],[]]] for _ in LABELS]
+    else:
+        p[KEYS[layout][0]]=[np.array([[time,0]]) for _ in LABELS]
+        p[KEYS[layout][1]]=[np.empty((0,2)) for _ in LABELS]
+    cfg=config(layout)
+    train,*_=load(tmp_path,p,cfg)
+    expected=torch.zeros(4,6,dtype=torch.float64)
+    if bin_id is not None: expected[bin_id,0]=1
+    torch.testing.assert_close(train.tensors[0],expected.expand(len(train),-1,-1),rtol=0,atol=0)
+
+
+@pytest.mark.parametrize("duration,dt,steps",[(8,1,8),(9,1,9),(3501,1,3501),(3700,3,1234)])
+def test_exact_simulation_length(tmp_path,duration,dt,steps):
+    p=payload("fa-sa-rows"); cfg=config("fa-sa-rows")
+    cfg.update(max_time=duration,time_bin_size=dt)
+    train,*_=load(tmp_path,p,cfg)
+    assert train.tensors[0].shape[1]==cfg["data_steps"]==steps
+    assert cfg["preprocessing"]["simulation_horizon_ms"]==steps*dt
+
+
+def test_malformed_excluded_class_is_not_silently_ignored(tmp_path):
+    p=payload("fa-sa-rows")
+    p["letter"][0]="X"
+    p["fa_spikes"][0]=np.array([[.001,-1.]])
+    with pytest.raises(ValueError,match="source row 0"):
+        load(tmp_path,p,config("fa-sa-rows"))

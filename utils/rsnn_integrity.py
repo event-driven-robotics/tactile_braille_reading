@@ -53,6 +53,15 @@ def check_masters(layers, params, *, training):
         if w.dtype != dtype:
             raise ValueError(f"{name}: dtype {w.dtype} contradicts configured {dtype}; no implicit conversion")
     finite_tensors(named, "model masters")
+    for i,layer in enumerate(layers):
+        for key in ("alpha","beta","spike_threshold","weight_variance","gamma"):
+            value = getattr(layer,key,None)
+            if value is not None and not math.isfinite(float(value)):
+                raise FloatingPointError(f"Non-finite layer {i} configuration: {key}")
+    for key in ("lower_bound","beta_mem","beta_mem_rec","readout_bias"):
+        value = params.get(key)
+        if value is not None and not math.isfinite(float(value)):
+            raise FloatingPointError(f"Non-finite forward configuration: {key}")
 
 
 def check_batch(x, y, params, layers, *, training):
@@ -79,6 +88,10 @@ def check_activity(out, recs, x, params, layers):
         raise ValueError("Activity history shapes disagree")
     if layers and (out.shape[-1] != layers[1].ff_weights.shape[0] or recs[0].shape[-1] != layers[0].ff_weights.shape[0]):
         raise ValueError("Activity neuron count contradicts model")
+    if len(recs) == 5 and (recs[3].shape != recs[0].shape or recs[4].shape != out.shape):
+        raise ValueError("Synaptic history shape mismatch")
+    if len(recs) not in (3,5):
+        raise ValueError("Unexpected activity history count")
     named = [("readout",out)] + [(f"history {i}",t) for i,t in enumerate(recs)]
     for i, layer in enumerate(layers):
         for attr in ("threshold_rec", "ref_per_tensor"):

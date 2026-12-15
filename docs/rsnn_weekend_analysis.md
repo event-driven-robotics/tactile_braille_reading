@@ -194,3 +194,8 @@ The synthetic end-to-end report regression exercises real generated
 campaign CSVs, sample and confusion summaries, PNG/PDF figure generation,
 checksums and rejection of inconsistent source means. Actual report
 execution on the preserved workstation data remains to be verified.
+
+
+## Supplementary analysis (A01–A04)
+
+See [the supplementary findings and local invocation](rsnn_weekend_extended_findings.md). The CPU-only generator consumes the complete sample-enabled derived campaign, writes a new sibling report with robustness frontiers, learning dynamics, gradient projections and effective/master weight movement, and leaves the existing scientific report unchanged. All interpretation is exploratory pending the indexing audit.

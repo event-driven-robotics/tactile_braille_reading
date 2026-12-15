@@ -396,3 +396,8 @@ Plotly HTML absent; static report complete. Report CI
 passed. Scientific report generation/verification milestone complete;
 preserved-path full campaign replay and indexing impact still open.
 No new training, objective or deployment selection authorized.
+
+
+### R07A-W supplementary analysis — 2026-12-15
+
+User approved A01–A04 on the existing campaign, with A05 semantic sample difficulty deferred to the indexing audit and A06 formal stopping-policy replay coordinated separately. Added [supplementary analysis and findings](rsnn_weekend_extended_findings.md), CPU-only generator, helper regression tests and source/output checksums. Original report and training code unchanged. Four helper tests passed locally in the analysis environment; executed on original and replay derived tables (15 supplementary CSVs identical, 4 PNG/PDF pairs). All 12 replay CSVs and summary JSON byte-identical to original; local preserved-path invocation and original archive payloads not independently verified. Cell035 LR=.03 L1=.015 L2=.02: final81.34%/203.66 spikes, worst seed78.61%, worst recorded class-seed51.67% (highest grid), p95 278.05 spikes, peak drop .23 pp. Cell030 final81.48%/194.17, worst seed74.44%, worst class-seed22.50%, p95 275.10, peak drop3.29 pp. 131/360 repetitions lose >=5 pp, 77 select epoch30. Late input L2 projection -.163 vs -.079 and input effective turnover .267 vs .281 for cell035 vs030. No causal mechanism or definitive configuration selection established. One split, three seeds, recorded indexing unresolved. Repository CI and operator-local supplement execution pending.

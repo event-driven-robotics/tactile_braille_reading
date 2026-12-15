@@ -1,4 +1,4 @@
-# P3 D18–D22/D24: real-data validation passed, regression evidence incomplete
+# P3 D18–D22/D24: real-data and regression validation passed
 
 2026-12-15. Archive rsnn_p3_data.zip SHA256 5b6cdcea401001b1e54d1bd1d1edc593a15b5fa6ab38fb2594eb4b2d14f9f7cb, directly inspected, ZIP integrity OK. Members SHA256:
 - rsnn_p3_data_tests.txt 200c8304697aa23c3656c80bf2a748a64741fbfaeddb78c842db50e3fddee693
@@ -34,5 +34,18 @@ Four complete arms, seven updates each, all final master weights finite. Initial
 
 CUDA peak allocated 472.664/472.652 MiB shifted/canonical. Actual validation all 240 samples, all readout scores zero, full ties, loss ln(6) to FP32 accuracy. Chance accuracy not convergence; online silence reduction not proof of improved classification. Preserve corrected physical representation; revisit trainability in P4, no hyperparameter change or extra HPO/early stop work. Loader time sums selected chunks CPU .415329 ->2.229754s, CUDA-host .468759 ->2.390524s. Different interception and additional hashing/validation/manifest work; descriptive only. Sequential single epoch arms, no speedup claim.
 
-## Regression blocker
+## Original regression blocker (resolved by retry below)
 Dedicated log explicitly says ERROR: file or directory not found: scripts/tests/test_event_data_contract.py; collected 0 items. Full suite reports 228 passed in 13.44s (same count as previous D09 suite), does not establish new tests ran, no HEAD or file identity in logs. Remote test file directly fetched at both research/rsnn-performance and exact measured JSON commit e44f7ad07d4c93fa394f8a009bc6aa9cc8382056; blob SHA c51e5de194153c8f4bf7df178a21531fc2436152. Local absence cause unknown, do not assume failed scientific test or successful new suite. Verify checkout/worktree file, restore only missing tracked path if appropriate, rerun dedicated and full suite with HEAD, blob, status, collection and exit codes captured; no need to rerun expensive real-data arms if production/harness unchanged. Preserve original archive and separate retry logs. No new production changes in this review. Data package remains pending acceptance; D09 accepted, D28 gate remains, HPO/early stopping deferred. 
+
+
+## Regression retry and acceptance recommendation (2026-12-15)
+
+Archive rsnn_p3_data_tests_retry.zip directly inspected, ZIP integrity OK, SHA256 e280c68feaae7e5f0800ddf13a7ae39fb226ede50f5cf9fae2ad5fbc5579681e. Members:
+- rsnn_p3_data_tests_retry.txt b817fad6a49d9bf8268f542f92750793df42936aad6899407a52e362b40ffe03
+- rsnn_p3_data_full_suite_retry.txt fe7c148e15859ed84e3bb5b677a39d95e21cda53bede5de696b30326156042ba
+
+Both logs identify HEAD 5b02acef28f58ca5d34dbad2e9430279d92c0f90, with no short-status output. Dedicated log records test blob c51e5de194153c8f4bf7df178a21531fc2436152, exactly matching repository file at original measured HEAD e44f7ad07d4c93fa394f8a009bc6aa9cc8382056. GitHub commit comparison confirms retry is three commits ahead, zero behind, with only docs/rsnn_performance_p3_correction_register.md, docs/rsnn_performance_p3_data_results.md and docs/rsnn_performance_plan.md changed. No production, test or harness difference. Original real-data numerical evidence therefore remains applicable; no repeat needed.
+
+Dedicated 100 passed in 6.42s (95 new contract tests plus 5 existing pipeline tests); full suite 323 passed in 9.87s, exactly 95 more than previous 228-test D09 baseline. No failures or skips reported; full suite includes actual CUDA D09 and existing NNI integration tests. Dedicated coverage: 36 physical marker/copy/projection cases, two explicit historical one-based imports, three aggregate boundary tests, six invalid events, six invalid selections, ten invalid contracts, one explicit empty-row compatibility test, one ordered identity and record-only metadata test, four actual NNI producer cases including silence, 18 individually isolated adjacent boundary markers, four exact simulation lengths, one malformed excluded-class test and three historical nested containers. Existing five pipeline cases verify stratified splits and sample-weighted accuracy. All pass. The original missing-file cause is still unknown; blocker resolved without production changes.
+
+Recommendation: accept D18–D22/D24 for implemented scope, with prior measured caveats. Dedicated producer tests exercise NNI FA/SA and sigma-delta, not end-to-end execution of every historical standalone encoder; historical notebooks and hardware address protocol not migrated. Real-data validation covers only audited G–L dataset, 1ms resolution, seed42 train/validation; no new grouping or held-out evaluation. One-epoch validation remains silent/chance in both arms; no converged learning benefit claimed. D28 temporary checkpoint compatibility gate and D31 artifact consumers remain pending, as documented; D23 delayed-output unchanged. No new scientific decision, production edit or R1 approval. User acceptance required before next package D01–D04/D10–D11.

@@ -63,3 +63,13 @@ Crosswalk evidence: [original finding register](rsnn_performance_p1_audit.md), [
 - [ ] Re-run D09 and relevant mathematical/gradient oracles in FP32, compare with FP64; specify tolerances prospectively, do not demand bitwise equivalence across dtype.
 - [ ] Establish matched FP32 L0 and corrected FP32 realistic profiles; keep FP64 legacy measurements. Separate precision change from optimization speed claims.
 - [ ] Review FP16 rejection/mixed-precision support, wide accumulation, nonfinite master checks, TF32 and quantizer working precision explicitly. No change approved beyond FP32 standard direction.
+
+
+## P2f monitoring and persistence evidence additions (2026-12-15)
+
+[P2f monitoring results and pending decisions D26–D31](rsnn_performance_p2f_monitoring_results.md), commit 3e0282d; [checkpoint results](rsnn_performance_p2f_checkpoint_results.md), commit 6cefe82. All new acceptance tasks below remain unchecked and pending policy approval, not authorization for P3.
+- [ ] A07: confirm deployment receives active masked matrix and explicit connectivity, distinguish master/codebook/active telemetry and denominator; diagonal-only change leaves active connectivity exact.
+- [ ] A19: all metric modes reject injected missing batch and NaN activity; finite checks detect quantization-masked NaN masters incl frozen, invalid gradients/state, and reject partial artifacts as valid accuracy. Distinguish legitimately undefined diagnostic values. FP16 native training failure policy explicit.
+- [ ] A13/A28: strict ordered feature/class identity, config coherence and finite weights, reconstruct batch-size-dependent runtime state, explicit precision conversion and trusted import only; inference/warm start and optional continuation distinguished.
+- [ ] A14: actual training-log baseline and corrected partial-batch reporting; time-axis count then sample mean, pre-update quantized output projection, explicitly aggregate batch-dependent regularizers without changing learning objective.
+- [ ] A26: all12 expected-eval/trace pairs matched in measured setup because RNG is restored; not proof of general separate-pass consistency. Obtain discriminating legacy non-forking/intervening RNG baseline before correction. Same-realization predictions/scores/full trace and tie policy; distinguish probabilities from spikes. Actual legacy circuit exporter emits 384 fictitious output events per e-prop sample in 64x6 test, reject probability export and retain valid hidden spike export. Preserve refractory history when applicable; no imaginary readout spikes or hardware clock-address redesign.

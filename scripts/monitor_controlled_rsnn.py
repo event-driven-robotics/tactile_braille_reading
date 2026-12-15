@@ -405,11 +405,18 @@ def discover_non_grid(run):
                             records[key] = merge_epoch(records.get(key, {}), record, issues, f"{trial}/{key[0]}/{key[1]}")
                     except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as exc:
                         issues.append(f"{trial}/{p.name}: {exc}")
+            failures = sorted(folder.glob("failed_rep_*.json"))
+            failed_reps = set()
+            for failure in failures:
+                status = json.loads(failure.read_text())
+                failed_reps.add(int(status["repetition"]) + 1)
+                issues.append(f"{trial}/{failure.name}: {status.get('stage')}: {status.get('error')}")
             budget = params.get("epochs")
             for row in records.values():
+                row["repetition_failed"] = row.get("repetition") in failed_reps
                 row.update(trial_id=trial, gpu=None, learning_rate=params.get("learning_rate"), reg_neurons=params.get("reg_neurons"))
             rows.extend(records.values())
-            conditions.append({"trial_id":trial, "status":"FINAL_SUMMARY_PRESENT" if summary else "UNKNOWN", "planned_epochs":budget*len(seeds) if budget is not None and seeds else None,
+            conditions.append({"trial_id":trial, "status":"FAILED" if failures else ("FINAL_SUMMARY_PRESENT" if summary else "UNKNOWN"), "planned_epochs":budget*len(seeds) if budget is not None and seeds else None,
                                "completed_epochs":len(records), "seeds":seeds, "parameters":params,
                                "split_seed":summary.get("split_seed",params.get("split_seed"))})
         except (OSError, ValueError, KeyError, TypeError) as exc:

@@ -16,7 +16,7 @@ import sys
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from utils.rsnn_checkpoint import DTYPES, capture_model, save_model_checkpoint
+from utils.rsnn_checkpoint import DTYPES, capture_model, save_model_checkpoint, require_source_success
 from utils.data_loader import _identity
 
 # Identical scientific source: accepted D25/D27, followed only by docs.
@@ -45,8 +45,7 @@ def convert(legacy, results, output, expected_sha256, *, trust_legacy_pickle=Fal
     params, manifest = json.loads(p_bytes), json.loads(m_bytes)
     if params.get("repository_commit") not in CERTIFIED or params.get("repository_dirty") is not False:
         raise ValueError("No certified clean D25/D27 source revision; do not guess historical mapping")
-    if (results / f"failed_rep_{rep-1}.json").exists():
-        raise ValueError("Source repetition has a failure marker")
+    require_source_success(results)
     p = manifest["preprocessing"]
     if manifest.get("preprocessing_identifier") != _identity(p):
         raise ValueError("Source preprocessing fingerprint mismatch")

@@ -1,5 +1,6 @@
 """Tiny real CPU training runs: optimizer, validation and checkpoint contracts."""
 from pathlib import Path
+import copy
 
 import numpy as np
 import pytest
@@ -180,6 +181,26 @@ def test_real_training_and_checkpoint_roundtrip(mode, bits, cpu_loaders, monkeyp
     )
     assert sum(map(len, true)) == sum(map(len, predicted)) == len(test_set)
     assert final_accuracy == pytest.approx(np.mean(np.concatenate(true) == np.concatenate(predicted)))
+
+    # Matched new training from the same master tensors. The checkpoint route
+    # must start a fresh Adamax/RNG schedule, not continue selected-epoch state.
+    warm_params = copy.deepcopy(params)
+    warm_params.update(epochs=1, rng_master_seed=987)
+    baseline_params = copy.deepcopy(warm_params)
+    baseline_params.pop("preprocessing")
+    baseline_params.pop("preprocessing_identifier")
+    warm = training.build_and_train(warm_params, train_set, test_set,
+                                    resume_weights=selected_checkpoint, ds_validation=val_set)
+    baseline = training.build_and_train(baseline_params, train_set, test_set,
+                                        resume_weights=loaded_weights, ds_validation=val_set)
+    np.testing.assert_array_equal(warm[0], baseline[0])
+    np.testing.assert_array_equal(warm[1], baseline[1])
+    for key in loaded_weights:
+        np.testing.assert_array_equal(warm[4][key], loaded_weights[key])
+        np.testing.assert_array_equal(baseline[4][key], loaded_weights[key])
+        np.testing.assert_array_equal(training.save_weights(warm[2])[key],
+                                      training.save_weights(baseline[2])[key])
+    assert warm_params["rng_training_state"] == baseline_params["rng_training_state"]
 
 
 

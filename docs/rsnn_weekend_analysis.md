@@ -128,3 +128,69 @@ settings and canonical identities. Copy and verify before removing any
 temporary data; keep an independent backup on institutional storage if
 available. No large experiment outputs or test metrics in Git. This is
 a storage convention, not a change to the default training runner.
+
+
+## Generate the self-contained scientific Markdown report
+
+The local combined analysis is the numerical source of truth; the
+[exploratory findings note](rsnn_weekend_findings.md) is a dated human
+interpretation, not an automatically regenerated output. To reproduce
+the assessment from the persistent analysis tables, use the separate
+report generator (no need to rerun the original archive analysis).
+
+From an analysis checkout containing scripts/report_rsnn_campaign.py:
+
+```bash
+workon pytorch
+ROOT="$HOME/code/tactile_braille_reading"
+DEST="$ROOT/results/research/rsnn_weekend_20261211"
+(cd "$DEST" && sha256sum -c SHA256SUMS --quiet)
+OUT="$DEST/scientific_report_$(date +%Y%m%d_%H%M%S)"
+python scripts/report_rsnn_campaign.py \
+    --analysis "$DEST/analysis" --output "$OUT"
+(cd "$OUT" && sha256sum -c SHA256SUMS --quiet)
+(cd "$OUT" && zip -r "$OUT.zip" .)
+echo "Markdown report: $OUT/report.md"
+echo "Report bundle: $OUT.zip"
+```
+
+Open report.md in VS Code Markdown Preview. Keep its tables/ and figures/
+directories alongside it, or use the ZIP to move the self-contained bundle.
+PNG previews are embedded with relative links; corresponding PDF figures
+are saved for reuse. Optional Plotly generates standalone offline HTML.
+Dependencies: existing Python 3.11+, pandas, NumPy, Matplotlib; Plotly
+optional. No GPU or training dependency needed for report execution.
+--aggregate-only explicitly omits sample diagnostics; --no-plots skips
+figures (not recommended for the final report). Output must not exist and
+must be outside the source analysis directory; use a new versioned folder
+for each regeneration. Original SHA256SUMS covers the initial preservation
+snapshot; the new report has its own checksum manifest.
+
+The generator recomputes 120 condition summaries and both Pareto frontiers
+from the repetition-level table, compares them with the published results,
+checks curve/phase identities, counts and selected epoch, sample phase
+means and emitted spike sums, and keeps bridge rows separate. It does not
+independently revalidate original archive bytes; use the full campaign
+analyzer with --campaign-dir for that. It records source CSV/summary hashes,
+training pin, report code revision and stage metadata.
+
+Report sections and supporting tables: validation/coverage and scheduler
+timing, balanced LR/L1/L2 marginal means, matched single-factor effects
+(with signs/counts/SD), conditional L1 changes by seed, adjacent-level
+two-factor interactions, selected/final Pareto and tolerance tables,
+historical reference comparison, candidate learning curves and hidden/output
+spikes, gradient norms/ratios/alignment, scalar losses and quantized weight
+movement, class/sample efficiency tails and fractional confusion, persistent
+difficult samples, and hardware bridge phase/epoch differences. Dynamic
+assessment references measured results, not hardcoded accuracy or spike
+values from chat. The reference factor tuple and report candidate rule
+(highest selected mean accuracy; higher efficiency on ties) are explicit.
+Report tables retain full numeric precision, whereas Markdown is rounded.
+No new training, checkpoint policy or acceptable accuracy sacrifice is
+approved. The final report is still exploratory under recorded indexing
+semantics until the separate indexing audit is resolved; no silent remap.
+
+The synthetic end-to-end report regression exercises real generated
+campaign CSVs, sample and confusion summaries, PNG/PDF figure generation,
+checksums and rejection of inconsistent source means. Actual report
+execution on the preserved workstation data remains to be verified.

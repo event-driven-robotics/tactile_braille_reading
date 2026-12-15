@@ -27,6 +27,7 @@ Author: Simon F. Muller-Cleve
 Date: January 15, 2026
 """
 
+import copy
 import logging
 import os
 import resource
@@ -45,6 +46,7 @@ from .neuron_models import (feedforward_layer, recurrent_layer, ste_fn,
                             normalize_quantization_bits, quantize_weight)
 from .snn import compute_winning_neuron, expand_input_copies, run_snn
 from .validate_snn import compute_classification_accuracy
+from .rsnn_rng import RNGStreams, VERSION as RNG_VERSION, master_seed, rng_scope, evaluation_params
 from .weight_telemetry import WeightTelemetry
 from .classification_metrics import (ClassificationMetrics, append_history,
                                      classification_window, expected_correctness, epoch_record)
@@ -493,39 +495,44 @@ def build_and_train(
 
     # Spiking network
     # recurrent layer
-    rec_layer = recurrent_layer(batch_size=params["batch_size"],
-                                nb_inputs=nb_inputs,
-                                nb_neurons=nb_hidden,
-                                fwd_weight_scale=fwd_weight_scale,
-                                rec_weight_scale=rec_weight_scale,
-                                alpha=alpha,
-                                beta=beta_rec,
-                                weight_variance = params["threshold_noise_std"],
-                                eprop=params["eprop"],
-                                linear_decay=params["linear_decay"],
-                                device=params["device"],
-                                dtype=params["dtype_torch"],
-                                ref_per=params["ref_per_timesteps"],
-                                gamma=params["gamma"],
-                                spike_threshold=params["spike_threshold"],
-                                soft_reset=params["soft_reset"])
-
-    # readout layer
-    ff_layer = feedforward_layer(batch_size=params["batch_size"],
-                                 nb_inputs=nb_hidden,
-                                 nb_neurons=nb_outputs,
-                                 fwd_weight_scale=fwd_weight_scale,
-                                 alpha=alpha,
-                                 beta=beta,
-                                 weight_variance = params["threshold_noise_std"],
-                                 eprop=params["eprop"],
-                                 linear_decay=params["linear_decay"],
-                                 device=params["device"],
-                                 dtype=params["dtype_torch"],
-                                 ref_per=params["ref_per_timesteps"],
-                                 gamma=params["gamma"],
-                                 spike_threshold=params["spike_threshold"],
-                                 soft_reset=params["soft_reset"])
+    params["rng_master_seed"] = master_seed(params)
+    params["rng_policy"] = RNG_VERSION
+    initialization = RNGStreams(params["rng_master_seed"])
+    with rng_scope(initialization=initialization.generator("initialization", params["device"])):
+        rec_layer = recurrent_layer(batch_size=params["batch_size"],
+                                    nb_inputs=nb_inputs,
+                                    nb_neurons=nb_hidden,
+                                    fwd_weight_scale=fwd_weight_scale,
+                                    rec_weight_scale=rec_weight_scale,
+                                    alpha=alpha,
+                                    beta=beta_rec,
+                                    weight_variance = params["threshold_noise_std"],
+                                    eprop=params["eprop"],
+                                    linear_decay=params["linear_decay"],
+                                    device=params["device"],
+                                    dtype=params["dtype_torch"],
+                                    ref_per=params["ref_per_timesteps"],
+                                    gamma=params["gamma"],
+                                    spike_threshold=params["spike_threshold"],
+                                    soft_reset=params["soft_reset"])
+    
+        # readout layer
+        ff_layer = feedforward_layer(batch_size=params["batch_size"],
+                                     nb_inputs=nb_hidden,
+                                     nb_neurons=nb_outputs,
+                                     fwd_weight_scale=fwd_weight_scale,
+                                     alpha=alpha,
+                                     beta=beta,
+                                     weight_variance = params["threshold_noise_std"],
+                                     eprop=params["eprop"],
+                                     linear_decay=params["linear_decay"],
+                                     device=params["device"],
+                                     dtype=params["dtype_torch"],
+                                     ref_per=params["ref_per_timesteps"],
+                                     gamma=params["gamma"],
+                                     spike_threshold=params["spike_threshold"],
+                                     soft_reset=params["soft_reset"])
+    params["rng_initialization_state"] = initialization.state_dict()
 
     layers = [rec_layer, ff_layer]
 
@@ -779,8 +786,13 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     log_softmax_fn = nn.LogSoftmax(dim=1)
     loss_fn = nn.NLLLoss()  # The negative log likelihood loss function
 
+    params["rng_master_seed"] = master_seed(params)
+    params["rng_policy"] = RNG_VERSION
+    training_rng = RNGStreams(params["rng_master_seed"])
+    shuffle_generator = training_rng.generator("shuffle")
+    noise_generator = training_rng.generator("training_noise")
     generator = DataLoader(dataset=dataset, batch_size=params["batch_size"], pin_memory=True,
-                           shuffle=True, num_workers=4)
+                           shuffle=True, num_workers=4, generator=shuffle_generator)
 
     # The optimization loop
     train_eval_interval = params.get("train_eval_interval", 1)
@@ -836,8 +848,9 @@ def train(params: dict, dataset: TensorDataset, layers: list,
 
             optimizer.zero_grad()
 
-            spk_rec_readout, recs = run_snn(
-                inputs=x_local, layers=layers, params=params)
+            with rng_scope(noise=noise_generator, noise_enabled=True):
+                spk_rec_readout, recs = run_snn(
+                    inputs=x_local, layers=layers, params=params)
 
             # average_spike_output[count_epoch] = torch.mean(
             #     torch.sum(spk_rec_readout, 1))
@@ -1103,13 +1116,9 @@ def train(params: dict, dataset: TensorDataset, layers: list,
         train_eval_seconds = 0.0
         if evaluate_train:
             started = time.perf_counter()
-            device = torch.device(params["device"])
-            rng_devices = ([device.index if device.index is not None else torch.cuda.current_device()]
-                           if device.type == "cuda" else [])
-            with torch.random.fork_rng(devices=rng_devices):
-                train_epoch_accuracy, _, _ = compute_classification_accuracy(
-                    dataset=dataset, layers=layers, params=params,
-                    diagnostics=train_epoch_metrics, return_predictions=False)
+            train_epoch_accuracy, _, _ = compute_classification_accuracy(
+                dataset=dataset, layers=layers, params=evaluation_params(params, "train_epoch"),
+                diagnostics=train_epoch_metrics, return_predictions=False)
             train_eval_seconds = time.perf_counter() - started
         if metric_history is not None:
             # Explicit NaNs preserve epoch alignment, never substitute online
@@ -1133,11 +1142,11 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             validation_metrics = {} if metric_history is not None else None
             if validation_metrics is not None or params.get("evaluation_metric") == "expected_accuracy":
                 selection_acc_per_epoch, _, _ = compute_classification_accuracy(
-                    dataset=dataset_validation, layers=layers, params=params,
+                    dataset=dataset_validation, layers=layers, params=evaluation_params(params, "selection"),
                     diagnostics=validation_metrics, return_predictions=False)
             else:
                 selection_acc_per_epoch, _, _ = compute_classification_accuracy(
-                    dataset=dataset_validation, layers=layers, params=params)
+                    dataset=dataset_validation, layers=layers, params=evaluation_params(params, "selection"))
             if validation_metrics is not None:
                 append_history(metric_history, {
                     'loss_validation_classification': validation_metrics.pop('loss_classification')
@@ -1229,6 +1238,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     best_acc_layers = copy_layers(layers)
                 break
 
+    params["rng_training_state"] = training_rng.state_dict()
     return loss_hist_epochs, accs_hist_epochs, best_acc_layers
 
 
@@ -1702,116 +1712,29 @@ def load_weights_from_model(model_path: str, map_location="cpu") -> dict:
 
 
 def copy_layers(layers: list) -> list:
+    """D05: independent scientific snapshots without invoking constructors.
+
+    Preserve the full layer configuration (including absolute noise std and
+    trainability flags). Copy master tensors as fresh leaves, never retain
+    gradients or graph history. Runtime refractory state starts empty.
+    No generator is advanced; training RNG is owned by the run, not layers.
     """
-    Create deep copies of layer objects by recreating them with copied weights.
-
-    This function manually copies spiking neural network layer objects to avoid deepcopy
-    issues with PyTorch tensors that have gradients attached. It creates new layer instances
-    with the same architecture and copies over the learned weights (detached from the
-    computational graph).
-
-    Parameters
-    ----------
-    layers : list
-        List of [recurrent_layer, feedforward_layer] objects to copy
-        These should be instances of the recurrent_layer and feedforward_layer classes
-
-    Returns
-    -------
-    list
-        New list [new_recurrent_layer, new_feedforward_layer] with:
-        - Same architecture (nb_inputs, nb_neurons, etc.) as original layers
-        - Copied weights (detached and cloned to break gradient connections)
-        - Fresh computational graph (no gradient history)
-
-    Notes
-    -----
-    **Why Not Use copy.deepcopy():**
-    - PyTorch tensors with gradients attached cause issues with deepcopy
-    - Computational graph references can lead to memory leaks
-    - Manual recreation ensures clean separation between original and copy
-
-    **Attributes Copied:**
-    For recurrent_layer:
-    - ff_weights: input-to-hidden weights [hidden_neurons, input_features]
-    - rec_weights: recurrent weights [hidden_neurons, hidden_neurons]
-
-    For feedforward_layer:
-    - ff_weights: hidden-to-output weights [output_neurons, hidden_neurons]
-
-    **Attributes Preserved:**
-    - batch_size, nb_inputs, nb_neurons: layer dimensions
-    - fwd_scale, rec_scale: weight initialization scales
-    - alpha, beta: neuron dynamics parameters
-    - ref_per: refractory period settings
-
-    **Use Case:**
-    - Save best model during training without affecting ongoing optimization
-    - Store multiple model checkpoints at different epochs
-    - Compare different models with same architecture but different weights
-
-    **Detach vs Clone:**
-    - .detach(): removes tensor from computational graph (no gradients)
-    - .clone(): creates new tensor with copied data
-    - Together: creates independent copy safe for long-term storage
-
-    Examples
-    --------
-    >>> # During training loop
-    >>> if test_acc > best_test_acc:
-    ...     best_test_acc = test_acc
-    ...     best_layers = copy_layers(layers)  # Save best model
-    >>> # Later, load best model for evaluation
-    >>> layers = best_layers
-    >>> test_accuracy = evaluate(layers, test_data)
-
-    See Also
-    --------
-    recurrent_layer : Recurrent spiking layer class
-    feedforward_layer : Feedforward spiking layer class
-    """
-    rec_layer, ff_layer = layers
-
-    # Create new recurrent layer instance
-    new_rec_layer = recurrent_layer(
-        batch_size=rec_layer.batch_size,
-        nb_inputs=rec_layer.nb_inputs,
-        nb_neurons=rec_layer.nb_neurons,
-        fwd_weight_scale=rec_layer.fwd_weight_scale,
-        rec_weight_scale=rec_layer.rec_weight_scale,
-        alpha=rec_layer.alpha,
-        beta=rec_layer.beta,
-        eprop=rec_layer.eprop,
-        linear_decay=rec_layer.linear_decay,
-        device=rec_layer.device,
-        dtype=rec_layer.dtype,
-        ref_per=rec_layer.ref_per,
-        gamma=rec_layer.gamma,
-        spike_threshold=rec_layer.spike_threshold,
-        soft_reset=getattr(rec_layer, "soft_reset", False)
-    )
-    # Copy weights (detached and cloned to break gradient connection)
-    new_rec_layer.ff_weights.data = rec_layer.ff_weights.data.detach().clone()
-    new_rec_layer.rec_weights.data = rec_layer.rec_weights.data.detach().clone()
-
-    # Create new feedforward layer instance
-    new_ff_layer = feedforward_layer(
-        batch_size=ff_layer.batch_size,
-        nb_inputs=ff_layer.nb_inputs,
-        nb_neurons=ff_layer.nb_neurons,
-        fwd_weight_scale=ff_layer.fwd_weight_scale,
-        alpha=ff_layer.alpha,
-        beta=ff_layer.beta,
-        eprop=ff_layer.eprop,
-        linear_decay=ff_layer.linear_decay,
-        device=ff_layer.device,
-        dtype=ff_layer.dtype,
-        ref_per=ff_layer.ref_per,
-        gamma=ff_layer.gamma,
-        spike_threshold=ff_layer.spike_threshold,
-        soft_reset=getattr(ff_layer, "soft_reset", False)
-    )
-    # Copy weights (detached and cloned)
-    new_ff_layer.ff_weights.data = ff_layer.ff_weights.data.detach().clone()
-
-    return [new_rec_layer, new_ff_layer]
+    if len(layers) != 2 or not isinstance(layers[0], recurrent_layer) or not isinstance(layers[1], feedforward_layer):
+        raise ValueError("Expected recurrent and feedforward RSNN layers.")
+    result = []
+    for layer in layers:
+        clone = object.__new__(type(layer))
+        for name, value in vars(layer).items():
+            if name in ("ff_weights", "rec_weights"):
+                setattr(clone, name, value.detach().clone().requires_grad_(value.requires_grad))
+            elif name == "ref_per_tensor":
+                setattr(clone, name, torch.zeros_like(value))
+            elif name == "refractory_rec":
+                setattr(clone, name, None)
+            elif torch.is_tensor(value):
+                raise ValueError(f"Unclassified layer tensor in scientific copy: {name}")
+            else:
+                setattr(clone, name, copy.deepcopy(value))
+        clone.refractory_rec = None
+        result.append(clone)
+    return result

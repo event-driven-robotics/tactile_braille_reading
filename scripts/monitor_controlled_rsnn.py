@@ -45,7 +45,7 @@ METRICS = {
      for field in ("master_relative_l2_change","master_mean_abs_change","effective_changed_fraction","effective_mean_abs_change")}
 PROVENANCE_FIELDS = {
     "metrics_schema_version", "loss_objective_version", "score_type", "evaluation_metric",
-    "class_labels", "classification_window_steps", "training_accuracy_aggregation",
+    "class_labels", "classification_window_steps", "effective_supervision_steps", "eligibility_variant", "training_accuracy_aggregation",
     "training_loss_aggregation", "validation_loss_aggregation", "train_eval_interval",
     "reg_spikes_coefficient", "reg_neurons_coefficient", "eprop", "eprop_mode",
     "nb_hidden", "batch_size", "learning_rate", "nb_epochs", "random_tie_breaking",
@@ -345,7 +345,7 @@ PARAM_FIELDS = {
     "dataset_identifier", "preprocessing_identifier", "data_manifest_file",
     "preprocessing", "split_source_rows", "encoding_import", "event_counts", "record_provenance",
     "rng_run_seed", "rng_master_seed", "rng_policy", "rng_manifest_file",
-    "evaluation_noise", "evaluation_seed", "run_id", "timestamp", "repetition_seeds", "weight_telemetry",
+    "evaluation_noise", "evaluation_seed", "eprop_delayed_output", "delayed_output", "eligibility_variant", "run_id", "timestamp", "repetition_seeds", "weight_telemetry",
 }
 
 

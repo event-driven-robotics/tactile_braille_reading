@@ -288,3 +288,15 @@ def test_malformed_excluded_class_is_not_silently_ignored(tmp_path):
     p["fa_spikes"][0]=np.array([[.001,-1.]])
     with pytest.raises(ValueError,match="source row 0"):
         load(tmp_path,p,config("fa-sa-rows"))
+
+
+@pytest.mark.parametrize("kind",["list","dataframe","mapping"])
+def test_historical_nested_container_formats(tmp_path,kind):
+    p=payload("on-off-nested",versioned=False)
+    if kind=="list": p=[dict(letter=l,events=e) for l,e in zip(p["letter"],p["events"])]
+    if kind=="dataframe": p=pd.DataFrame(p)
+    cfg=config("on-off-nested")
+    train,*_=load(tmp_path,p,cfg)
+    expected=torch.zeros(4,6,dtype=torch.float64)
+    expected[0,0]=expected[1,4]=expected[2,1]=expected[3,5]=1
+    torch.testing.assert_close(train.tensors[0],expected.expand(len(train),-1,-1),rtol=0,atol=0)

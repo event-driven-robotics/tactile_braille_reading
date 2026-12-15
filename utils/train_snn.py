@@ -38,7 +38,10 @@ from collections.abc import Callable
 from typing import cast
 import numpy as np
 import torch
-import torch.nn as nn
+
+from .rsnn_integrity import (POLICY, require_precision, check_masters, check_batch,
+    check_activity, check_update_inputs, check_optimizer, temporal_sum, probability_softmax,
+    require_accuracy)import torch.nn as nn
 from torch.utils.data import DataLoader, RandomSampler, TensorDataset
 from tqdm import tqdm
 
@@ -173,7 +176,9 @@ def hidden_spike_regularizers(hidden_spikes: torch.Tensor) -> tuple[torch.Tensor
     Normalizing before squaring removes the quadratic batch-size dependence.
     Both quantities retain gradients and use the full recorded sequence.
     """
-    spike_counts = hidden_spikes.sum(dim=1)
+    spike_counts = temporal_sum(hidden_spikes)
+    if not spike_counts.is_floating_point():
+        spike_counts = spike_counts.to(torch.float64)
     return spike_counts.mean(), spike_counts.mean(dim=0).square().mean()
 
 
@@ -423,6 +428,8 @@ def build_and_train(
     feedforward_layer : Feedforward spiking layer class
     """
 
+    require_precision(params, training=True)
+    params['numerical_integrity_policy'] = POLICY
     _validate_eprop_decay_mode(params)
 
     # Num of spiking neurons used to encode each channel
@@ -777,6 +784,11 @@ def train(params: dict, dataset: TensorDataset, layers: list,
         ("rec_rec_weights", layers[0].rec_weights),
         ("out_weights", layers[1].ff_weights),
     ]
+    params.setdefault('dtype_torch', all_weights[0][1].dtype)
+    check_masters(layers, params, training=True)
+    params['numerical_integrity_policy'] = POLICY
+    if len(dataset) == 0:
+        raise ValueError('Empty training dataset')
     weights = [weight for _, weight in all_weights if weight.requires_grad]
     if len(weights) == 0:
         frozen = ", ".join(name for name, _ in all_weights)
@@ -860,11 +872,14 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             x_local, y_local = x_local.to(
                 params['device']), y_local.to(params['device'])
 
+            check_batch(x_local, y_local, params, layers, training=True)
             optimizer.zero_grad()
 
             with rng_scope(noise=noise_generator, noise_enabled=True), torch.set_grad_enabled(not params['eprop']):
                 spk_rec_readout, recs = run_snn(
                     inputs=x_local, layers=layers, params=params)
+
+            check_activity(spk_rec_readout, recs, x_local, params, layers)
 
             # average_spike_output[count_epoch] = torch.mean(
             #     torch.sum(spk_rec_readout, 1))
@@ -885,10 +900,10 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     mem_rec_hidden, spk_rec_hidden, mem_rec_readout = recs[:3]
                     # For classification, use time-resolved class probabilities
                     # derived from the readout membrane state.
-                    yo = torch.softmax(mem_rec_readout, dim=2)
+                    yo = probability_softmax(mem_rec_readout)
     
                     # The loss depends only on scores, never on a sampled winner.
-                    class_scores = classification_window(yo, params.get("delayed_output")).sum(dim=1)
+                    class_scores = temporal_sum(classification_window(yo, params.get("delayed_output")))
     
                     w_in_math: torch.Tensor
                     w_rec_math: torch.Tensor
@@ -941,8 +956,8 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                         spike_regularization_loss = neuron_regularization_loss = loss_val.new_zeros(())
                         spike_count_l1 = mean_neuron_spike_count_l2 = loss_val.new_full((), float('nan'))
             else:
-                class_scores = classification_window(
-                    spk_rec_readout, params.get("delayed_output")).sum(dim=1)
+                class_scores = temporal_sum(classification_window(
+                    spk_rec_readout, params.get("delayed_output")))
                 log_p_y = log_softmax_fn(class_scores)
 
                 # Regularize hidden spike counts over the full sequence.
@@ -970,17 +985,10 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             else:
                 batch_correctness = expected_correctness(class_scores.detach(), y_local)
 
-            if params.get('strict_training', False):
-                if not torch.isfinite(loss_val).all() or any(
-                    weight.grad is None or not torch.isfinite(weight.grad).all()
-                    for weight in weights
-                ):
-                    raise FloatingPointError('Non-finite loss or missing/non-finite gradient in HPO trial.')
+            check_update_inputs(loss_val, class_scores, all_weights, optimizer)
             optimizer.step()
-            if params.get('strict_training', False) and any(
-                not torch.isfinite(weight).all() for weight in weights
-            ):
-                raise FloatingPointError('Non-finite weight after HPO optimizer update.')
+            check_masters(layers, params, training=True)
+            check_optimizer(optimizer)
 
             # --- Granular DEBUG logging for gradients and optimizer ---
             if params.get('debug', False):
@@ -1108,9 +1116,13 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             # if not params["eprop"]:
             # del log_p_y, reg_loss
         optimization_seconds = time.perf_counter() - optimization_started
+        if epoch_samples == 0 or epoch_samples != len(dataset):
+            raise RuntimeError('Incomplete training epoch')
         mean_loss_per_epoch = np.mean(loss_hist_batches)
+        if not np.isfinite(mean_loss_per_epoch):
+            raise FloatingPointError('Non-finite epoch loss')
         loss_hist_epochs.append(mean_loss_per_epoch)
-        online_accuracy = online_correctness_sum / epoch_samples
+        online_accuracy = require_accuracy(online_correctness_sum / epoch_samples, 'online training')
         online_summary = {}
         if online_metrics is not None:
             components = torch.stack(loss_components).mean(0).cpu().tolist()
@@ -1164,6 +1176,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             else:
                 selection_acc_per_epoch, _, _ = compute_classification_accuracy(
                     dataset=dataset_validation, layers=layers, params=evaluation_params(params, "selection"))
+            require_accuracy(selection_acc_per_epoch, 'validation selection')
             if validation_metrics is not None:
                 append_history(metric_history, {
                     'loss_validation_classification': validation_metrics.pop('loss_classification')

@@ -551,7 +551,8 @@ class feedforward_layer:
 
         mem_rec = []
         spk_rec = []
-        syn_rec = []
+        syn_rec = [] if return_syn else None
+        synaptic_finite_flags = [] if not return_syn and self.use_synapse else None
         integrity_flags = []
         refractory_rec = [] if self.ref_per is not None and self.ref_per > 0 else None
         threshold_rec = [] if return_syn else None
@@ -620,7 +621,13 @@ class feedforward_layer:
                                                     (raw_drive, mthr, new_mem)]).all())
             mem_rec.append(membrane_drive)
             spk_rec.append(out)
-            syn_rec.append(syn_drive)
+            if syn_rec is not None:
+                syn_rec.append(syn_drive)
+            elif synaptic_finite_flags is not None:
+                # Preserve the synaptic-history integrity check without
+                # retaining the full tensor or synchronizing on every step.
+                with torch.no_grad():
+                    synaptic_finite_flags.append(torch.isfinite(syn_drive).all())
             if refractory_rec is not None:
                 refractory_rec.append(refractory_mask)
 
@@ -629,10 +636,18 @@ class feedforward_layer:
         # Now we merge the recorded membrane potentials into a single tensor
         mem_rec = torch.stack(mem_rec, dim=1)
         spk_rec = torch.stack(spk_rec, dim=1)
-        syn_rec = torch.stack(syn_rec, dim=1)
+        if syn_rec is not None:
+            syn_rec = torch.stack(syn_rec, dim=1)
         if not bool(torch.stack(integrity_flags).all()):
             raise FloatingPointError('Non-finite pre-clamp, threshold difference or reset state')
-        finite_tensors([('synaptic history', syn_rec)], 'neuron dynamics')
+        if syn_rec is not None:
+            finite_tensors([('synaptic history', syn_rec)], 'neuron dynamics')
+        elif synaptic_finite_flags is None:
+            # Unfiltered feedforward synaptic drive is exactly the used
+            # input prefix; no history copy or per-step reduction is needed.
+            finite_tensors([('synaptic history', input_activity[:, :nb_steps])], 'neuron dynamics')
+        elif not bool(torch.stack(synaptic_finite_flags).all()):
+            raise FloatingPointError('neuron dynamics: non-finite synaptic history')
         self.refractory_rec = (
             torch.stack(refractory_rec, dim=1)
             if refractory_rec is not None else None
@@ -934,7 +949,8 @@ class recurrent_layer:
 
         mem_rec = []
         spk_rec = []
-        syn_rec = []
+        syn_rec = [] if return_syn else None
+        synaptic_finite_flags = [] if not return_syn else None
         integrity_flags = []
         refractory_rec = [] if self.ref_per is not None and self.ref_per > 0 else None
         # Same-forward histories for manual local eligibility. No BPTT graph changes.
@@ -1012,7 +1028,13 @@ class recurrent_layer:
                                                     (raw_drive, mthr, new_mem)]).all())
             mem_rec.append(membrane_drive)
             spk_rec.append(out)
-            syn_rec.append(syn_drive)
+            if syn_rec is not None:
+                syn_rec.append(syn_drive)
+            elif synaptic_finite_flags is not None:
+                # Preserve the synaptic-history integrity check without
+                # retaining the full tensor or synchronizing on every step.
+                with torch.no_grad():
+                    synaptic_finite_flags.append(torch.isfinite(syn_drive).all())
             if refractory_rec is not None:
                 refractory_rec.append(refractory_mask)
 
@@ -1021,10 +1043,14 @@ class recurrent_layer:
         # Now we merge the recorded membrane potentials into a single tensor
         mem_rec = torch.stack(mem_rec, dim=1)
         spk_rec = torch.stack(spk_rec, dim=1)
-        syn_rec = torch.stack(syn_rec, dim=1)
+        if syn_rec is not None:
+            syn_rec = torch.stack(syn_rec, dim=1)
         if not bool(torch.stack(integrity_flags).all()):
             raise FloatingPointError('Non-finite pre-clamp, threshold difference or reset state')
-        finite_tensors([('synaptic history', syn_rec)], 'neuron dynamics')
+        if syn_rec is not None:
+            finite_tensors([('synaptic history', syn_rec)], 'neuron dynamics')
+        elif not bool(torch.stack(synaptic_finite_flags).all()):
+            raise FloatingPointError('neuron dynamics: non-finite synaptic history')
         self.refractory_rec = (
             torch.stack(refractory_rec, dim=1)
             if refractory_rec is not None else None

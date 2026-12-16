@@ -22,7 +22,8 @@ def connectivity(layers, bits):
         if key == "rec_rec_weights":
             if w.ndim != 2 or w.shape[0] != w.shape[1]:
                 raise ValueError("Recurrent master must be square")
-            mask.fill_diagonal_(False)
+            if not getattr(layers[0], 'allow_autapses', False):
+                mask.fill_diagonal_(False)
         result["master_"+key] = w.cpu().numpy().copy()
         result["quantized_"+key] = q.detach().cpu().numpy().copy()
         result["active_"+key] = (q * mask).detach().cpu().numpy().copy()
@@ -32,7 +33,10 @@ def connectivity(layers, bits):
 
 def save_connectivity(path, layers, params, repetition):
     config = scientific_config(params)
-    metadata = dict(schema="rsnn-connectivity-v1", repetition=repetition,
+    if config["allow_autapses"] != getattr(layers[0], "allow_autapses", False):
+        raise ValueError("Connectivity autapse policy contradicts layer")
+    metadata = dict(schema="rsnn-connectivity-v2", repetition=repetition,
+                    allow_autapses=config["allow_autapses"],
                     representation="master/quantized/active/mask",
                     index_convention="zero-based receiver,sender",
                     quantize_weights=config["quantize_weights"],
@@ -51,8 +55,12 @@ def load_active_connectivity(path):
     from .data_loader import _identity
     with np.load(path, allow_pickle=False) as data:
         meta = json.loads(data["metadata_json"].item())
-        if meta.get("schema") != "rsnn-connectivity-v1":
-            raise ValueError("Unknown connectivity schema")
+        if meta.get("schema") == "rsnn-connectivity-v1" and "allow_autapses" not in meta:
+            allow_autapses = False
+        elif meta.get("schema") == "rsnn-connectivity-v2" and type(meta.get("allow_autapses")) is bool:
+            allow_autapses = meta["allow_autapses"]
+        else:
+            raise ValueError("Unknown or invalid connectivity topology schema")
         if _identity(meta["preprocessing"]) != meta["preprocessing_identifier"]:
             raise ValueError("Connectivity mapping fingerprint mismatch")
         if set(data.files) != {"metadata_json"} | {prefix+k for k in KEYS for prefix in ("master_", "quantized_", "active_", "mask_")}:
@@ -71,7 +79,8 @@ def load_active_connectivity(path):
             if k == "rec_rec_weights":
                 if w.shape[0] != w.shape[1]:
                     raise ValueError("Nonsquare recurrent connectivity")
-                np.fill_diagonal(expected, False)
+                if not allow_autapses:
+                    np.fill_diagonal(expected, False)
             if not np.array_equal(m, expected) or not np.array_equal(a, q*m):
                 raise ValueError("Invalid active connectivity/mask")
             if meta["master_sha256"][k] != sha256(w.tobytes()).hexdigest():

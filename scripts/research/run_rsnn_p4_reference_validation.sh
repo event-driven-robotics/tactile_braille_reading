@@ -150,7 +150,7 @@ for stage in "${STAGES[@]}"; do
     done
 done
 # Recheck immutable scientific source at the end, not just at launch.
-args=(--stage preflight --output "$OUT/manifest_end.json" --devices "${DEVICES[@]}" --repeats "$REPEATS")
+args=(--stage preflight --output "$OUT/manifest_end.json" --baseline-manifest "$OUT/manifest.json" --devices "${DEVICES[@]}" --repeats "$REPEATS")
 if [[ -n "$ENCODED" ]]; then args+=(--trusted-encoded "$ENCODED"); fi
 poetry run python "$PROBE" "${args[@]}" 2>&1 | tee "$OUT/99_source_recheck.log"
 echo "Requested W0-W2 pilot stages completed. No R1 promotion."

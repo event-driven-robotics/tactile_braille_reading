@@ -861,6 +861,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
         # if e > nb_epochs/2:
         #     lr = lr * 0.9
         loss_hist_batches = []
+        batch_sizes = []
         loss_components = []
         online_metrics = ClassificationMetrics(eprop=params['eprop']) if metric_history is not None else None
         # Sample-weighted online expected accuracy, without extra inference.
@@ -989,6 +990,12 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             else:
                 batch_correctness = expected_correctness(class_scores.detach(), y_local)
 
+            # D30: capture the actual pre-update quantized output projection.
+            debug_first = params.get("debug", False) and count_epoch == 0 and batch_index == 1
+            if debug_first:
+                with torch.no_grad():
+                    debug_out_weights = quantize_weight(layers[1].ff_weights.detach(), params.get("quantize_weights")).clone()
+                    debug_h2 = torch.einsum("abc,cd->abd", (spk_rec_hidden.detach(), debug_out_weights.t()))
             check_update_inputs(loss_val, class_scores, all_weights, optimizer)
             optimizer.step()
             check_masters(layers, params, training=True)
@@ -1029,10 +1036,11 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 loss_val.detach().to(torch.float64), batch_correctness.sum()
             ]).cpu().tolist()
             loss_hist_batches.append(batch_loss)
+            batch_sizes.append(len(y_local))
             online_correctness_sum += batch_expected_correct
 
             # Debug logging: Log first batch of first epoch to check predictions
-            if params['debug'] and count_epoch == 0 and batch_index == 1:
+            if debug_first:
                 # Argmax is displayed only as a deterministic debug example.
                 neuron_idc = class_scores.detach().argmax(dim=1)
                 acc_before_update = batch_expected_correct / len(y_local)
@@ -1060,7 +1068,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 # Check hidden layer
                 train_logger.debug(f"\n  Hidden layer statistics:")
                 # sum over time: [batch, neurons]
-                hidden_spike_counts = torch.sum(spk_rec_hidden, dim=0)
+                hidden_spike_counts = temporal_sum(spk_rec_hidden.detach())
                 train_logger.debug(
                     f"    Spike count distribution (mean across batch): {hidden_spike_counts.mean(dim=0).cpu().detach().numpy()}")
                 train_logger.debug(
@@ -1072,15 +1080,14 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 train_logger.debug(f"\n  Output layer statistics:")
                 train_logger.debug(f"    Weights shape: {layers[1].ff_weights.shape}")
                 train_logger.debug(
-                    f"    Weights mean per neuron: {torch.mean(layers[1].ff_weights, dim=1).detach().cpu().numpy()}")
+                    f"    Pre-update quantized weights mean per neuron: {debug_out_weights.mean(dim=1).cpu().numpy()}")
                 train_logger.debug(
-                    f"    Weights std per neuron: {torch.std(layers[1].ff_weights, dim=1).detach().cpu().numpy()}")
-                h2_sample = torch.einsum(
-                    "abc,cd->abd", (spk_rec_hidden[:min(10, len(y_local))], layers[1].ff_weights.t()))
+                    f"    Pre-update quantized weights std per neuron: {debug_out_weights.std(dim=1).cpu().numpy()}")
+                h2_sample = debug_h2[:min(10, len(y_local))]
                 train_logger.debug(
                     f"    Input current (h2) mean per output neuron: {h2_sample.mean(dim=(0,1)).detach().cpu().numpy()}")
                 train_logger.debug(
-                    f"    Number of positive weights per output: {(layers[1].ff_weights > 0).sum(dim=1).cpu().tolist()}")
+                    f"    Pre-update quantized positive weights per output: {(debug_out_weights > 0).sum(dim=1).cpu().tolist()}")
                 train_logger.debug("")
 
             # Online scores were generated before each update. Weight by sample
@@ -1122,14 +1129,22 @@ def train(params: dict, dataset: TensorDataset, layers: list,
         optimization_seconds = time.perf_counter() - optimization_started
         if epoch_samples == 0 or epoch_samples != len(dataset):
             raise RuntimeError('Incomplete training epoch')
-        mean_loss_per_epoch = np.mean(loss_hist_batches)
+        mean_loss_per_epoch = float(np.average(loss_hist_batches, weights=batch_sizes))
         if not np.isfinite(mean_loss_per_epoch):
             raise FloatingPointError('Non-finite epoch loss')
         loss_hist_epochs.append(mean_loss_per_epoch)
         online_accuracy = require_accuracy(online_correctness_sum / epoch_samples, 'online training')
         online_summary = {}
         if online_metrics is not None:
-            components = torch.stack(loss_components).mean(0).cpu().tolist()
+            component_tensor = torch.stack(loss_components)
+            sample_weights = component_tensor.new_tensor(batch_sizes)[:, None]
+            components = ((component_tensor * sample_weights).sum(0) / epoch_samples).cpu().tolist()
+            append_history(metric_history, {
+                "loss_train_legacy_mean_of_batch_means": float(np.mean(loss_hist_batches)),
+                "loss_train_classification_legacy_batch_mean": component_tensor[:, 0].mean().item(),
+                "loss_train_reg_spikes_legacy_batch_mean": component_tensor[:, 1].mean().item(),
+                "loss_train_reg_neurons_legacy_batch_mean": component_tensor[:, 2].mean().item(),
+            })
             append_history(metric_history, dict(zip([
                 'loss_train_classification', 'loss_train_reg_spikes',
                 'loss_train_reg_neurons', 'reg_train_spikes_raw', 'reg_train_neurons_raw',

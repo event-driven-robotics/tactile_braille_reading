@@ -1056,6 +1056,7 @@ if __name__ == '__main__':
                               time_step=params["time_step"], ref_per_timesteps=params["ref_per_timesteps"],
                               tau_mem=params["tau_mem"], tau_mem_rec=params["tau_mem_rec"],
                               summary_test_purpose="test_final", summary_test_accuracy=float(test_acc_value),
+                              summary_test_realization_id=f"{run_id}:rep:{rep}:test_final",
                               traces=metadata)
             results_trace_file = os.path.join(
                 results_dir, f"best_model_traces_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz")
@@ -1453,6 +1454,7 @@ if __name__ == '__main__':
                                 ),
                                 test_accuracy=test_acc,
                                 evaluation_realization_purpose="test_final",
+                                evaluation_realization_id=f"{run_id}:rep:{repetition+1}:test_final",
                                 test_accuracy_expected=test_diagnostics["accuracy_expected"],
                                 test_accuracy_discrete=test_diagnostics["accuracy_discrete"],
                                 selection_accuracy=selection_acc,

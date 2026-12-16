@@ -116,3 +116,40 @@ def test_empty_timestep_helper_still_rejected(device,cls,requested):
     layer=build(cls,device,torch.float32,0.)
     with pytest.raises(RuntimeError,match="stack"):
         layer.compute_activity(torch.zeros((2,0,2),device=device),0,return_syn=requested)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("mode,cls", [("bptt_exponential",recurrent_layer),
+                                     ("bptt_exponential",feedforward_layer),
+                                     ("frenkel",recurrent_layer)])
+@pytest.mark.parametrize("requested", [False,True])
+def test_native_training_fault_aborts_before_optimizer(device,mode,cls,requested,monkeypatch):
+    from torch.utils.data import DataLoader
+    from scripts.tests.test_rsnn_rng_contract import training_fixture, ForbiddenTest
+    from utils import train_snn as training
+    from utils import validate_snn as validation
+    p,ds,_=training_fixture(mode,device,0.,"expected_accuracy",0)
+    p.update(epochs=1,return_extended_recs=requested,validation=False)
+    def loader(*a,**kw):
+        kw.update(num_workers=0,pin_memory=False)
+        return DataLoader(*a,**kw)
+    monkeypatch.setattr(training,"DataLoader",loader)
+    monkeypatch.setattr(validation,"DataLoader",loader)
+    original=cls.compute_activity
+    injected=[]
+    def corrupt(layer,input_activity,*a,**kw):
+        assert kw["return_syn"]==requested
+        # The projection has already passed run_snn's finite check.
+        drive=input_activity.clone()
+        with torch.no_grad():
+            drive[0,2,0]=float("nan")
+        injected.append(True)
+        return original(layer,drive,*a,**kw)
+    monkeypatch.setattr(cls,"compute_activity",corrupt)
+    def forbidden_step(*args,**kwargs):
+        pytest.fail("Optimizer called after a nonfinite synaptic drive")
+    monkeypatch.setattr(torch.optim.Adamax,"step",forbidden_step)
+    with pytest.raises(FloatingPointError,match="Non-finite pre-clamp, threshold difference or reset state"):
+        training.build_and_train(params=p,ds_train=ds,ds_test=ForbiddenTest(),
+                                 ds_validation=None,metric_history={})
+    assert injected==[True]

@@ -690,7 +690,7 @@ class recurrent_layer:
     - Refractory period prevents neurons from spiking during cooldown
     """
 
-    def __init__(self, nb_inputs, nb_neurons, batch_size, fwd_weight_scale, rec_weight_scale, alpha, beta, weight_variance=None, eprop=False, linear_decay=False, device=torch.device("cuda:0"), dtype=torch.float32, ref_per=None, gamma=None, spike_threshold=1.0, soft_reset=False):
+    def __init__(self, nb_inputs, nb_neurons, batch_size, fwd_weight_scale, rec_weight_scale, alpha, beta, weight_variance=None, eprop=False, linear_decay=False, device=torch.device("cuda:0"), dtype=torch.float32, ref_per=None, gamma=None, spike_threshold=1.0, soft_reset=False, allow_autapses=False):
         """
         Initialize recurrent spiking layer.
         # DEBUG: Log device and dtype
@@ -744,6 +744,9 @@ class recurrent_layer:
         # Weight initialization
         self.fwd_weight_scale = fwd_weight_scale
         self.rec_weight_scale = rec_weight_scale
+        if type(allow_autapses) is not bool:
+            raise ValueError('allow_autapses must be a boolean')
+        self.allow_autapses = allow_autapses
 
         # Neuron dynamics parameters
         self.alpha = alpha  # Synaptic current decay
@@ -931,12 +934,13 @@ class recurrent_layer:
         threshold_rec = [] if self.eprop or return_syn else None
 
         recurrent_weights = self.rec_weights if rec_weights is None else rec_weights
-        rec_mask = 1.0 - torch.eye(
-            self.nb_neurons,
-            device=recurrent_weights.device,
-            dtype=recurrent_weights.dtype,
-        )
-        recurrent_weights = recurrent_weights * rec_mask
+        if not getattr(self, "allow_autapses", False):
+            rec_mask = 1.0 - torch.eye(
+                self.nb_neurons,
+                device=recurrent_weights.device,
+                dtype=recurrent_weights.dtype,
+            )
+            recurrent_weights = recurrent_weights * rec_mask
 
         # Compute recurrent layer activity
         for t in range(nb_steps):

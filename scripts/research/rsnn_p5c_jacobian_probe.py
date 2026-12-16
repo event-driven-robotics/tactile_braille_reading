@@ -17,6 +17,9 @@ HARNESS_BASE = "7a15ecea48aa993322709339ba1b7b9f8c05a0f1"
 PRODUCTION = ("utils/neuron_models.py","utils/snn.py","utils/train_snn.py")
 HELPERS = (a.PROBE,"scripts/research/rsnn_p4_reference_probe.py")
 ROOT = p4.ROOT
+# Explicitly approved 2026-12-16 retention of P5c as code simplification.
+RETAINED_SCREEN_SHA256 = "e9844c23c197e30b61a1fc0020f2000097b01da3456f2a782c58b97caaa72b2e"
+SCREEN_CONTROLLER_SHA256 = "506125404214dc832f2e4f22a72ae32bbd25b09d437f3bf8a03d76603889b607"
 
 def export(rev, folder):
     # Reuse the accepted blob-verifying extraction, changing only its pin
@@ -59,7 +62,7 @@ def w1_cases():
 
 def verify_targeted(folder):
     counts=a.junit_counts(folder/"targeted.xml")
-    if counts["tests"]<1 or any(counts[k] for k in ("failures","errors","skipped")):
+    if counts["tests"]!=595 or any(counts[k] for k in ("failures","errors","skipped")):
         raise AssertionError("Targeted oracle suite incomplete: "+str(counts))
     return counts
 
@@ -91,9 +94,31 @@ def main():
         if args.cpu_confirm:
             if not args.screen_report: raise ValueError("Retained screen required")
             previous=json.loads(args.screen_report.read_text())
-            if previous["status"]!="COMPLETE" or previous["disposition"] not in ("PROMISING","NO_CLEAR_BENEFIT"):
+            screen_hash=p4.file_hash(args.screen_report)
+            retained=screen_hash==RETAINED_SCREEN_SHA256
+            if previous["status"]!="COMPLETE":
+                raise ValueError("Screen incomplete")
+            old_source=scientific_source(previous["source"])
+            new_source=scientific_source(report["source"])
+            if retained:
+                if previous["disposition"]!="INCONCLUSIVE_EXTEND_TARGETED":
+                    raise ValueError("Unexpected approved retention screen disposition")
+                if old_source.pop("controller_sha256")!=SCREEN_CONTROLLER_SHA256:
+                    raise ValueError("Unexpected historical controller identity")
+                new_source.pop("controller_sha256")
+                report["retention_policy"]="user_approved_code_simplification_no_cuda_speedup_claim"
+                if args.mode is not None and args.mode!="frenkel":
+                    raise ValueError("Approved retention confirmation is CPU Frenkel only")
+                if (args.repeats,args.block_size)!=(3,5):
+                    raise ValueError("Approved retention budget is three five-update blocks")
+                args.mode="frenkel"
+            elif previous["disposition"] not in ("PROMISING","NO_CLEAR_BENEFIT"):
                 raise ValueError("Review screen before confirmation")
-            p4.require_exact(scientific_source(previous["source"]),scientific_source(report["source"]))
+            p4.require_exact(old_source,new_source)
+            if set(previous["W2"])!={"bellec","frenkel"} or any(
+                not row["exact"] or len(row["pairs"])!=3 or row["summary"]["material_runtime_regression"]
+                for row in previous["W2"].values()):
+                raise ValueError("Incomplete or regressing CUDA screen")
             if set(previous["W1"])!={"cpu","cuda:0"} or any(set(rows)!=set(w1_cases()) or not all(row["exact"] for row in rows.values()) for rows in previous["W1"].values()):
                 raise ValueError("Incomplete screen scientific evidence")
             report["targeted_tests"]=verify_targeted(args.screen_report.parent)

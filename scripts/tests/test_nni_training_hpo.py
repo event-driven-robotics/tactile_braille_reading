@@ -233,7 +233,10 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                 assert len(result_files) == 2
                 for file, repetition in zip(result_files, summary["repetitions"]):
                     with np.load(file, allow_pickle=False) as metrics:
-                        assert metrics["metrics_schema_version"] == 4
+                        assert metrics["metrics_schema_version"] == 5
+                        assert metrics["training_loss_aggregation"] == "sample_weighted_batch_objective_mean"
+                        assert metrics["classification_loss_aggregation"] == "sample_mean"
+                        assert metrics["regularizer_aggregation"] == "sample_weighted_mean_of_batch_regularizers_not_dataset_objective"
                         assert metrics["training_accuracy_aggregation"] == "online_sample_mean_expected_accuracy"
                         assert metrics["train_epoch_accuracy_expected"].shape == (2,)
                         assert metrics["train_epoch_class_sample_count"].shape == (2, 3)

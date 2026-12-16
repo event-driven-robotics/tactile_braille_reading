@@ -2,8 +2,8 @@
 
 Updated: 2026-12-16 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **none**. P3 formally closed; all 33 scientific decisions accepted with documented caveats. P4 specification authorized; proposed candidate e49821cb75b5a862a5d229a7efc80fb40e5a36eb. A16/A24 deferred. See [P3 closure and evidence index](rsnn_performance_p3_closure.md) and [P4 reference proposal](rsnn_performance_p4_reference.md).
-Read [AGENTS.md](../AGENTS.md) before proceeding. P4 specification and preparation only; no optimization, remote workstation jobs, reference promotion or merge without explicit approval.
+Approved reference: **none**. P3 formally closed; all 33 scientific decisions accepted with documented caveats. P4 specification and exact-first policy approved; compact W0–W2 harness implemented, local measurements pending; candidate e49821cb75b5a862a5d229a7efc80fb40e5a36eb. A16/A24 deferred. See [P3 closure and evidence index](rsnn_performance_p3_closure.md) and [P4 reference specification](rsnn_performance_p4_reference.md) and [initial execution protocol](rsnn_performance_p4_execution.md).
+Read [AGENTS.md](../AGENTS.md) before proceeding. P4 initial local W0–W2 validation/measurement authorized; W3–W6 deferred; no optimization, remote workstation jobs, reference promotion or merge without explicit approval.
 
 ## Objective
 
@@ -17,7 +17,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 | P1 | Initial audit closed 2026-12-11; explicit carryovers to P2 | Inventory and mathematical specification | Initial parser/implementation/test crosswalk, independent equations, intended semantics, supported combinations, unresolved questions and explicit remaining coverage tasks |
 | P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized; primitive quantization/connectivity/precision measurements complete; learning-path precision complete; D25 FP32 standard approved; checkpoint and monitoring initial measurements complete; D26–D31 approved; P2f closed; P2g complete in revised scope, P2 closed 2026-12-15 | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Closed and accepted 2026-12-16 (D01–D33) | Resolve correctness discrepancies | [Closure and evidence index](rsnn_performance_p3_closure.md); 1636 full regression tests passed at e49821c |
-| P4 | In progress — specification proposed, baseline and approval pending | Approve reference R1 | [Proposed contract](rsnn_performance_p4_reference.md); user explicitly approves source, capability scope, baseline evidence and comparison gates |
+| P4 | In progress — specification approved, W0–W2 harness committed, local baseline and reference approval pending | Approve reference R1 | [Approved scientific contract](rsnn_performance_p4_reference.md) and [execution](rsnn_performance_p4_execution.md); user explicitly approves source, capability scope, baseline evidence and comparison gates |
 | P5 | Blocked by R1 approval | Low-risk eager optimizations | One change at a time; per-change L0/reference comparison, correctness and performance evidence |
 | P6 | Blocked by P5 review | Compilation and launch reduction | Functional core, graph-break analysis, compile amortization, matched forward/backward and complete feature tests |
 | P7 | Blocked by P6 review | Specialized recurrent kernels if justified | Evidence of remaining bottleneck; compare CUDA/Triton or compiled scan only if warranted; preserve fallback |
@@ -99,7 +99,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 | ID | Revision | Status | Evidence / approval |
 |---|---|---|---|
 | L0 | 608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7 | Historical, not approved | P2a synthetic CPU/CUDA evidence recorded, including known defects |
-| R1 | Candidate e49821cb75b5a862a5d229a7efc80fb40e5a36eb | Not approved | P3 validated; P4 protocol review and fresh baseline pending |
+| R1 | Candidate e49821cb75b5a862a5d229a7efc80fb40e5a36eb | Not approved | P3 validated; P4 specification approved, fresh baseline pending |
 
 ## Decision and progress log
 
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** review the [P4 reference proposal](rsnn_performance_p4_reference.md), then prepare the pinned baseline harness and execute approved local workloads. R1 promotion and P5 require separate approval.
+**Next action:** run the [pinned compact W0–W2 local pilot](rsnn_performance_p4_execution.md) and review permanent evidence. Extend only informative/noisy arms. R1 promotion and P5 require separate approval.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -674,3 +674,8 @@ D26/D30/D31 validated: 107 dedicated, 1361 full, eight exact matched and eight p
 ### P3 closed / P4 opened — 2026-12-16
 
 User explicitly accepted D26/D30/D31 and D32 with documented caveats and confirmed D33. All 33 decisions accepted. Final source e49821c, 275 dedicated and 1636 full tests, eight exact default-off matched comparisons, sixteen enabled production cases, CPU/CUDA COMPLETE. Prior monitoring retry passed 107/1361, eight exact matched and eight production cases. [Closure and archive checksums](rsnn_performance_p3_closure.md), commit 785f615; [P4 proposed specification](rsnn_performance_p4_reference.md), commit 58a162a. Historical entries above are retained as chronological records, not current gate status. No code change, fresh baseline or R1 promotion in closure. P5–P7 remain blocked; next review workload matrix and equivalence gates, implement pinned harness, preserve evidence and obtain explicit R1 approval.
+
+
+### P4 specification approved / compact harness prepared — 2026-12-16
+
+User approved exact-first scientific reference specification and staged W0–W2 methodology, requested resource/time efficiency. Pinned scientific source remains e49821c; verified-equivalent clean checkout only (docs/new harness diff allowlist), no production or dependency edits. [Execution protocol](rsnn_performance_p4_execution.md), probe scripts/research/rsnn_p4_reference_probe.py and runner scripts/research/run_rsnn_p4_reference_validation.sh. W0 full suite once, accepted P3 production evidence reused; W1 14 targeted cases/device x2 captures x3 native updates; W2 first128 audited train-only rows, 4 modes/device, one captured diagnostic + one warmup + three measured repetitions, selective five-repeat follow-up if justified. W2 final scientific replay exact, full forward hashes captured once; no real held-out rasterization/evaluation, W3–W6 or profiler campaign. All new evidence permanent results/rsnn_performance/p4/reference/run_*/ with report/CSV/ZIP/SHA. No local runtime executed in assistant environment; user-run validation pending. No R1 promotion, optimization, HPO/early stop change or remote jobs.

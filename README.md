@@ -2,7 +2,7 @@
 
 ## RSNN scientific reference and research status
 
-On `research/rsnn-performance`, P3 scientific corrections are complete (33/33 decisions accepted, 1,636 regression tests passed at `e49821c`). P4 is closed and R1 is approved and frozen at `e49821c` (1,636 tests, 28 exact W1 and 32 exact W2 comparisons). P5.0, P5a and P5b are accepted within documented scope. P5c local coefficient reuse is awaiting exact-first validation; R1 remains unchanged.
+On `research/rsnn-performance`, P3 scientific corrections are complete (33/33 decisions accepted, 1,636 regression tests passed at `e49821c`). P4 is closed and R1 is approved and frozen at `e49821c` (1,636 tests, 28 exact W1 and 32 exact W2 comparisons). P5.0, P5a, P5b and P5c are accepted within documented scope. P5c is retained as a code simplification; P5d design review is next. R1 remains unchanged.
 
 | Read this for… | Documentation |
 |---|---|

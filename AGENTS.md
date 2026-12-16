@@ -3,7 +3,7 @@
 ## Scope and authority
 This branch investigates acceleration of the existing RSNN without loss of supported functionality or scientific validity. Read [the performance roadmap and tracker](docs/rsnn_performance_plan.md), [Developer Guide](docs/DEVELOPER_GUIDE.md), and [metric diagnostics plan](docs/rsnn_metric_diagnostics_plan.md) before working. The performance tracker is the branch-specific source of truth; historical plans are context, not authority to change other workstreams. Follow the user's latest explicit decisions.
 
-Current authorization (2026-12-16): **P3/P4 closed; R1 frozen at e49821cb75b5a862a5d229a7efc80fb40e5a36eb. P5.0–P5e.2 individually accepted within documented scope; P5e.2 clean two-batch CUDA Frenkel allocated peak reduced 19.276%, exact final replay and 1935/1935 regression passed.** Read [R1 contract](docs/rsnn_performance_p4_reference.md), [P5 plan](docs/rsnn_performance_p5_plan.md), [P5e.2 closure](docs/rsnn_performance_p5e2_protocol.md). No further individual P5e.2 runs. Cumulative P5 comparison, semantic naming audit, streaming, remote jobs, dependency changes, merge, P6/P7 and held-out use separately gated. Preserve all prior evidence and other jobs. A16/A24 deferred.
+Current authorization (2026-12-16): **P3/P4 closed; R1 frozen at e49821cb75b5a862a5d229a7efc80fb40e5a36eb. P5.0–P5e.2 individually accepted within documented scope; P5e.2 clean two-batch CUDA Frenkel allocated peak reduced 19.276%, exact final replay and 1935/1935 regression passed.** Read [R1 contract](docs/rsnn_performance_p4_reference.md), [P5 plan](docs/rsnn_performance_p5_plan.md), [P5e.2 closure](docs/rsnn_performance_p5e2_protocol.md). No further individual P5e.2 runs. Cumulative P5 comparison approved within the fixed [protocol](docs/rsnn_performance_p5_cumulative_protocol.md); no automatic extension. Semantic naming audit, streaming, remote jobs, dependency changes, merge, P6/P7 and held-out use separately gated. Preserve all prior evidence and other jobs. A16/A24 deferred.
 
 ## Legacy is not ground truth
 - Preserve the original main revision, raw data, run artifacts and observed outputs. Refer to it as L0 (legacy), never as verified correctness.
@@ -52,3 +52,8 @@ D32/D33 approved 2026-12-16; see docs/rsnn_model_conventions.md. Default topolog
 
 ## P4 initial resource budget (2026-12-16)
 Use the pinned W0–W2 runner and preserve all attempts. Full regression once; no redundant historical probes when source/scope match. W1 targeted matrix, W2 three measured pilot repeats after diagnostic and warmup, selectively extend when useful. No silent reduction of batch/steps, data substitution, weakened correctness checks or pooling dissimilar sessions. Historical P4 budget; initial W0–W2 accepted and R1 frozen. No real held-out access, larger-scale experiments, workstation jobs or optimization without separate approval. Review evidence before expanding scope.
+
+
+## Cumulative P5 assessment — approved 2026-12-16
+
+Follow the [fixed cumulative protocol](docs/rsnn_performance_p5_cumulative_protocol.md). 28 exact short pairs, 10 exact real capture pairs before clean measurements, 24 timing pairs, two clean two-copy CUDA e-prop memory pairs. 144 training executions / 264 updates, conditional W0 only. R1 frozen; no automatic extensions or acceptance. Local results pending.

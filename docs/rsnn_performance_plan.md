@@ -18,7 +18,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 | P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized; primitive quantization/connectivity/precision measurements complete; learning-path precision complete; D25 FP32 standard approved; checkpoint and monitoring initial measurements complete; D26–D31 approved; P2f closed; P2g complete in revised scope, P2 closed 2026-12-15 | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Closed and accepted 2026-12-16 (D01–D33) | Resolve correctness discrepancies | [Closure and evidence index](rsnn_performance_p3_closure.md); 1636 full regression tests passed at e49821c |
 | P4 | Closed and accepted 2026-12-16 | Freeze R1 scientific reference | [Accepted results](rsnn_performance_p4_results.md): 1636 tests, 28 exact W1 and 32 exact W2 comparisons |
-| P5 | P5.0–P5c accepted; P5d retention approved for local memory, final W0 pending; P5e source reviewed | Low-risk eager optimizations | [Plan](rsnn_performance_p5_plan.md) · [P5d evidence and final regression](rsnn_performance_p5d_protocol.md) |
+| P5 | P5.0–P5d accepted within documented scope; P5e source reviewed, implementation pending approval | Low-risk eager optimizations | [Plan](rsnn_performance_p5_plan.md) · [P5d final evidence](rsnn_performance_p5d_protocol.md) |
 | P6 | Blocked by P5 review | Compilation and launch reduction | Functional core, graph-break analysis, compile amortization, matched forward/backward and complete feature tests |
 | P7 | Blocked by P6 review | Specialized recurrent kernels if justified | Evidence of remaining bottleneck; compare CUDA/Triton or compiled scan only if warranted; preserve fallback |
 | P8 | Blocked by prior gates | End-to-end and HPO evaluation | Matched multi-seed validation, throughput, memory, full monitoring, resume, both e-prop modes, CPU/GPU regression |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute [P5d final regression only](rsnn_performance_p5d_protocol.md); review evidence before closure and any P5e implementation.
+**Next action:** review and approve the proposed P5e.1 quantized-weight reuse design in the [P5 plan](rsnn_performance_p5_plan.md). No further P5d runs.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -749,3 +749,8 @@ Reviewed archive run_20261216_164040_1sRrXz.zip, SHA256 45ca5a319ddd2569df6da335
 ### P5d retention approved / P5e source review — 2026-12-16
 
 User explicitly approved retention for measured local hidden-phase allocated-peak reduction 38565888 bytes (36.779 MiB, 19.81%), original whole-training NO_CLEAR_BENEFIT disposition retained, CPU timing non-regression unverified by approved omission. Phase archive run_20261216_165331_BXtHLd.zip, SHA256 a707a3d52cb03791a545c39d8c4a28f9dd59cda3180204354a7dfdb262312d18; two exact new and historical captures, no new timings. Final W0-only runner ca62f43 checks immutable reports, unchanged production/test sources, CUDA, and 1833/1833 full tests with zero failures/errors/skips. Local execution pending; no further timing or memory experiments. [P5d final gate](rsnn_performance_p5d_protocol.md). P5e source review distinguishes same-forward mathematical weight reuse from expanded-input reuse; latter potentially extends tile lifetime and copies=1 allocates nothing. First proposed candidate quantization-only; no production P5e edits before P5d closure and explicit approval. [P5e review](rsnn_performance_p5_plan.md).
+
+
+### P5d final closure — 2026-12-16
+
+Final archive run_20261216_170141_nQZ3Nq.zip, SHA256 bc0f91ceeb3f08cbe8372c2ece04c9022ee3248ea5a8baf26ae232b030912adf; 1833 distinct tests, all 116 new P5d tests included, zero failures/errors/skips, exit 0, clean 3fbb27a start/end and pinned evidence preflight passed. P5d accepted per user-approved local-memory rationale (36.779 MiB/19.81% hidden-phase reduction); original whole-training NO_CLEAR_BENEFIT and unverified CPU timing caveats preserved. Production pin 9e2961f; R1 frozen unchanged. [Closure evidence](rsnn_performance_p5d_protocol.md). P5e source review complete; recommend separate same-forward mathematical weight reuse proposal before conditional multi-copy expansion investigation. No P5e implementation authorized yet.

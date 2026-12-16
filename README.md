@@ -804,3 +804,8 @@ a significance test). Use --no-plots for numerical output only.
 The analysis does not read test metrics or run training. Ties, output
 silence, gradient flow and loss decomposition cannot be established from
 the saved accuracy and total loss histories alone.
+
+
+### Research branch D26/D30/D31 artifact semantics (candidate)
+
+See [the final P3 monitoring protocol](docs/rsnn_performance_p3_monitoring_protocol.md). `best_model_connectivity_*.npz` distinguishes master, unmasked quantized, physically active and mask arrays; deployment must use active matrices plus masks, not the historical `best_model_weights_*.npz` codebook export. New trace schema v2 stores same-forward scores/predictions and explicitly distinguishes readout probabilities from emitted spikes. Trace evaluation has a distinct realization ID from summary metrics. E-prop readout cannot be exported as circuit spikes. Epoch training losses are sample-size-weighted batch objectives, not a change to the optimized loss; legacy unweighted means retained. Validation evidence stays under `results/rsnn_performance/p3/monitoring/`.

@@ -87,7 +87,7 @@ def matched(device,report,folder):
         logger.setLevel(old_level)
 
 
-def production(entrypoint,mode,device,folder,report):
+def production(entrypoint,mode,device,folder,report,*,allow_autapses=False):
     folder.mkdir()
     dirs={k:folder/k for k in ("results","models","figures","logs")}
     for p in dirs.values(): p.mkdir()
@@ -95,7 +95,7 @@ def production(entrypoint,mode,device,folder,report):
     fixture(data)
     executable=([sys.executable,str(ROOT/"scripts/braille_reading_rsnn.py")] if entrypoint=="cli"
                 else [sys.executable,"-m","utils.nni_braille_reading_rsnn"])
-    eprop=mode=="bellec"
+    eprop=mode in ("bellec","frenkel")
     # Both artifact modes exercised on both entrypoints and devices. All mode
     # additionally guarantees an actual second-repetition trace is inspected.
     artifact_mode="best" if eprop else "all"
@@ -111,8 +111,12 @@ def production(entrypoint,mode,device,folder,report):
         "--evaluation-metric","expected_accuracy","--random_tie_breaking","--weight-telemetry",
     ]
     if eprop:
-        command+=["--eprop","--eprop_mode","bellec","--eprop-delayed-output","8"]
-    report.update(command=command,artifact_mode=artifact_mode)
+        command+=["--eprop","--eprop_mode",mode,"--eprop-delayed-output","8"]
+    elif mode=="bptt_linear":
+        command+=["--linear_decay"]
+    if allow_autapses:
+        command+=["--allow-autapses"]
+    report.update(command=command,artifact_mode=artifact_mode,allow_autapses=allow_autapses)
     started=time.perf_counter()
     with (folder/"console.log").open("x") as log:
         proc=subprocess.run(command,cwd=ROOT,env=dict(os.environ,MPLBACKEND="Agg"),stdout=log,stderr=subprocess.STDOUT)
@@ -131,12 +135,14 @@ def production(entrypoint,mode,device,folder,report):
     for path in traces:
         suffix=path.stem.removeprefix("best_model_traces_")
         model=load_model_checkpoint(models/f"best_model_{suffix}.pt")
+        assert model.metadata["config"].get("allow_autapses",False) is allow_autapses
         rep=model.metadata["repetition"]
         manifest=json.loads((run/f"data_manifest_rep_{rep-1}.json").read_text())
         info=dict(repetition=rep,split_fingerprint=manifest["split_fingerprint"],splits={})
         report["models"].append(info)
         for split in ("train","test"):
             meta,a=load_selected_trace(path,model,split)
+            assert meta.get("allow_autapses",False) is allow_autapses
             assert meta["split_fingerprint"]==manifest["split_fingerprint"]
             assert meta["split_seed"]==manifest["split_seed"]
             assert meta["preprocessing_identifier"]==manifest["preprocessing_identifier"]
@@ -147,8 +153,14 @@ def production(entrypoint,mode,device,folder,report):
         assert info["splits"]["train"]["realization_id"]!=info["splits"]["test"]["realization_id"]
         active,masks,cm=load_active_connectivity(models/f"best_model_connectivity_{suffix}.npz")
         assert cm["master_sha256"]==model.metadata["weight_sha256"]
-        assert not np.diag(active["rec_rec_weights"]).any()
-        assert masks["rec_rec_weights"].sum()==12
+        assert cm.get("allow_autapses",False) is allow_autapses
+        assert np.all(np.diag(masks["rec_rec_weights"])==allow_autapses)
+        assert masks["rec_rec_weights"].sum()==(16 if allow_autapses else 12)
+        if allow_autapses:
+            assert np.all(np.abs(np.diag(active["rec_rec_weights"]))==1)
+        else:
+            assert not np.diag(active["rec_rec_weights"]).any()
+        info["active_recurrent_entries"]=int(masks["rec_rec_weights"].sum())
         _,used=load_selected_final_weights(models,suffix,trace_path=path)
         for key in used: np.testing.assert_array_equal(used[key],active[key])
         if eprop:

@@ -550,6 +550,7 @@ class feedforward_layer:
         syn_rec = []
         integrity_flags = []
         refractory_rec = [] if self.ref_per is not None and self.ref_per > 0 else None
+        threshold_rec = [] if return_syn else None
 
         # Compute feedforward layer activity
         for t in range(nb_steps):
@@ -576,6 +577,9 @@ class feedforward_layer:
             realized_threshold = _realized_spike_threshold(
                 self.spike_threshold, self.weight_variance)
             mthr = membrane_drive - realized_threshold
+            if threshold_rec is not None:
+                threshold_rec.append(torch.as_tensor(realized_threshold, dtype=mthr.dtype,
+                                                     device="cpu").detach())
             # Use surrogate gradient for BPTT compatibility
             if self.eprop:
                 # For e-prop, use hard threshold (no gradient needed through spikes)
@@ -629,6 +633,8 @@ class feedforward_layer:
             torch.stack(refractory_rec, dim=1)
             if refractory_rec is not None else None
         )
+        self.threshold_rec = (torch.stack(threshold_rec).to(mem_rec.device)
+                              if threshold_rec is not None else None)
         if return_syn:
             return spk_rec, mem_rec, syn_rec
         return spk_rec, mem_rec
@@ -922,7 +928,7 @@ class recurrent_layer:
         refractory_rec = [] if self.ref_per is not None and self.ref_per > 0 else None
         # Same-forward histories for manual local eligibility. No BPTT graph changes.
         clamp_rec = [] if self.eprop and lower_bound is not None else None
-        threshold_rec = [] if self.eprop else None
+        threshold_rec = [] if self.eprop or return_syn else None
 
         recurrent_weights = self.rec_weights if rec_weights is None else rec_weights
         rec_mask = 1.0 - torch.eye(

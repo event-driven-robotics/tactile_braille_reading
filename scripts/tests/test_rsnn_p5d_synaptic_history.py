@@ -22,6 +22,9 @@ def build(cls, device, dtype, alpha, *, eprop=False, linear=False):
         with torch.no_grad():
             layer.rec_weights.copy_(torch.tensor([[.25,-.5],[.125,.25]],
                                                  dtype=dtype,device=device))
+    if cls is recurrent_layer and not eprop:
+        # Direct layer construction does not enable training gradients.
+        layer.rec_weights.requires_grad_(True)
     return layer
 
 
@@ -128,8 +131,8 @@ def test_native_training_fault_aborts_before_optimizer(device,mode,cls,requested
     from scripts.tests.test_rsnn_rng_contract import training_fixture, ForbiddenTest
     from utils import train_snn as training
     from utils import validate_snn as validation
-    p,ds,_=training_fixture(mode,device,0.,"expected_accuracy",0)
-    p.update(epochs=1,return_extended_recs=requested,validation=False)
+    p,ds,va=training_fixture(mode,device,0.,"expected_accuracy",0)
+    p.update(epochs=1,return_extended_recs=requested,validation=True)
     def loader(*a,**kw):
         kw.update(num_workers=0,pin_memory=False)
         return DataLoader(*a,**kw)
@@ -151,5 +154,5 @@ def test_native_training_fault_aborts_before_optimizer(device,mode,cls,requested
     monkeypatch.setattr(torch.optim.Adamax,"step",forbidden_step)
     with pytest.raises(FloatingPointError,match="Non-finite pre-clamp, threshold difference or reset state"):
         training.build_and_train(params=p,ds_train=ds,ds_test=ForbiddenTest(),
-                                 ds_validation=None,metric_history={})
+                                 ds_validation=va,metric_history={})
     assert injected==[True]

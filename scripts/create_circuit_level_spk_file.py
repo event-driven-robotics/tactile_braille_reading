@@ -37,6 +37,7 @@ header_name = "Tactile Braille Reading"
 header_data = date.today().isoformat()
 DEBUG = True
 EXPORT_LAYERS = ("output_layer", "hidden_layer")
+EXPORT_WEIGHTS = True  # Explicitly disable for spike-only historical export
 # Set only from verified historical run provenance; never infer from values.
 LEGACY_READOUT_KIND = None
 debug_npwhere_samples = 2
@@ -380,7 +381,7 @@ def infer_weights_suffix_from_results_name(npz_name: str) -> str:
     return stem[len(prefix):]
 
 
-def load_selected_final_weights(model_path: Path, suffix: str, *, trace_path=None):
+def load_selected_deployment(model_path: Path, suffix: str, *, trace_path=None):
     """Use only the validated active deployment representation (no legacy Q fallback)."""
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -393,7 +394,12 @@ def load_selected_final_weights(model_path: Path, suffix: str, *, trace_path=Non
         for key in ("repetition", "dataset_identifier", "preprocessing_identifier", "split_fingerprint", "master_sha256"):
             if trace[key] != metadata[key]:
                 raise ValueError(f"Trace/connectivity identity mismatch: {key}")
-    return selected_path, active
+    return selected_path, active, masks, metadata
+
+
+def load_selected_final_weights(model_path: Path, suffix: str, *, trace_path=None):
+    path, active, _, _ = load_selected_deployment(model_path, suffix, trace_path=trace_path)
+    return path, active
 
 
 def write_weights_debug_table(weights: dict[str, np.ndarray], selected_weights_path: Path, file_path: Path) -> None:
@@ -460,7 +466,18 @@ if __name__ == "__main__":
             raise ValueError(
                 "All layer spike arrays must have the same number of trials.")
 
+    selected_weights_path = None
+    if EXPORT_WEIGHTS:
+        suffix = infer_weights_suffix_from_results_name(results_file_name)
+        selected_weights_path, final_weights, masks, deployment_meta = load_selected_deployment(
+            model_dir, suffix, trace_path=results_file)
     output_dir.mkdir(parents=True, exist_ok=True)
+    if EXPORT_WEIGHTS:
+        from utils.rsnn_checkpoint import _atomic_publish
+        payload = {"active_"+k: v for k,v in final_weights.items()}
+        payload.update({"mask_"+k: v for k,v in masks.items()})
+        payload["metadata_json"] = np.array(json.dumps(deployment_meta,sort_keys=True,allow_nan=False))
+        _atomic_publish(output_dir/"active_connectivity.npz",lambda f: np.savez_compressed(f,**payload))
     address_metadata = {
         "clock_address": 7,
         "clock_address_overlap_unresolved": True,
@@ -499,15 +516,7 @@ if __name__ == "__main__":
                 debug_count += 1
 
     weights_debug_file = output_dir / "selected_final_weights_debug_table.txt"
-    selected_weights_path: Path | None = None
-    if DEBUG:
-        weights_suffix = infer_weights_suffix_from_results_name(
-            results_file_name)
-        selected_weights_path, final_weights = load_selected_final_weights(
-            model_path=model_dir,
-            suffix=weights_suffix,
-            trace_path=results_file,
-        )
+    if DEBUG and EXPORT_WEIGHTS:
         write_weights_debug_table(
             weights=final_weights,
             selected_weights_path=selected_weights_path,
@@ -521,4 +530,4 @@ if __name__ == "__main__":
         )
         if selected_weights_path is not None:
             print(f"Created debug weights table from: {selected_weights_path}")
-        print(f"Weights debug table: {weights_debug_file}")
+            print(f"Weights debug table: {weights_debug_file}")

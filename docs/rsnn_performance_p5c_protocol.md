@@ -46,3 +46,20 @@ bash scripts/research/run_rsnn_p5c_jacobian_validation.sh \
 ```
 
 Preserve previous local evidence and new ZIP/sidecar. Continued presence/backup on the user's machine not independently verified. P5d review only, no production implementation before the remaining P5c gate and separate approval.
+
+
+## Final confirmation — 2026-12-16
+
+Archive `results/rsnn_performance/p5/p5c_jacobian/run_20261216_161309_jiNCFr.zip`, SHA256 `af076b7ea9446521784527560e0eb9bc523694e7d25c0c06c3388744747ae8fa`. ZIP CRC verified, clean start/end checkout d5a764a9d6f93a0a642a7c9c5286666a50af5c03, production candidate 42b4b41 unchanged. Source exports: R1 98, P5b 105, candidate 107 tracked blobs verified by harness. Prior screen report hash matches approved pin. No held-out rasterization/evaluation recorded. Exit 0, COMPLETE / CONFIRMATION_READY_FOR_REVIEW. JUnit 1717/1717, zero failures/errors/skips, 50.13 s console (50.113 s JUnit).
+
+Independent archive inspection: both captured diagnostics match exactly in inputs, labels, config, scientific and capture records. All 17 raw arms per role complete; 32 non-diagnostic records match their respective diagnostic final science exactly. All individual timing samples and block totals recomputed from raw records.
+
+| CPU Frenkel block | P5b s | P5c s | Paired reduction |
+|---|---:|---:|---:|
+| 1 | 8.988626 | 8.915949 | +0.808548% |
+| 2 | 8.904380 | 8.917006 | -0.141796% |
+| 3 | 9.173700 | 9.164468 | +0.100644% |
+
+Median paired reduction 0.100644%, 2/3 faster; ranges 2.99624%/2.78702%, no material runtime regression under the practical gate. Process-level CPU HWM/RSS not equivalent to per-arm allocator peaks; no CPU memory-saving claim. Prior CUDA disposition remains inconclusive, with unchanged peak allocated/reserved memory. Latest controller checks source/environment at end but does not serialize separate end snapshots; commit and clean status independently checked from runner logs. Ongoing local backup not verified. Historical failed attempt run_20261216_161211_txxD0Q.zip (previously reviewed SHA256 37d9453e26e817e898bad54d8cfad28c7fec958fa298d01d536aa1a76ed5f95f) used obsolete controller, stopped before training, retained.
+
+**Disposition:** P5c retention approved by user and all remaining validation gates met. Close as code simplification, not a measured acceleration. No additional runs needed. P5c production pin 42b4b41 becomes immediate accepted predecessor for any separately approved P5d work; R1 frozen unchanged. P5d design review only.

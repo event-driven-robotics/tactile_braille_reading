@@ -2,7 +2,7 @@
 
 ## Research branch status and reading guide
 
-P3 is closed (33/33 scientific decisions accepted). Start with [P3 closure and evidence index](rsnn_performance_p3_closure.md), [model conventions](rsnn_model_conventions.md), and [P4 reference specification](rsnn_performance_p4_reference.md) and [local pilot execution](rsnn_performance_p4_execution.md). The [roadmap](rsnn_performance_plan.md) and [decision register](rsnn_performance_p3_correction_register.md) provide the chronological record. The final validated implementation is e49821c; P4 is closed and R1 is approved and frozen at e49821c; see [accepted baseline and registry](rsnn_performance_p4_results.md). [P5 plan](rsnn_performance_p5_plan.md): P5.0–P5d accepted within documented scope; P5e source review complete, implementation pending approval. Other production changes remain gated. Older work-package descriptions below retain their historical context.
+P3 is closed (33/33 scientific decisions accepted). Start with [P3 closure and evidence index](rsnn_performance_p3_closure.md), [model conventions](rsnn_model_conventions.md), and [P4 reference specification](rsnn_performance_p4_reference.md) and [local pilot execution](rsnn_performance_p4_execution.md). The [roadmap](rsnn_performance_plan.md) and [decision register](rsnn_performance_p3_correction_register.md) provide the chronological record. The final validated implementation is e49821c; P4 is closed and R1 is approved and frozen at e49821c; see [accepted baseline and registry](rsnn_performance_p4_results.md). [P5 plan](rsnn_performance_p5_plan.md): P5.0–P5d accepted within documented scope; P5e.1 candidate implemented, exact-first validation pending. Other production changes remain gated. Older work-package descriptions below retain their historical context.
 
 This guide captures operational details for contributors maintaining and extending the RSNN training pipeline.
 
@@ -219,3 +219,8 @@ P5d final gate: user approved retention for demonstrated local hidden-layer memo
 
 
 P5d closure: 1833/1833 distinct tests passed, zero failures/errors/skips, pinned evidence preflight and clean checkout verified. Accepted for 19.81% measured local hidden-phase allocated peak reduction; original whole-training NO_CLEAR_BENEFIT and CPU timing non-regression unverified by approved omission. [Final evidence](rsnn_performance_p5d_protocol.md). No further P5d runs. P5e implementation separately gated.
+
+
+## P5e.1 current gate
+
+Run `bash scripts/research/run_rsnn_p5e1_weight_validation.sh --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl`. See [P5e.1 protocol](rsnn_performance_p5e1_protocol.md). Verify 50 targeted tests, 56 exact synthetic pair comparisons, one real captured pair, conditional full 1883 tests. No timing campaign, persistent cache, expanded-input change or R1 promotion. Review archive before acceptance.

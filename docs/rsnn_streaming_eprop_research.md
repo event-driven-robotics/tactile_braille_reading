@@ -1,0 +1,55 @@
+# Future research — streaming (online-in-time) e-prop
+
+**Opened 2026-12-16 at the user's request.** Research opportunity only: no implementation, scientific reference change, or experimental campaign authorized by this document. R1 remains e49821cb75b5a862a5d229a7efc80fb40e5a36eb; P5a is a separate low-risk optimization. [P5.0 memory evidence](rsnn_performance_p5_memory_protocol.md), [R1 model conventions](rsnn_model_conventions.md), [R1 contract](rsnn_performance_p4_reference.md).
+
+## Motivation
+
+The user independently identified the opportunity to retain only the current value of each dynamic state rather than every timestep. R1 e-prop already uses recursive eligibility traces, but its implementation runs the entire forward pass first, stores histories, then calls grads_batch for a second sequential pass. This does not realize the full online memory potential of the algorithms.
+
+P5.0 confirms the distinction: H12/B128/T3700 on CUDA, Bellec and Frenkel each peak at 205.515 MiB in forward, versus 135.614 and 135.268 MiB in manual gradients. Named forward tensor storage is about 113.83 MiB. H50/B128/T64 exposes eligibility differences: whole peaks 21.485 vs 19.273 MiB; additional gradient peak 7.712 vs 4.709 MiB. Frenkel's filtered-hidden state is absent, as intended. No measured streaming implementation exists yet.
+
+E-prop is not necessarily more computationally or memory intensive than BPTT overall: W2 R1 e-prop is faster and uses less peak memory than both BPTT modes at H12. Nevertheless, receiver-specific eligibility scales quadratically with hidden width and can be costly at large H, particularly Bellec. The proposed change addresses avoidable common temporal-history storage, not the intrinsic synapse-indexed eligibility cost.
+
+## Exact algorithmic opportunity in this repository
+
+R1's manual e-prop uses per-timestep error err[t] = probability[t] - one_hot(target), with fixed effective weights within the batch. It does NOT use the derivative of the separately reported NLL of summed readout probabilities as its manual learning signal. Because targets are known at batch start and the current probability is causal, its manual gradient contribution is available immediately at each timestep in the supervision window. This is specific to the accepted R1 learning rule; other loss functions may require future information.
+
+A candidate streaming loop, with exactly the same per-step operations, could:
+
+1. Keep effective quantized input, recurrent and readout weights fixed throughout the batch. Initialize current membrane states, previous emitted hidden spikes, refractory counters, eligibility states, output filtered-spike state and master-shaped gradient accumulators to their existing initial values.
+2. At t, form the same input projection and delayed recurrent input; leak previous post-reset membrane, integrate, clamp, draw the same threshold, apply refractory gate, emit spikes and reset. Retain the current pre-reset membrane, realized threshold, clamp gate and refractory mask long enough to evaluate the surrogate.
+3. Compute current readout projection and nonspiking readout membrane; apply the same probability softmax along classes. Accumulate scoring statistics in the prescribed supervision window.
+4. Update bar_z = kappa * bar_z + z[t], and presynaptic eligibility from x[t] and z[t-1]. In receiver-specific mode, apply the existing local Jacobian and same-forward clamp gate. With autapses enabled, include the effective quantized diagonal times previous surrogate. For Bellec, update filtered eligibility = kappa * filtered + psi[t] * pre; Frenkel uses instantaneous eligibility and needs no filtered hidden state.
+5. For t >= start (start=0 for full supervision, T-K for last K), form err[t] and learning[t] = err[t] @ W_out_effective. Accumulate the original einsum contributions to input/recurrent/output gradients, including original layer multipliers. Keep earlier eligibility updates even when supervision is delayed. Frozen weight families have no gradient/eligibility allocation but still affect forward and feedback.
+6. Retain z[t] and psi[t] as needed for the next step. Discard transient current-step tensors when no longer needed. At batch end zero inactive diagonal recurrent gradients as in R1, complete all mandatory integrity/sample checks, compute the original monitoring metrics, and perform exactly one Adamax step.
+
+This is online **state and eligibility computation**, not online weight updates. Updating weights at each timestep would change subsequent dynamics, gradients, optimizer moments, quantization and training semantics; explicitly excluded from a semantics-preserving comparison. R1 sums gradients over time and batch, without new normalization.
+
+## Memory model
+
+Let B=batch, T=timesteps, I=expanded inputs, H=hidden, C=classes. Ordinary R1 forward histories and projections have storage O(BT(I+H+C)). Some data input storage remains even with a streaming simulation if the loader supplies the full dense batch. To remove that term as well requires separately validated chunked input/projection or streaming loader design. Current dynamic neuron/readout state costs O(B(H+C)), plus current input, projection and refractory/gate state; persistent gradients are O(HI+H²+CH). Eligibility remains:
+
+| Mode | Hidden presynaptic state | Additional filtered hidden state |
+|---|---|---|
+| Frenkel, soft reset, no clamp/autapses | B(I+H) | 0 |
+| Bellec, same factorized conditions | B(I+H) | BH(I+H) |
+| Frenkel, hard reset/clamp/autapses | BH(I+H) | 0 |
+| Bellec, hard reset/clamp/autapses | BH(I+H) | BH(I+H) |
+
+Multiply by element size (4 FP32, 8 FP64); omit frozen families. Both also need B*H filtered output-spike state when output is trainable. At B128/I24/H450 FP32 receiver-specific, hidden pre alone is ~104.15 MiB; Bellec adds another ~104.15 MiB. One full H450/T3700/B128 FP32 history would be ~813 MiB. These are illustrative logical sizes, not measured peaks or additive allocator estimates. Shorter T does not reduce eligibility state size; soft-reset factorization is a different supported configuration, not an optimization that may silently replace hard reset.
+
+## Exact-first hazards and possible staged design
+
+- R1 forms batched all-time projections with einsum. Per-step projections may use different kernels or floating-point reduction order, even when algebraically equivalent. R1 also computes softmax over a stacked readout history and reduces summed scores using existing tensor reductions. A running sum can change floating-point rounding, ties, monitored loss, selection and stopping. Do not silently substitute either. Start with retained precomputed input projection and possibly a minimal output probability history for exact R1 scoring, remove larger hidden histories first, measure. More aggressive chunking, fused softmax or running-score reductions require separate prospective equivalence policy if exactness fails.
+- Preserve exact threshold draw order, same-forward threshold/clamp/refractory semantics, delayed feedback, spike/reset detachment, local autaptic Jacobian, quantization, trainability, dtype, device and all mandatory nonfinite checks. Aggregate integrity evidence without dropping any original check or allowing optimizer update after failed checks. Determine whether error-detection boundaries change.
+- Preserve actual online expected accuracy, legacy tie behavior and evaluation RNG; fixed-weight evaluation and selection separate. Batch objective reporting and diagnostic trace schemas must not change. Requested full trajectories still require their storage, or a separately validated host/offload/stream-to-disk strategy. Keep an explicit reference/full-trace path for diagnostic runs, never silently omit requested histories. Record backend/recording policy.
+- Avoid mixing this with BPTT: temporal autograd still needs its backward dependencies (checkpoint/recomputation is a distinct investigation). No mixed precision, changed optimizer, early stopping or HPO redesign.
+- A single fused Python timestep loop could reduce repeated passes/allocations but does not guarantee faster execution; it may sacrifice batched projection efficiency or add more per-step GPU launches. Measure both wall time and peak allocated/reserved memory, across T and H independently.
+
+## Proposed future validation (not authorized to execute)
+
+First derive a tiny scalar streaming oracle against the approved finite-sum local e-prop reference, with both learning modes and one/multiple updates, hard/soft reset, clamp, refractory, sampled threshold, autapses, frozen families, quantization, delayed supervision, uneven batches and FP32/64. Compare every timestep's state, surrogate, eligibility/gradient accumulator and per-batch final scores, loss, optimizer moments, masters, selection, RNG and diagnostic provenance. Use independent pinned R1 processes and fault injection for nonfinite/incomplete inputs. No post-hoc tolerance changes.
+
+Then use a small H12/T64 synthetic pair and the audited W2 H12/T3700 case to discriminate sequence-length memory effects, plus short H50 to distinguish eligibility scaling. Start with a minimally instrumented and a phase-resolved run; paired repeat timing only for promising variants. Increase H or T separately if useful and feasible. No H450 campaign, real held-out data or remote jobs by default. Preserve all raw evidence and report limitations.
+
+**Disposition:** separate future research opportunity after the low-risk P5 queue, with its own design approval, implementation and validation gate. Do not conflate an online learning-policy change with exact-preserving streaming state computation.

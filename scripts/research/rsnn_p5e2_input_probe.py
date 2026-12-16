@@ -80,7 +80,6 @@ def cases():
 def width_aware_factory():
     """Adapt only fixture construction, not immutable P4 or production source."""
     original=p4.make_layers
-    base_masters=p4.masters
     layer_class=p4.recurrent_layer
 
     def make(c,device):
@@ -294,13 +293,20 @@ def worker(args):
                 print(args.stage,args.role,args.device,name,flush=True)
                 data=p4.synthetic(c) if fixed is None else fixed
                 r=dict(config=c,input_sha256=p4.sha(data[0]),labels_sha256=p4.sha(data[1]))
-                if args.stage=="W2":
-                    r["result"]=pilot(c,device,data,args.role,r)
-                else:
-                    r["result"]=p4.train_arm(c,device,data,capture=True)
-                    if r["result"]["updates_expected"]!=3:
-                        raise AssertionError("Expected three synthetic updates")
-                p4.save(out/(name+".json"),r)
+                try:
+                    if args.stage=="W2":
+                        r["result"]=pilot(c,device,data,args.role,r)
+                    else:
+                        r["result"]=p4.train_arm(c,device,data,capture=True)
+                        if r["result"]["updates_expected"]!=3:
+                            raise AssertionError("Expected three synthetic updates")
+                    r["status"]="COMPLETE"
+                except BaseException:
+                    r["status"]="FAILED"
+                    r["error"]=traceback.format_exc()
+                    raise
+                finally:
+                    p4.save(out/(name+".json"),r)
                 state["cases"][name]=name+".json"
                 p4.save(out/"worker.json",state)
         state["production_sha256_end"]=hashes(ROOT,PRODUCTION)

@@ -21,8 +21,10 @@ from .neuron_models import feedforward_layer, recurrent_layer, normalize_quantiz
 from .rsnn_integrity import POLICY, require_precision
 from .rsnn_rng import rng_scope
 
-FORMAT = "tactile-braille-rsnn-selected-model-v1"
-SCIENTIFIC_CONTRACT = "p3-d25-d27"
+LEGACY_FORMAT = "tactile-braille-rsnn-selected-model-v1"
+LEGACY_CONTRACT = "p3-d25-d27"
+FORMAT = "tactile-braille-rsnn-selected-model-v2"
+SCIENTIFIC_CONTRACT = "p3-d25-d27-d32"
 KEYS = ("rec_ff_weights", "rec_rec_weights", "out_weights")
 DTYPES = {"torch.float32": torch.float32, "torch.float64": torch.float64}
 
@@ -133,6 +135,7 @@ def scientific_config(params):
     )
     for k in ("eprop", "linear_decay", "soft_reset", "synapse"):
         config[k] = _flag(params[k], k)
+    config["allow_autapses"] = _flag(params.get("allow_autapses", False), "allow_autapses")
     for k in ("train_rec_ff", "train_rec_rec", "train_out_ff"):
         config[k] = _flag(params.get(k, True), k)
     if config["threshold_noise_std"] is not None and config["threshold_noise_std"] < 0:
@@ -166,7 +169,8 @@ def _layer_contract(config):
     h = config["nb_hidden"]
     i = len(config["preprocessing"]["expanded_feature_map"])
     o = len(config["letters"])
-    return [dict(common, beta=hidden_beta, nb_inputs=i, nb_neurons=h),
+    return [dict(common, beta=hidden_beta, nb_inputs=i, nb_neurons=h,
+                 allow_autapses=config.get("allow_autapses", False)),
             dict(common, beta=output_beta, nb_inputs=h, nb_neurons=o)]
 
 
@@ -175,7 +179,8 @@ def _validate_layers(layers, config):
         raise ValueError("Expected exact recurrent/readout layer types")
     for layer, expected in zip(layers, _layer_contract(config)):
         for name, value in expected.items():
-            if getattr(layer, name, None) != value:
+            actual = getattr(layer, name, False if name == "allow_autapses" else None)
+            if actual != value or (name == "allow_autapses" and type(actual) is not bool):
                 raise ValueError(f"Layer configuration mismatch: {name}")
         if layer.dtype != DTYPES[config["dtype"]]:
             raise ValueError("Layer dtype mismatch")
@@ -226,7 +231,8 @@ def _validate(checkpoint):
     m = checkpoint.metadata
     if (type(m) is not dict or set(m) != {"format", "scientific_contract", "integrity_policy",
             "kind", "repetition", "split_fingerprint", "split_seed", "config", "weight_sha256", "origin"}
-            or m["format"] != FORMAT or m["scientific_contract"] != SCIENTIFIC_CONTRACT
+            or (m["format"], m["scientific_contract"]) not in (
+                (FORMAT, SCIENTIFIC_CONTRACT), (LEGACY_FORMAT, LEGACY_CONTRACT))
             or m["integrity_policy"] != POLICY or m["kind"] != "selected-model"):
         raise ValueError("Unknown or incompatible checkpoint schema")
     _positive_int(m["repetition"], "one-based source repetition")
@@ -251,6 +257,10 @@ def _validate(checkpoint):
     if not isinstance(config, dict) or config.get("dtype") not in DTYPES:
         raise ValueError("Unsupported checkpoint precision")
     rebuilt = scientific_config(dict(config, dtype_torch=DTYPES[config["dtype"]]))
+    if m["format"] == LEGACY_FORMAT:
+        # The validated v1 contract always disabled self-connections. Preserve
+        # original metadata/hash, never reinterpret a v1 model as autaptic.
+        rebuilt.pop("allow_autapses")
     if _json(config) != _json(rebuilt):
         raise ValueError("Noncanonical checkpoint scientific configuration")
     _validate_weights(checkpoint.weights, config)
@@ -331,7 +341,9 @@ def load_model_checkpoint(path):
 def require_compatible(checkpoint, params):
     _validate(checkpoint)
     wanted = scientific_config(params)
-    saved = checkpoint.metadata["config"]
+    saved = dict(checkpoint.metadata["config"])
+    if checkpoint.metadata["format"] == LEGACY_FORMAT:
+        saved["allow_autapses"] = False
     if _json(wanted) != _json(saved):
         different = sorted(k for k in saved if _json(saved[k]) != _json(wanted.get(k)))
         raise ValueError("Checkpoint scientific configuration mismatch: " + ", ".join(different))
@@ -378,7 +390,8 @@ def write_import_manifest(path, checkpoint, source_path, mode):
                   source_origin=checkpoint.metadata["origin"],
                   source_split_seed=checkpoint.metadata["split_seed"],
                   source_split_fingerprint=checkpoint.metadata["split_fingerprint"],
-                  source_weight_sha256=checkpoint.metadata["weight_sha256"])
+                  source_weight_sha256=checkpoint.metadata["weight_sha256"],
+                  source_allow_autapses=checkpoint.metadata["config"].get("allow_autapses", False))
     _atomic_publish(path, lambda f: f.write((_json(record)+"\n").encode()))
 
 
@@ -400,6 +413,7 @@ def restore_model(checkpoint, params):
                           dtype=dtype, weight_variance=config["threshold_noise_std"])
             if cls is recurrent_layer:
                 kwargs["rec_weight_scale"] = 0.0
+                kwargs["allow_autapses"] = spec["allow_autapses"]
             layer = cls(**kwargs)
             layer.device = device
             if hasattr(layer, "ref_per_tensor"):

@@ -2,7 +2,7 @@
 
 ## Research branch status and reading guide
 
-P3 is closed (33/33 scientific decisions accepted). Start with [P3 closure and evidence index](rsnn_performance_p3_closure.md), [model conventions](rsnn_model_conventions.md), and [P4 reference specification](rsnn_performance_p4_reference.md) and [local pilot execution](rsnn_performance_p4_execution.md). The [roadmap](rsnn_performance_plan.md) and [decision register](rsnn_performance_p3_correction_register.md) provide the chronological record. The final validated implementation is e49821c; P4 is closed and R1 is approved and frozen at e49821c; see [accepted baseline and registry](rsnn_performance_p4_results.md). [P5 plan](rsnn_performance_p5_plan.md): P5.0 diagnostics approved, production implementation remains gated. Older work-package descriptions below retain their historical context.
+P3 is closed (33/33 scientific decisions accepted). Start with [P3 closure and evidence index](rsnn_performance_p3_closure.md), [model conventions](rsnn_model_conventions.md), and [P4 reference specification](rsnn_performance_p4_reference.md) and [local pilot execution](rsnn_performance_p4_execution.md). The [roadmap](rsnn_performance_plan.md) and [decision register](rsnn_performance_p3_correction_register.md) provide the chronological record. The final validated implementation is e49821c; P4 is closed and R1 is approved and frozen at e49821c; see [accepted baseline and registry](rsnn_performance_p4_results.md). [P5 plan](rsnn_performance_p5_plan.md): P5.0 accepted; P5a isolated candidate awaiting validation. Other production changes remain gated. Older work-package descriptions below retain their historical context.
 
 This guide captures operational details for contributors maintaining and extending the RSNN training pipeline.
 
@@ -195,3 +195,8 @@ Run `bash scripts/research/run_rsnn_p4_reference_validation.sh --trusted-encoded
 ## P5.0 memory attribution
 
 Run `bash scripts/research/run_rsnn_p5_memory_validation.sh --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl` on the research branch; see [protocol](rsnn_performance_p5_memory_protocol.md). Eight single-batch CUDA updates; distinct whole-run controls and phase diagnostics. No production change. Preserve new evidence under results/rsnn_performance/p5/memory/ and review before P5a.
+
+
+## P5a and future streaming e-prop
+
+P5.0 resolved the memory attribution question; see [accepted results](rsnn_performance_p5_memory_protocol.md). P5a changes only both refractory helper implementations, preserving integer state semantics. Run `bash scripts/research/run_rsnn_p5a_refractory_validation.sh --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl`; [protocol](rsnn_performance_p5a_protocol.md) explains independent R1 processes, exact-first W1 gate, selective paired W2 and conditional full suite. Permanent evidence under results/rsnn_performance/p5/p5a_refractory/. No acceptance before evidence review. [Streaming e-prop research](rsnn_streaming_eprop_research.md) documents a separately gated causal, current-state-only computation opportunity, not per-timestep optimizer updates. No streaming implementation.

@@ -241,6 +241,8 @@ def parse_arguments(argv=None):
                         help='Recurrent weight scale factor')
     parser.add_argument('--train_rec_ff', type=_str2bool, default=True,
                         help='Whether recurrent layer input weights are trainable')
+    parser.add_argument('--allow-autapses', action=argparse.BooleanOptionalAction, default=False,
+                        help='Allow trainable recurrent self-connections (default: disabled)')
     parser.add_argument('--train_rec_rec', type=_str2bool, default=True,
                         help='Whether recurrent layer recurrent weights are trainable')
     parser.add_argument('--train_out_ff', type=_str2bool, default=True,
@@ -1052,6 +1054,7 @@ if __name__ == '__main__':
                               split_fingerprint=params["split_fingerprint"],
                               split_seed=params["split_seed"],
                               master_sha256=master_hashes,
+                              allow_autapses=params.get('allow_autapses', False),
                               readout_kind=metadata["test"]["readout_kind"],
                               time_step=params["time_step"], ref_per_timesteps=params["ref_per_timesteps"],
                               tau_mem=params["tau_mem"], tau_mem_rec=params["tau_mem_rec"],

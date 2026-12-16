@@ -38,6 +38,11 @@ TIMING_FIELDS = {
 METRICS = {
     "loss_train", "acc_train", "acc_validation", "loss_validation_classification",
     "loss_train_classification", "loss_train_reg_spikes", "loss_train_reg_neurons",
+    "loss_train_legacy_mean_of_batch_means", "loss_train_classification_legacy_batch_mean",
+    "loss_train_reg_spikes_legacy_batch_mean", "loss_train_reg_neurons_legacy_batch_mean",
+    "weight_recurrent_active_eligible_entries", "weight_recurrent_active_master_relative_l2_change",
+    "weight_recurrent_active_master_mean_abs_change", "weight_recurrent_active_effective_changed_fraction",
+    "weight_recurrent_active_effective_mean_abs_change",
     "reg_train_spikes_raw", "reg_train_neurons_raw", "train_epoch_accuracy",
     "train_epoch_evaluated", *TIMING_FIELDS,
 } | {prefix + field for prefix in ("train_online_", "train_epoch_", "validation_")
@@ -47,6 +52,7 @@ PROVENANCE_FIELDS = {
     "metrics_schema_version", "loss_objective_version", "score_type", "evaluation_metric",
     "class_labels", "classification_window_steps", "effective_supervision_steps", "eligibility_variant", "training_accuracy_aggregation",
     "training_loss_aggregation", "validation_loss_aggregation", "train_eval_interval",
+    "classification_loss_aggregation", "regularizer_aggregation", "weight_telemetry_version",
     "reg_spikes_coefficient", "reg_neurons_coefficient", "eprop", "eprop_mode",
     "nb_hidden", "batch_size", "learning_rate", "nb_epochs", "random_tie_breaking",
     "quantize_weights", "split_seed", "repository_commit", "repository_dirty", "gpu_model",

@@ -91,46 +91,72 @@ def measure_phase(name, fn, device, destination, *args, **kwargs):
 
 
 def trace_initialization(fn, device, destination, *args, **kwargs):
-    """Inspect actual R1 locals once, immediately before the time loop.
+    """Observe actual new_zeros allocations in the pinned gradient function.
 
-    No tensors or frames are retained. The Python line hook disables itself
-    before the first timestep. It does not replace any eligibility operation.
+    Restrict observation to the exact source lines allocating eligibility
+    states. Do not materialize frame locals (which could prolong tensor
+    lifetimes), retain tensors, trace the timestep loop, or alter operations.
     """
-    lines, first = inspect.getsourcelines(fn)
-    hits = [first+i for i,line in enumerate(lines) if line.strip()=="for t in range(T):"]
-    if len(hits)!=1:
-        raise RuntimeError("Pinned eligibility initialization anchor not unique")
-    target = hits[0]
-    if sys.gettrace() is not None:
-        raise RuntimeError("Run diagnostics without an active Python debugger/tracer")
+    implementation=inspect.unwrap(fn)  # R1 grads_batch is @torch.no_grad().
+    lines,first=inspect.getsourcelines(implementation)
+    anchors={
+        "pre": "pre[i] = x.new_zeros(",
+        "filtered": "filtered[i] = x.new_zeros(",
+        "bar_z": "bar_z = x.new_zeros(",
+        "z_prev": "z_prev = x.new_zeros(",
+        "psi_prev": "psi_prev = x.new_zeros(",
+    }
+    by_line={}
+    for name,prefix in anchors.items():
+        hits=[first+i for i,line in enumerate(lines) if line.strip().startswith(prefix)]
+        if len(hits)!=1:
+            raise RuntimeError("Pinned allocation anchor not unique: "+name)
+        by_line[hits[0]]=name
 
-    def local(frame, event, arg):
-        if event == "line" and frame.f_lineno == target:
-            loc = frame.f_locals
-            tensors = {f"pre_{i}":t for i,t in enumerate(loc["pre"])}
-            tensors.update({f"filtered_{i}":t for i,t in enumerate(loc["filtered"])})
-            tensors.update({name:loc.get(name) for name in ("bar_z","z_prev","psi_prev","yt_float")})
-            destination.update(
-                active=list(loc["active"]), factorized=bool(loc["factorized"]),
-                mode=loc["mode"], B=loc["B"], H=loc["H"], I=loc["I"], T=loc["T"],
-                inventory=tensor_inventory(tensors),
-                allocator_after_initialization=allocator(device))
-            # Do not keep references to frame, locals or any tensors.
-            frame.f_trace = None
-            sys.settrace(None)
-            return None
-        return local
+    bound=inspect.signature(fn).bind(*args,**kwargs)
+    bound.apply_defaults()
+    b=bound.arguments
+    T,B,I=b["x"].shape
+    H=b["z"].shape[-1]
+    params=b["params"]
+    targets=b["grad_targets"] if b["grad_targets"] is not None else (b["w_in"],b["w_rec"],b["w_out"])
+    active=[bool(t.requires_grad) for t in targets]
+    active_hidden=[i for i in range(2) if active[i]]
+    expected_calls={"pre":len(active_hidden),
+                    "filtered":len(active_hidden) if params["eprop_mode"]=="bellec" else 0,
+                    "bar_z":int(active[2]),"z_prev":1,
+                    "psi_prev":int(params.get("allow_autapses",False) and bool(active_hidden))}
+    records={f"{kind}_{i}":None for kind in ("pre","filtered") for i in range(2)}
+    records.update({k:None for k in ("bar_z","z_prev","psi_prev")})
+    counts=dict.fromkeys(anchors,0)
+    original=p4.torch.Tensor.new_zeros
 
-    def global_trace(frame, event, arg):
-        return local if event=="call" and frame.f_code is fn.__code__ else None
+    def observe(tensor,*a,**kw):
+        result=original(tensor,*a,**kw)
+        caller=sys._getframe(1)
+        if caller.f_code is implementation.__code__:
+            name=by_line.get(caller.f_lineno)
+            if name is None:
+                raise AssertionError("Unexpected new_zeros in pinned grads_batch")
+            if counts[name]>=expected_calls[name]:
+                raise AssertionError("Unexpected repeated trace initialization: "+name)
+            key=(f"{name}_{active_hidden[counts[name]]}" if name in ("pre","filtered") else name)
+            records[key]=tensor_record(result)
+            counts[name]+=1
+            if counts==expected_calls:
+                destination["allocator_after_last_observed_zero_allocation"]=allocator(device)
+        return result
 
-    sys.settrace(global_trace)
-    try:
-        result = fn(*args, **kwargs)
-    finally:
-        sys.settrace(None)
-    if not destination:
-        raise AssertionError("Did not observe actual eligibility initialization")
+    with patch.object(p4.torch.Tensor,"new_zeros",observe):
+        result=fn(*args,**kwargs)
+    if counts!=expected_calls:
+        raise AssertionError("Missing actual eligibility allocations: "+str(counts))
+    destination.update(
+        active=active, factorized=bool(params.get("soft_reset",False) and
+                   b["clamp_gate"] is None and not params.get("allow_autapses",False)),
+        mode=params["eprop_mode"],B=B,H=H,I=I,T=T, allocation_counts=counts,
+        inventory=dict(tensors=records,
+                       logical_bytes=sum(r["logical_bytes"] for r in records.values() if r is not None)))
     return result
 
 
@@ -344,7 +370,7 @@ def generate_report(folder):
               "The clean arm alone supplies whole-training peaks; diagnostic phase resets are disjoint.",
               "Phase peak minus entry is additional peak live allocation, not cumulative allocation traffic.",
               "Reserved bytes reflect allocator caching; tensor inventories are not additive peak decompositions.",
-              "Actual eligibility locals are observed once before the timestep loop; no per-step profiling.",
+              "Actual eligibility zero allocations are observed at their pinned initialization lines; no per-step profiling.",
               "Exact final scientific replay checks instrumentation against clean R1; intermediate hashes are recorded only in the diagnostic.",
               "H50/T64 synthetic contrast isolates trace scaling, not realistic throughput or H450 memory.",
               "No held-out evaluation, P5a implementation, or expansion without review."]

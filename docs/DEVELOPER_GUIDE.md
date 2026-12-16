@@ -2,7 +2,7 @@
 
 ## Research branch status and reading guide
 
-P3 is closed (33/33 scientific decisions accepted). Start with [P3 closure and evidence index](rsnn_performance_p3_closure.md), [model conventions](rsnn_model_conventions.md), and [P4 reference specification](rsnn_performance_p4_reference.md) and [local pilot execution](rsnn_performance_p4_execution.md). The [roadmap](rsnn_performance_plan.md) and [decision register](rsnn_performance_p3_correction_register.md) provide the chronological record. The final validated implementation is e49821c; P4 is closed and R1 is approved and frozen at e49821c; see [accepted baseline and registry](rsnn_performance_p4_results.md). [P5 plan](rsnn_performance_p5_plan.md) pending review; implementation remains gated. Older work-package descriptions below retain their historical context.
+P3 is closed (33/33 scientific decisions accepted). Start with [P3 closure and evidence index](rsnn_performance_p3_closure.md), [model conventions](rsnn_model_conventions.md), and [P4 reference specification](rsnn_performance_p4_reference.md) and [local pilot execution](rsnn_performance_p4_execution.md). The [roadmap](rsnn_performance_plan.md) and [decision register](rsnn_performance_p3_correction_register.md) provide the chronological record. The final validated implementation is e49821c; P4 is closed and R1 is approved and frozen at e49821c; see [accepted baseline and registry](rsnn_performance_p4_results.md). [P5 plan](rsnn_performance_p5_plan.md): P5.0 diagnostics approved, production implementation remains gated. Older work-package descriptions below retain their historical context.
 
 This guide captures operational details for contributors maintaining and extending the RSNN training pipeline.
 
@@ -190,3 +190,8 @@ See [model conventions](rsnn_model_conventions.md) for exact equations and refer
 ## P4 local reference pilot
 
 Run `bash scripts/research/run_rsnn_p4_reference_validation.sh --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl` from the research branch. See [execution protocol](rsnn_performance_p4_execution.md) for staged/device/case selection, exact-first gates, three-repeat initial W2 budget and selective follow-up. Scientific source e49821c must be unchanged. All evidence, including failures, stays in unique local results/rsnn_performance/p4/reference/run_* directories; no real held-out access or new production implementation. Pilot accepted and R1 frozen; use the [P5 plan](rsnn_performance_p5_plan.md) for subsequent gated work. No new benchmarks authorized in closure.
+
+
+## P5.0 memory attribution
+
+Run `bash scripts/research/run_rsnn_p5_memory_validation.sh --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl` on the research branch; see [protocol](rsnn_performance_p5_memory_protocol.md). Eight single-batch CUDA updates; distinct whole-run controls and phase diagnostics. No production change. Preserve new evidence under results/rsnn_performance/p5/memory/ and review before P5a.

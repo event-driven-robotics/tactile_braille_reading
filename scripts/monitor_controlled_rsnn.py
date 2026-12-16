@@ -52,7 +52,7 @@ PROVENANCE_FIELDS = {
     "metrics_schema_version", "loss_objective_version", "score_type", "evaluation_metric",
     "class_labels", "classification_window_steps", "effective_supervision_steps", "eligibility_variant", "training_accuracy_aggregation",
     "training_loss_aggregation", "validation_loss_aggregation", "train_eval_interval",
-    "classification_loss_aggregation", "regularizer_aggregation", "weight_telemetry_version",
+    "classification_loss_aggregation", "regularizer_aggregation", "weight_telemetry_version", "allow_autapses",
     "reg_spikes_coefficient", "reg_neurons_coefficient", "eprop", "eprop_mode",
     "nb_hidden", "batch_size", "learning_rate", "nb_epochs", "random_tie_breaking",
     "quantize_weights", "split_seed", "repository_commit", "repository_dirty", "gpu_model",

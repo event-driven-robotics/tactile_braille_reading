@@ -18,7 +18,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 | P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized; primitive quantization/connectivity/precision measurements complete; learning-path precision complete; D25 FP32 standard approved; checkpoint and monitoring initial measurements complete; D26–D31 approved; P2f closed; P2g complete in revised scope, P2 closed 2026-12-15 | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Closed and accepted 2026-12-16 (D01–D33) | Resolve correctness discrepancies | [Closure and evidence index](rsnn_performance_p3_closure.md); 1636 full regression tests passed at e49821c |
 | P4 | Closed and accepted 2026-12-16 | Freeze R1 scientific reference | [Accepted results](rsnn_performance_p4_results.md): 1636 tests, 28 exact W1 and 32 exact W2 comparisons |
-| P5 | P5.0/P5a/P5b accepted; P5c retention approved, CPU/full-suite confirmation pending | Low-risk eager optimizations | [Plan](rsnn_performance_p5_plan.md) · [P5a/P5b evidence](rsnn_performance_p5ab_evidence_audit.md) · [P5c results and confirmation](rsnn_performance_p5c_protocol.md) |
+| P5 | P5.0/P5a/P5b/P5c accepted; P5d design review pending approval | Low-risk eager optimizations | [Plan](rsnn_performance_p5_plan.md) · [P5a/P5b evidence](rsnn_performance_p5ab_evidence_audit.md) · [P5c results](rsnn_performance_p5c_protocol.md) |
 | P6 | Blocked by P5 review | Compilation and launch reduction | Functional core, graph-break analysis, compile amortization, matched forward/backward and complete feature tests |
 | P7 | Blocked by P6 review | Specialized recurrent kernels if justified | Evidence of remaining bottleneck; compare CUDA/Triton or compiled scan only if warranted; preserve fallback |
 | P8 | Blocked by prior gates | End-to-end and HPO evaluation | Matched multi-seed validation, throughput, memory, full monitoring, resume, both e-prop modes, CPU/GPU regression |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute the [bounded P5c CPU confirmation](rsnn_performance_p5c_protocol.md) and conditional full suite; review evidence before P5d implementation.
+**Next action:** review and approve the bounded P5d synaptic-history optimization design in the [P5 plan](rsnn_performance_p5_plan.md). No further P5c runs.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -729,3 +729,8 @@ Latest P5b archive run_20261216_153244_nWgamc.zip, SHA256 feb5151a05166558b44ec8
 ### P5c retention decision — 2026-12-16
 
 User explicitly approved retention as a mathematically clearer implementation, not a demonstrated acceleration. Archive run_20261216_154555_3iQ1C4.zip, SHA256 1575abf780ab03c9fc13dc166007d9cb751e6b74ed186bc6ebd7241c8348cb49; 595 targeted tests, 32 exact W1 pairs, 2 exact W2 diagnostic pairs and 16 exact final replays. CUDA paired reductions 0.8158%/1.0698%; unchanged peaks; Bellec candidate range 22.43%, screen INCONCLUSIVE_EXTEND_TARGETED retained. Controller bed23b1 permits only the hash-pinned approved historical screen for three five-update CPU Frenkel blocks per arm and conditional full 1717-test suite, without relaxing exact science, 10% range or 5% regression gates. No further CUDA screening. [P5c evidence and command](rsnn_performance_p5c_protocol.md). P5d preliminary design reviewed in [P5 plan](rsnn_performance_p5_plan.md): remove unused synaptic histories only with equivalent finite checking, retain requested histories and autograd. No P5d implementation yet.
+
+
+### P5c final confirmation accepted scope — 2026-12-16
+
+Previously approved retention gate complete. Archive run_20261216_161309_jiNCFr.zip, SHA256 af076b7ea9446521784527560e0eb9bc523694e7d25c0c06c3388744747ae8fa; 34 raw arms reviewed, diagnostic exact, 32 exact non-diagnostic replays, CPU paired reduction 0.100644%, ranges 2.99624/2.78702%, 1717/1717 full tests, exit 0. No demonstrated acceleration; preserve original inconclusive CUDA screen and failed obsolete-controller attempt. [Full evidence](rsnn_performance_p5c_protocol.md). P5c production pin 42b4b41 accepted as simplification; R1 frozen. P5d review only, awaiting authorization.

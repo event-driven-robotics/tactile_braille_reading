@@ -22,6 +22,7 @@ def load_trace_archive(path, split="test"):
             raise ValueError("Expected aligned trace schema v2")
         meta = json.loads(archive["metadata_json"].item())
         if (meta["schema"] != "rsnn-trace-v2"
+                or type(meta.get("allow_autapses", False)) is not bool
                 or meta["repetition"] != archive["repetition"].item()
                 or meta["readout_kind"] != archive["readout_kind"].item()
                 or _identity(meta["preprocessing"]) != meta["preprocessing_identifier"]):

@@ -1,7 +1,7 @@
 # P3 correction and disposition register
 
 2026-12-15 | Immutable L0: 608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7.
-P2 closed in revised scope; D01–D31 approved. P3 authorized by user, D09 accepted with documented numerical caveats; D18–D22/D24 accepted with documented caveats; D01–D04/D10–D11 accepted with documented caveats; D05–D07 accepted with documented caveats; D12–D17/D23 accepted with documented caveats; D25/D27 and D08/D28/D29 accepted with documented caveats; D26/D30/D31 candidate implemented pending validation (28/31 accepted). This register controls implementation and acceptance, not R1 promotion. No R1 approved. Keep detailed evidence in the linked reports; later findings append here. Each entry must receive a documented disposition, implementation commit where applicable, matched L0 and corrected evidence, independent regression tests, and explicit review before R1. Do not equate "measured" or "policy approved" with "fixed".
+P2 closed in revised scope. **P3 closed 2026-12-16: D01–D33 accepted for the documented scope.** See [closure and evidence index](rsnn_performance_p3_closure.md) for accepted implementation, tested revisions, results, caveats and local archive checksums. P4 [reference specification](rsnn_performance_p4_reference.md) proposed; no R1 promotion. Historical checklists and progress entries below remain original prospective records, superseded for current status by the closure and individual acceptance sections. A16/A24 deferred, A22 optimization gated.
 
 ## Mandatory scientific corrections and contracts
 
@@ -26,7 +26,7 @@ P2 closed in revised scope; D01–D31 approved. P3 authorized by user, D09 accep
 | A29 | D20 | Explicit versioned encoder schema compatibility, modern FA/SA and ON/OFF rows plus historical nested sigma-delta; canonical empty (0,2) streams. Other encoding families not silently claimed supported. |
 | Dynamics extensions | D04,D10,D11,D15 | Sampled threshold soft reset, refractory suppresses next R emissions but integrates, preserve agreed operation order and detached emitted reset. Distinguish Bellec filtered eligibility, neuron-factorized Frenkel and extended reset/clamp-aware Frenkel; no chip-exact claim. |
 
-## A28/D18 dedicated acceptance checklist (all unchecked; P3)
+## A28/D18 original prospective checklist (historical; see accepted data report and closure for actual scope)
 - [ ] Independent marker events for physical taxels 0 and last, both streams, full/reordered/subset selection; correct exact feature coordinates for each supported schema.
 - [ ] Current raw encoder outputs pass canonical loader with no index shift; declared historical one-based import converts exactly once; ambiguous/invalid base rejected. Existing one-based synthetic tests explicitly label their format, not used as canonical convention.
 - [ ] Input copies and actual network projections agree with independent physical map; class IDs, neuron indices and timestep/trial IDs zero-based.
@@ -37,7 +37,7 @@ P2 closed in revised scope; D01–D31 approved. P3 authorized by user, D09 accep
 
 Evidence: [initial data cases](rsnn_performance_p2e_initial_results.md), [feature/index and actual dataset audit](rsnn_performance_p2e_index_results.md), [actual binned-input impact](rsnn_performance_p2e_impact_results.md), [delayed supervision](rsnn_performance_p2e_delayed_output_review.md). Actual encoded file SHA256 cb2ee3e47879767e218c2f4b38ff1fb383999f0ed0d15bc08b47e22425761d02. Both streams IDs 0..11. Legacy drops ID0, shifts remaining IDs and leaves final slot empty; index-only candidate recovers 11134 bins in G–L seed42 train/validation. Floor produces zero additional changes at this specific resolution. Historical run attribution requires matching file/config/revision. No accuracy impact measured.
 
-## Remaining finding dispositions to investigate/review
+## Historical finding dispositions (see final closure for current scope)
 
 | Finding | Owner stage | Required decision/evidence (not yet approved implementation) |
 |---|---|---|
@@ -147,3 +147,8 @@ D25/D27 accepted (1d31870, 41e83bb; 312/1165 tests and matched native evidence, 
 ### D32/D33 — approved topology extension and retained LIF convention (2026-12-16)
 
 D26/D30/D31 retry at fe6265f: 107/107 dedicated, 1361/1361 full, eight exact matched comparisons, eight production cases passed; both CUDA e-prop best-mode runs selected repetition 2. See monitoring protocol for permanent evidence and checksum. Validated, explicit acceptance pending. User approved D32 optional autapses default off and D33 retain current LIF ordering and document. D32 candidate integrates topology in both parsers, recurrent forward/BPTT, quantized diagonal local e-prop Jacobian, persistence/restore, topology-aware connectivity/telemetry/trace provenance and independent oracles. Enabled e-prop is a receiver-specific extended local method; no claim of full BPTT or unchanged factorized costs. D33 no equation change. [Model conventions and validation](rsnn_model_conventions.md). 275 dedicated cases expected on CPU/CUDA (1636 full). Run permanent autapses validation runner; compare default-off against fe6265f and enabled on synthetic data. Validation pending. No R1, HPO, early-stop or hardware change.
+
+
+### Formal P3 closure — 2026-12-16
+
+D26/D30/D31 and D32 explicitly accepted with documented caveats; D33 approved and documented without equation change. 33/33 decisions accepted. Monitoring evidence clean fe6265f, 107/1361 passed, 8 exact pairs and 8 production cases. Autapse evidence clean e49821c, 275/1636 passed, 8 default-off exact pairs and 16 enabled production cases. See [closure](rsnn_performance_p3_closure.md), [model conventions](rsnn_model_conventions.md), and [P4 proposal](rsnn_performance_p4_reference.md). No R1, HPO/early stop redesign, hardware certification, exhaustive combination claim or new runtime validation. All historical evidence retained.

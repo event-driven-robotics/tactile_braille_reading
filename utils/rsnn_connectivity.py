@@ -1,5 +1,6 @@
 """D26: separate master, codebook and physically active connectivity."""
 import json
+from hashlib import sha256
 import numpy as np
 import torch
 
@@ -40,6 +41,7 @@ def save_connectivity(path, layers, params, repetition):
                     dataset_identifier=config["dataset_identifier"],
                     split_fingerprint=params["split_fingerprint"])
     arrays = connectivity(layers, config["quantize_weights"])
+    metadata["master_sha256"] = {key: sha256(arrays["master_"+key].tobytes()).hexdigest() for key in KEYS}
     arrays["metadata_json"] = np.array(json.dumps(metadata, sort_keys=True, allow_nan=False))
     _atomic_publish(path, lambda f: np.savez_compressed(f, **arrays))
 
@@ -72,6 +74,8 @@ def load_active_connectivity(path):
                 np.fill_diagonal(expected, False)
             if not np.array_equal(m, expected) or not np.array_equal(a, q*m):
                 raise ValueError("Invalid active connectivity/mask")
+            if meta["master_sha256"][k] != sha256(w.tobytes()).hexdigest():
+                raise ValueError("Connectivity master checksum mismatch")
             reference = quantize_weight(torch.from_numpy(w), bits).detach().numpy()
             if not np.array_equal(q, reference):
                 raise ValueError("Invalid quantized connectivity")

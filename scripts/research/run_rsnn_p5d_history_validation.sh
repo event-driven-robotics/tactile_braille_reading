@@ -82,5 +82,29 @@ if [[ -n "$PREVIOUS" ]]; then
         echo "CPU control requires review; full suite deferred."
     fi
 fi
-poetry run python -c 'import json,sys; d=json.load(open(sys.argv[1])); print("Disposition:",d["disposition"]); print(json.dumps({k:v.get("summary") for k,v in d["W2"].items()},indent=2))' "$OUT/comparison.json" | tee "$OUT/summary.log"
+poetry run python - "$OUT/comparison.json" "$OUT/report.md" <<'PY' | tee "$OUT/summary.log"
+import json
+from pathlib import Path
+import sys
+d=json.loads(Path(sys.argv[1]).read_text())
+lines=["# P5d - Synaptic history optimization", "",
+       "Disposition: "+d["disposition"],
+       "Reference: "+d["source"]["reference"],
+       "Immediate predecessor: "+d["source"]["predecessor"],
+       "Candidate: "+d["source"]["candidate"], "",
+       "Targeted JUnit: "+str(d["targeted_tests"]), "",
+       "Exact W1 configurations: "+str(sum(len(x) for x in d["W1"].values())), "",
+       "| Mode | P5c median s | P5d median s | Paired runtime reduction | Peak allocated P5c MiB | P5d MiB | Peak reduction | Noise |",
+       "|---|---:|---:|---:|---:|---:|---:|---|"]
+for mode,row in d["W2"].items():
+    s=row["summary"]
+    a,b=s["peak_allocated"]["p5c"],s["peak_allocated"]["candidate"]
+    peaks=f"{a/2**20:.3f} | {b/2**20:.3f} | {row['memory_reduction']:.2%}" if a is not None else "n/a | n/a | n/a"
+    lines.append(f"| {mode} | {s['p5c_median']:.4f} | {s['candidate_median']:.4f} | {s['reduction']:.2%} | {peaks} | {s['noisy']} |")
+lines+=["", "Full raw pairs, allocated/reserved memory, exact records and source/environment attestations: comparison.json and per-arm files.",
+         "No automatic acceptance. CPU RSS/HWM is not a GPU allocated-peak metric."]
+text="\n".join(lines)+"\n"
+Path(sys.argv[2]).write_text(text)
+print(text,end="")
+PY
 echo "P5d requested stage complete; review evidence before acceptance."

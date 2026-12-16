@@ -525,7 +525,8 @@ def build_and_train(
                                     ref_per=params["ref_per_timesteps"],
                                     gamma=params["gamma"],
                                     spike_threshold=params["spike_threshold"],
-                                    soft_reset=params["soft_reset"])
+                                    soft_reset=params["soft_reset"],
+                                    allow_autapses=params.get("allow_autapses", False))
     
         # readout layer
         ff_layer = feedforward_layer(batch_size=params["batch_size"],
@@ -1296,6 +1297,8 @@ def train(params: dict, dataset: TensorDataset, layers: list,
 def eprop_eligibility_variant(params):
     mode = _normalize_eprop_mode(params.get("eprop_mode", "frenkel"))
     factorized = bool(params.get("soft_reset", False)) and params.get("lower_bound") is None
+    if params.get("allow_autapses", False):
+        return mode + "_extended_autaptic_local_jacobian"
     return mode + ("_factorized_presynaptic" if factorized else "_extended_reset_clamp")
 
 
@@ -1355,7 +1358,17 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
     lr_in,lr_rec,lr_out = map(float,params.get("eprop_lr_layer",(1.,1.,1.)))
     dtype = x.dtype
     # Keep factorization only when the local membrane Jacobian is shared.
-    factorized = soft and clamp_gate is None
+    allow_autapses = params.get("allow_autapses", False)
+    if type(allow_autapses) is not bool:
+        raise ValueError("allow_autapses must be boolean")
+    factorized = soft and clamp_gate is None and not allow_autapses
+    # Include the diagonal quantized forward weight in the local state Jacobian.
+    # Off-diagonal recurrent spike paths remain outside the local e-prop trace.
+    if allow_autapses and (active[0] or active[1]):
+        if w_rec.shape != (H, H):
+            raise ValueError("Invalid recurrent mathematical weights")
+        self_weight = w_rec.diagonal()
+        psi_prev = x.new_zeros((B,H))
     pre = [None,None]
     filtered = [None,None]
     for i, width in enumerate((I,H)):
@@ -1380,7 +1393,13 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                 if factorized:
                     pre[i] = beta * pre[i] + q
                 else:
-                    if soft:
+                    if allow_autapses:
+                        # Reset spikes are detached, but the autaptic current uses
+                        # the previous emitted spike and its local surrogate.
+                        jacobian = beta + self_weight * psi_prev if soft else (
+                            beta * (1.-z_prev) + self_weight * psi_prev)
+                        pre[i] = jacobian.unsqueeze(-1) * pre[i] + q.unsqueeze(1)
+                    elif soft:
                         pre[i] = beta * pre[i] + q.unsqueeze(1)
                     else:
                         pre[i] = beta * (1.-z_prev).unsqueeze(-1) * pre[i] + q.unsqueeze(1)
@@ -1408,8 +1427,10 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                         targets[1].grad += lr_rec * torch.einsum("br,brj->rj",learning,filtered[1])
             if active[2]:
                 targets[2].grad += lr_out * torch.einsum("bo,br->or",err,bar_z)
+        if allow_autapses and (active[0] or active[1]):
+            psi_prev = psi
         z_prev = z_t
-    if active[1]:
+    if active[1] and not allow_autapses:
         targets[1].grad.fill_diagonal_(0.)
 
 

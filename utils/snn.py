@@ -113,7 +113,8 @@ def compute_winning_neuron(spk_rec_readout: torch.Tensor, params: dict) -> tuple
 
 def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
             forward_diagnostics: dict | None = None,
-            _eprop_weight_sink: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] | None = None) -> tuple:
+            _eprop_weight_sink: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] | None = None,
+            _eprop_input_sink: list[torch.Tensor] | None = None) -> tuple:
     """
     Execute forward pass through a spiking neural network.
 
@@ -168,6 +169,11 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
             raise ValueError("Mathematical weight handoff requires manual e-prop without autograd")
         if _eprop_weight_sink:
             raise ValueError("Mathematical weight handoff destination must be empty")
+    if _eprop_input_sink is not None:
+        if not params.get("eprop", False) or torch.is_grad_enabled():
+            raise ValueError("Expanded input handoff requires manual e-prop without autograd")
+        if _eprop_input_sink:
+            raise ValueError("Expanded input handoff destination must be empty")
     return_syn = params.get("return_extended_recs", False)
     rec_layer, ff_layer = layers
     allow_autapses = params.get('allow_autapses', False)
@@ -247,4 +253,6 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
         # Keep the actual pre-mask mathematical recurrent matrix (including
         # its diagonal for autapses), not a newly quantized or cloned tensor.
         _eprop_weight_sink.append((rec_ff_weights, rec_rec_weights, out_ff_weights))
+    if _eprop_input_sink is not None:
+        _eprop_input_sink.append(expanded_inputs)
     return readout_activity, other_recs

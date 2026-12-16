@@ -49,7 +49,7 @@ from tqdm import tqdm
 
 from .neuron_models import (feedforward_layer, recurrent_layer, ste_fn,
                             normalize_quantization_bits, quantize_weight)
-from .snn import compute_winning_neuron, expand_input_copies, run_snn
+from .snn import compute_winning_neuron, run_snn
 from .validate_snn import compute_classification_accuracy
 from .rsnn_rng import RNGStreams, VERSION as RNG_VERSION, master_seed, rng_scope, evaluation_params
 from .weight_telemetry import WeightTelemetry
@@ -886,8 +886,10 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             forward_kwargs = {"forward_diagnostics": forward_diagnostics} if debug_first else {}
             # A fresh destination belongs to this forward/manual-gradient pair.
             eprop_weight_sink = [] if params["eprop"] else None
+            eprop_input_sink = [] if params["eprop"] else None
             if eprop_weight_sink is not None:
                 forward_kwargs["_eprop_weight_sink"] = eprop_weight_sink
+                forward_kwargs["_eprop_input_sink"] = eprop_input_sink
             with rng_scope(noise=noise_generator, noise_enabled=True), torch.set_grad_enabled(not params['eprop']):
                 readout_activity, recs = run_snn(
                     inputs=x_local, layers=layers, params=params, **forward_kwargs)
@@ -930,8 +932,9 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                         layers[1].ff_weights,
                     ) if bits is not None else None
     
-                    eprop_input = expand_input_copies(
-                        x_local, params["nb_input_copies"])
+                    if eprop_input_sink is None or len(eprop_input_sink) != 1:
+                        raise RuntimeError("Expected one same-forward expanded input handoff")
+                    eprop_input = eprop_input_sink.pop()
                     refractory_hidden = getattr(
                         layers[0], "refractory_rec", None)
                     if refractory_hidden is not None:
@@ -953,7 +956,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                                 realized_threshold=layers[0].threshold_rec)
                     # No mathematical proxy survives into the optimizer step
                     # or the next forward through this training handoff.
-                    del w_in_math, w_rec_math, w_out_math
+                    del w_in_math, w_rec_math, w_out_math, eprop_input
     
                     # Compute loss for tracking purposes (not used for gradients in e-prop)
                     log_p_y = log_softmax_fn(class_scores)

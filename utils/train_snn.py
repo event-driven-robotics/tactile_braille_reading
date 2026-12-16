@@ -41,7 +41,7 @@ import torch
 
 from .rsnn_checkpoint import ModelCheckpoint, apply_checkpoint, load_model_checkpoint
 from .rsnn_integrity import (POLICY, require_precision, check_masters, check_batch,
-    check_activity, check_update_inputs, check_optimizer, temporal_sum, probability_softmax,
+    check_activity, check_update_inputs, check_optimizer, temporal_sum,
     require_accuracy)
 import torch.nn as nn
 from torch.utils.data import DataLoader, RandomSampler, TensorDataset
@@ -906,10 +906,10 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     one_hot_encoded = torch.nn.functional.one_hot(
                         y_local, num_classes=len(params['letters']))
                     # E-prop: manual gradient computation via eligibility traces
-                    mem_rec_hidden, spk_rec_hidden, readout_membrane_history = recs[:3]
+                    mem_rec_hidden, spk_rec_hidden, _readout_membrane_history = recs[:3]
                     # For classification, use time-resolved class probabilities
-                    # derived from the readout membrane state.
-                    readout_probabilities = probability_softmax(readout_membrane_history)
+                    # already computed and checked by the same forward pass.
+                    readout_probabilities = readout_activity
     
                     # The loss depends only on scores, never on a sampled winner.
                     class_scores = temporal_sum(classification_window(readout_probabilities, params.get("delayed_output")))

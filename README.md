@@ -2,7 +2,7 @@
 
 ## RSNN scientific reference and research status
 
-On `research/rsnn-performance`, P3 scientific corrections are complete (33/33 decisions accepted, 1,636 regression tests passed at `e49821c`). P4 is closed and R1 is approved and frozen at `e49821c` (1,636 tests, 28 exact W1 and 32 exact W2 comparisons). P5.0, P5a, P5b and P5c are accepted within documented scope. P5c is retained as a code simplification; P5d retention is approved for the measured local hidden-layer memory reduction; final full regression pending, original whole-training memory screen inconclusive for benefit, CPU timing non-regression unverified. P5e source review only. R1 remains unchanged.
+On `research/rsnn-performance`, P3 scientific corrections are complete (33/33 decisions accepted, 1,636 regression tests passed at `e49821c`). P4 is closed and R1 is approved and frozen at `e49821c` (1,636 tests, 28 exact W1 and 32 exact W2 comparisons). P5.0, P5a, P5b and P5c are accepted within documented scope. P5c is retained as a code simplification; P5d is accepted for the measured local hidden-layer memory reduction after 1833/1833 final regression tests; original whole-training NO_CLEAR_BENEFIT and unverified CPU timing non-regression caveats remain. P5e source review complete; implementation pending approval. R1 remains unchanged.
 
 | Read this for… | Documentation |
 |---|---|

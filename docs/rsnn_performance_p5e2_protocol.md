@@ -74,3 +74,18 @@ bash scripts/research/run_rsnn_p5e2_final_validation.sh \
 ```
 
 Original diagnostic ZIP must remain at `results/rsnn_performance/p5/p5e2_inputs/run_20261216_173946_8Ff0VO.zip`. No extraction needed. Final evidence under `results/rsnn_performance/p5/p5e2_inputs/final_validation/run_*`, including comparison.json, both clean raw records, logs, full.xml and JUnit counts if gate reached, report.md, exit status, adjacent ZIP and SHA256. No production changes in this step. Final runner statically reviewed; local execution pending. Review returned evidence before marking accepted.
+
+
+## Final clean confirmation and closure — 2026-12-16
+
+Archive `results/rsnn_performance/p5/p5e2_inputs/final_validation/run_20261216_180451_1cCkhM.zip`, SHA256 `f231fde0e761d6251808f3437cdfec9f89dca35aaa06877cb9f3c558f6098db4`. ZIP CRC passes, exit 0, READY_FOR_REVIEW; comparison COMPLETE / READY_FOR_FULL_REGRESSION. Clean start/end checkout 2cb6202e720f30a97d1a5e7adab68d6848402de4; production pin bf71ca9397a97c00e30552bf85658324b04344da. Source and stable environment start/end agree; both worker manifests checked against production/helper/probe hashes, verified blobs 115/118. Exactly two clean native updates per arm, no capture hooks. Reopened original diagnostic ZIP independently, verified whole-file, comparison.json and both W2 member SHA256 pins, and checked config/input/label/final scientific records exactly equal across both clean arms and their respective historical arms. Audited ordered training subset unchanged, held-out rasterized/evaluated false. No timing campaign or extra diagnostic runs.
+
+| Clean native training metric | P5e.1 | P5e.2 |
+|---|---:|---:|
+| Peak allocated bytes | 241092096 | 194618880 |
+| Peak reserved bytes | 276824064 | 232783872 |
+| End allocated bytes | 11397632 | 11397632 |
+
+Clean allocated peak reduction 46473216 bytes (44.3203125 MiB, 19.2761259166%), exceeds 5% practical gate. Both clean peaks and reserved peaks exactly reproduce instrumented aggregate peaks. Scope: RTX A500 Laptop GPU, torch 2.13.0+cu130, FP32 8-bit, Frenkel, B64/T3700/H12/24 original features/2 copies, two consecutive batches from audited 128 training rows. Reserved reduction is allocator cache behavior, not additional live tensor saving. Independently parsed full.xml: 1935 distinct tests, all 52 new P5e.2 cases included, zero failures/errors/skips; 52.561 s JUnit, 52.58 s console.
+
+**Disposition: accepted under the user-approved conditional retention decision.** Exact-science and full regression gates passed; verified one fewer expansion call and elimination of cross-batch tile retention; observed clean whole-training allocated peak saving for this specific two-copy workload. No replicated performance estimate, general CPU/CUDA timing non-regression, speedup or larger-network/other-copy-count realistic memory claim. No further P5e.2 runs required. Local backup and CI not independently verified. P5.0–P5e.2 individual work packages now accepted; cumulative P5 comparison against immutable R1 remains separately gated, not yet performed. Semantic naming audit, streaming, P6/P7 and merge remain separate.

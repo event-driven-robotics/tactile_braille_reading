@@ -111,7 +111,7 @@ def compute_winning_neuron(spk_rec_readout: torch.Tensor, params: dict) -> tuple
     return summed_spikes, neuron_idc
 
 
-def run_snn(inputs: torch.Tensor, layers: list, params: dict) -> tuple:
+def run_snn(inputs: torch.Tensor, layers: list, params: dict, *, forward_diagnostics: dict | None = None) -> tuple:
     """
     Execute forward pass through a spiking neural network.
 
@@ -191,6 +191,11 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict) -> tuple:
     h2 = torch.einsum("abc,cd->abd", (spk_rec_hidden, out_ff_weights.t()))
 
     finite_tensors([('readout projection', h2)], 'forward')
+    if forward_diagnostics is not None:
+        if forward_diagnostics:
+            raise ValueError('Forward diagnostics destination must be empty')
+        forward_diagnostics['readout_projection'] = h2.detach().clone()
+        forward_diagnostics['readout_weights'] = out_ff_weights.detach().clone()
     if params.get("eprop", False):
         beta_out = float(params.get("beta_mem", ff_layer.beta))
         readout_bias = float(params.get("readout_bias", 0.0))

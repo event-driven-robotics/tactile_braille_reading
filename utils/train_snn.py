@@ -880,9 +880,12 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             check_batch(x_local, y_local, params, layers, training=True)
             optimizer.zero_grad()
 
+            debug_first = params.get("debug", False) and count_epoch == 0 and batch_index == 1
+            forward_diagnostics = {} if debug_first else None
+            forward_kwargs = {"forward_diagnostics": forward_diagnostics} if debug_first else {}
             with rng_scope(noise=noise_generator, noise_enabled=True), torch.set_grad_enabled(not params['eprop']):
                 spk_rec_readout, recs = run_snn(
-                    inputs=x_local, layers=layers, params=params)
+                    inputs=x_local, layers=layers, params=params, **forward_kwargs)
 
             check_activity(spk_rec_readout, recs, x_local, params, layers)
 
@@ -990,12 +993,10 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             else:
                 batch_correctness = expected_correctness(class_scores.detach(), y_local)
 
-            # D30: capture the actual pre-update quantized output projection.
-            debug_first = params.get("debug", False) and count_epoch == 0 and batch_index == 1
+            # D30: use the actual forward tensor, never recompute from updated masters.
             if debug_first:
-                with torch.no_grad():
-                    debug_out_weights = quantize_weight(layers[1].ff_weights.detach(), params.get("quantize_weights")).clone()
-                    debug_h2 = torch.einsum("abc,cd->abd", (spk_rec_hidden.detach(), debug_out_weights.t()))
+                debug_out_weights = forward_diagnostics["readout_weights"]
+                debug_h2 = forward_diagnostics["readout_projection"]
             check_update_inputs(loss_val, class_scores, all_weights, optimizer)
             optimizer.step()
             check_masters(layers, params, training=True)

@@ -15,6 +15,7 @@ import tarfile
 import tempfile
 import time
 import traceback
+import xml.etree.ElementTree as ET
 
 import rsnn_p4_reference_probe as p4
 
@@ -108,6 +109,24 @@ def stable_environment(env):
     return {k:v for k,v in env.items() if k!="gpu_status"}
 
 
+def scientific_source(source):
+    # Documentation-only closure/assessment commits may follow the screen.
+    return {k:v for k,v in source.items() if k not in ("candidate","changed_paths")}
+
+
+def junit_counts(path):
+    root=ET.parse(path).getroot()
+    suites=[root] if root.tag=="testsuite" else root.findall("testsuite")
+    return {k:sum(int(s.get(k,0)) for s in suites) for k in ("tests","failures","errors","skipped")}
+
+
+def require_junit(path,expected):
+    counts=junit_counts(path)
+    if counts!={"tests":expected,"failures":0,"errors":0,"skipped":0}:
+        raise AssertionError("Unexpected regression counts: "+str(counts))
+    return counts
+
+
 def worker(args):
     p4.load_modules()
     p4.configure()
@@ -177,8 +196,12 @@ class Worker:
             cmd+=["--data",str(data)]
         env=dict(os.environ,PYTHONDONTWRITEBYTECODE="1")
         env.pop("PYTHONPATH",None)
-        self.process=subprocess.Popen(cmd,cwd=root,env=env,stdin=subprocess.PIPE,
-                                      stdout=self.log,stderr=subprocess.STDOUT,text=True)
+        try:
+            self.process=subprocess.Popen(cmd,cwd=root,env=env,stdin=subprocess.PIPE,
+                                          stdout=self.log,stderr=subprocess.STDOUT,text=True)
+        except BaseException:
+            self.log.close()
+            raise
         try:
             self.info=self.wait(self.ready)
             if self.info["root"]!=str(root) or self.info["production_sha256"]!=expected:
@@ -210,7 +233,10 @@ class Worker:
     def close(self):
         try:
             if self.process.stdin:
-                self.process.stdin.close()
+                try:
+                    self.process.stdin.close()
+                except BrokenPipeError:
+                    pass
             try:
                 self.process.wait(timeout=10)
             except subprocess.TimeoutExpired:
@@ -343,6 +369,10 @@ def report_markdown(folder):
     path=folder/"comparison.json"
     lines=["# P5a — R1 refractory counter comparison","",
            "Frozen R1: "+PIN,"No reference promotion or automatic candidate acceptance.",""]
+    for name in ("targeted","full"):
+        junit=folder/(name+".xml")
+        if junit.exists():
+            lines.append(name+" JUnit: "+str(junit_counts(junit)))
     if path.exists():
         d=json.loads(path.read_text())
         lines += ["Status: "+d["status"],"Stage: "+d["stage"],
@@ -407,13 +437,20 @@ def main():
                 environment=p4.environment(),repeats=args.repeats)
     p4.save(args.output,report)
     try:
+        if args.stage=="screen":
+            report["targeted_tests"]=require_junit(args.output.parent/"targeted.xml",76)
         if args.stage=="confirm":
             if not args.screen_report:
                 raise ValueError("Confirm requires the retained promising screen report")
             previous=json.loads(args.screen_report.read_text())
             if previous.get("status")!="COMPLETE" or previous.get("disposition")!="PROMISING":
                 raise ValueError("Screen must be promising before confirmation")
-            p4.require_exact(source,previous["source"])
+            p4.require_exact(scientific_source(source),scientific_source(previous["source"]))
+            p4.require_exact(previous["targeted_tests"],require_junit(args.screen_report.parent/"targeted.xml",76))
+            if set(previous["W1"])!={"cpu","cuda:0"} or any(
+                    set(cases)!=set(w1_cases("screen")) or any(not r.get("exact") for r in cases.values())
+                    for cases in previous["W1"].values()):
+                raise ValueError("Screen W1 evidence incomplete")
             p4.require_exact(stable_environment(report["environment"]),
                              stable_environment(previous["environment"]))
             args.modes=[max((k for k,r in previous["W2"].items() if r["summary"]["qualifies"]),

@@ -2,14 +2,16 @@
 
 ## RSNN scientific reference and research status
 
-On `research/rsnn-performance`, P3 scientific corrections are complete (33/33 decisions accepted, 1,636 regression tests passed at `e49821c`). P4 scientific specification and exact-first policy are approved; the compact local W0–W2 harness is prepared. R1 is not yet approved and performance optimization has not begun.
+On `research/rsnn-performance`, P3 scientific corrections are complete (33/33 decisions accepted, 1,636 regression tests passed at `e49821c`). P4 is closed and R1 is approved and frozen at `e49821c` (1,636 tests, 28 exact W1 and 32 exact W2 comparisons). P5 optimization plan is proposed for review; no optimization code has changed.
 
 | Read this for… | Documentation |
 |---|---|
 | What changed, why, validation and evidence | [P3 closure and evidence index](docs/rsnn_performance_p3_closure.md) |
 | LIF equations, optional autapses and e-prop | [RSNN model conventions](docs/rsnn_model_conventions.md) |
 | Supported features, equivalence and benchmark methodology | [P4 reference specification](docs/rsnn_performance_p4_reference.md) |
-| Run the initial local reference pilot (W0–W2) | [Resource-efficient execution protocol](docs/rsnn_performance_p4_execution.md) |
+| Accepted R1 performance baseline and immutable source registry | [P4 results](docs/rsnn_performance_p4_results.md) |
+| Next optimization candidates and memory attribution | [P5 plan](docs/rsnn_performance_p5_plan.md) |
+| Reproduce the initial local reference pilot (W0–W2) | [Resource-efficient execution protocol](docs/rsnn_performance_p4_execution.md) |
 | Implementation and operational guidance | [Developer guide](docs/DEVELOPER_GUIDE.md) |
 | Full decision history and project gates | [Correction register](docs/rsnn_performance_p3_correction_register.md) · [Research roadmap](docs/rsnn_performance_plan.md) |
 

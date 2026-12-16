@@ -553,7 +553,11 @@ def plot_confusion_matrix(path: str, trues: list, preds: list, labels: list) -> 
 
 
 def get_network_activity(dataset: TensorDataset, layers: list, params: dict) -> tuple:
-    """Independent trace replay (not a claim of same-realization capture; D31)."""
+    """Historical tuple API: independent replay, not aligned classification capture.
+
+    First return is readout activity (probabilities for e-prop, emitted spikes
+    for BPTT). New persistent diagnostic traces use capture_classification.
+    """
     with evaluation_scope(params, "trace"):
         return _get_network_activity(dataset, layers, params)
 

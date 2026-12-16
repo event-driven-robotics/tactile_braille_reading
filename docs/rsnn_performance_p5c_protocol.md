@@ -21,3 +21,28 @@ bash scripts/research/run_rsnn_p5c_jacobian_validation.sh \
 ```
 
 Optional targeted follow-up after review: --mode bellec or frenkel and --repeats 5. Conditional CPU confirmation after review: --cpu-confirm PATH_TO_SCREEN_COMPARISON_JSON (defaults to mode with largest screening reduction, can select explicitly); full suite only on passed CPU gate. Permanent evidence results/rsnn_performance/p5/p5c_jacobian/run_* with raw captures, timing blocks, JSON, JUnit, logs, status, ZIP and SHA256 adjacent. Disposable exports and real training fixture outside archive. No real held-out use, new dependency or reference promotion. Local syntax/runtime and GPU validation pending; code inspected via repository connector, not executed as a full local checkout. P5d–e and streaming separately gated.
+
+
+## Screen results and retention decision — 2026-12-16
+
+User explicitly approved retaining P5c as a mathematically clearer implementation, not as a demonstrated acceleration. Screen checkout e59915d6e7fbe7cf53a68c185b1941feb0cb2876; production pin 42b4b41e5a2559f50adaa784894d04366c526050. Permanent evidence `results/rsnn_performance/p5/p5c_jacobian/run_20261216_154555_3iQ1C4.zip` beside its raw directory. Archive re-opened: CRC passes, SHA256 `1575abf780ab03c9fc13dc166007d9cb751e6b74ed186bc6ebd7241c8348cb49`. comparison.json SHA256 `e9844c23c197e30b61a1fc0020f2000097b01da3456f2a782c58b97caaa72b2e`; original controller SHA256 `506125404214dc832f2e4f22a72ae32bbd25b09d437f3bf8a03d76603889b607`. Prior raw comparison review: 595/595 independent tests, 16 three-revision W1 cases / 32 exact pairs; two captured W2 exact pairs, 16 exact warmup/measured final replays. Exit 0; disposition INCONCLUSIVE_EXTEND_TARGETED.
+
+| CUDA mode | P5b median s | P5c median s | Median paired reduction | Faster pairs | Ranges P5b/P5c |
+|---|---:|---:|---:|---:|---|
+| Bellec | 6.90835 | 6.83227 | 0.8158% | 2/3 | 2.85% / 22.43% |
+| Frenkel | 5.83201 | 5.75650 | 1.0698% | 2/3 | 1.27% / 9.17% |
+
+Both modes/revisions peak allocated 215498240 bytes (205.515 MiB), reserved 289406976 bytes (276 MiB). Neither meets the 5% practical speed screen; Bellec variability exceeds the 10% flag. No claim of demonstrated speedup or general non-regression. No additional CUDA repetitions requested. Do not pool sessions or change the prior screen disposition.
+
+## Approved bounded confirmation
+
+Controller commit bed23b1 permits only this exact historical report hash to enter the explicitly authorized retention route despite the inconclusive CUDA screen; checks the old controller hash separately, retains exact source/production/helper/lock/environment checks, requires 595 passing targeted tests, all W1 cases and both W2 modes, no observed material paired median runtime regression. The original screen and its controller identity remain immutable; this is a change to the review workflow, not a scientific or performance tolerance. CPU Frenkel only, three paired blocks of five fresh updates per arm (30 measured updates plus two diagnostics and two warmups); no W1 or CUDA repeat. Require exact scientific replay and stable timing with no >5% median paired regression; if passed run the full 1717-test suite once. If noisy or regressing, stop and review, not repeat automatically. The 10% relative-range flag and 5% practical regression threshold remain unchanged. CPU confirmation cannot prove general non-regression. Full suite and CPU results still pending.
+
+```bash
+git pull --ff-only
+bash scripts/research/run_rsnn_p5c_jacobian_validation.sh \
+    --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl \
+    --cpu-confirm results/rsnn_performance/p5/p5c_jacobian/run_20261216_154555_3iQ1C4/comparison.json
+```
+
+Preserve previous local evidence and new ZIP/sidecar. Continued presence/backup on the user's machine not independently verified. P5d review only, no production implementation before the remaining P5c gate and separate approval.

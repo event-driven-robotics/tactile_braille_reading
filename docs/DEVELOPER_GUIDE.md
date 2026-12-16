@@ -229,3 +229,6 @@ Run `bash scripts/research/run_rsnn_p5e1_weight_validation.sh --trusted-encoded 
 ## P5e.2 current gate
 
 Run `bash scripts/research/run_rsnn_p5e2_input_validation.sh --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl`. See [P5e.2 protocol](rsnn_performance_p5e2_protocol.md). 52 targeted tests, 40 exact synthetic pairs, two same-epoch CUDA Frenkel batches per revision with two copies; review before full regression or further runs. No new timing campaign or general memory benefit claim. Preserve prior evidence and R1.
+
+
+P5e.2 final gate: `bash scripts/research/run_rsnn_p5e2_final_validation.sh --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl`. Requires original reviewed diagnostic ZIP, exact final replay, at least 5% clean allocated-peak reduction and conditional 1935/1935 full regression. [Protocol](rsnn_performance_p5e2_protocol.md). No automatic repeat or extra timing campaign; review archive before formal closure.

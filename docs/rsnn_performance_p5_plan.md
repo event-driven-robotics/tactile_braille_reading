@@ -1,6 +1,6 @@
 # P5 — Resource-efficient eager optimization plan (review required)
 
-**Updated 2026-12-16: P5.0/P5a/P5b accepted; P5c retention approved, bounded confirmation pending.** P4 closed; R1 frozen at `e49821cb75b5a862a5d229a7efc80fb40e5a36eb`. The user accepted P5.0 and authorized isolated P5a implementation and scoped local screening. P5b–e, streaming e-prop, remote jobs, precision/dependency change, merge and P6/P7 remain gated. [R1 baseline and closure](rsnn_performance_p4_results.md) and [scientific contract](rsnn_performance_p4_reference.md) are binding. Preserve all D01–D33 rules and default options.
+**Updated 2026-12-16: P5.0/P5a/P5b/P5c accepted; P5d design review pending approval.** P4 closed; R1 frozen at `e49821cb75b5a862a5d229a7efc80fb40e5a36eb`. The user accepted P5.0 and authorized isolated P5a implementation and scoped local screening. P5b–e, streaming e-prop, remote jobs, precision/dependency change, merge and P6/P7 remain gated. [R1 baseline and closure](rsnn_performance_p4_results.md) and [scientific contract](rsnn_performance_p4_reference.md) are binding. Preserve all D01–D33 rules and default options.
 
 ## Objective and evidence
 
@@ -38,7 +38,7 @@ The user approved the resource-efficient screening methodology on 2026-12-16; th
 
 New measurements (when authorized) go to unique permanent `results/rsnn_performance/p5/<candidate>/run_*/` directories; preserve raw logs, source and environment manifests, correctness diffs, phase memory, timing samples, report, exit status, ZIP and SHA256. No overwrites of P4/P3, raw real data in archives, dependency changes, or remote jobs. Commit harnesses, specifications and summarized evidence. The original R1 data remains immutable.
 
-**Current gate:** P5c retained as code simplification; execute the pinned CPU confirmation and conditional full suite in the [P5c protocol](rsnn_performance_p5c_protocol.md). No repeat CUDA screen; review before authorizing P5d. P5e and streaming separately gated.
+**Current gate:** P5c bounded CPU confirmation and full regression passed; retain as simplification with original CUDA caveat. See [final evidence](rsnn_performance_p5c_protocol.md). Review P5d design below before implementation. P5e and streaming separately gated.
 
 
 ### P5d preliminary review — no implementation authorized

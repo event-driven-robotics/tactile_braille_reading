@@ -28,6 +28,8 @@ DTYPES = [torch.float32, torch.float64]
 def expected_weights(raw, bits):
     if bits is None:
         return raw.copy()
+    if bits == 1:
+        return np.where(raw >= 0, 1., -1.)
     m = (1 << (bits-1))-1
     return np.rint(np.clip(raw,-1,1)*m)/m
 
@@ -108,12 +110,15 @@ def finite_sum_oracle(x, v, z, yo, yt, wo, gate, ref, theta, nominal, mode,
     return result
 
 
-def make_case(device,dtype,mode,soft,lower,noisy,bits,K,monkeypatch,allow_autapses=False):
+def make_case(device,dtype,mode,soft,lower,noisy,bits,K,monkeypatch,allow_autapses=False,autaptic_signs=(1.,-1.)):
     x=np.array([[[0,1],[1,0],[1,1],[0,0],[1,0],[0,1],[0,0],[1,0]],
                 [[1,0],[0,1],[0,0],[1,1],[0,1],[1,0],[0,0],[0,1]]],dtype=float)
     raw=[np.array([[.75,-.5],[-.75,.5]]),
          np.array([[.75,.75],[-.75,.75]]),
          np.array([[.75,-.75],[-.75,.75],[.5,.75]])]
+    if allow_autapses:
+        raw[1][0,0] = .75*autaptic_signs[0]
+        raw[1][1,1] = .75*autaptic_signs[1]
     w= [expected_weights(a,bits) for a in raw]
     T=x.shape[1]; theta=np.array([1.25,0.,-.25,1.5,.5,1.25,.75,1.]) if noisy else np.ones(T)
     kw=dict(batch_size=3,fwd_weight_scale=1.,alpha=0.,beta=.5,

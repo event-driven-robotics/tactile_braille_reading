@@ -885,13 +885,13 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             forward_diagnostics = {} if debug_first else None
             forward_kwargs = {"forward_diagnostics": forward_diagnostics} if debug_first else {}
             with rng_scope(noise=noise_generator, noise_enabled=True), torch.set_grad_enabled(not params['eprop']):
-                spk_rec_readout, recs = run_snn(
+                readout_activity, recs = run_snn(
                     inputs=x_local, layers=layers, params=params, **forward_kwargs)
 
-            check_activity(spk_rec_readout, recs, x_local, params, layers)
+            check_activity(readout_activity, recs, x_local, params, layers)
 
             # average_spike_output[count_epoch] = torch.mean(
-            #     torch.sum(spk_rec_readout, 1))
+            #     torch.sum(readout_activity, 1))
             # average_spike_recurrent[count_epoch] = torch.mean(
             #     torch.sum(recs[1], 1))
 
@@ -906,13 +906,13 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     one_hot_encoded = torch.nn.functional.one_hot(
                         y_local, num_classes=len(params['letters']))
                     # E-prop: manual gradient computation via eligibility traces
-                    mem_rec_hidden, spk_rec_hidden, mem_rec_readout = recs[:3]
+                    mem_rec_hidden, spk_rec_hidden, readout_membrane_history = recs[:3]
                     # For classification, use time-resolved class probabilities
                     # derived from the readout membrane state.
-                    yo = probability_softmax(mem_rec_readout)
+                    readout_probabilities = probability_softmax(readout_membrane_history)
     
                     # The loss depends only on scores, never on a sampled winner.
-                    class_scores = temporal_sum(classification_window(yo, params.get("delayed_output")))
+                    class_scores = temporal_sum(classification_window(readout_probabilities, params.get("delayed_output")))
     
                     w_in_math: torch.Tensor
                     w_rec_math: torch.Tensor
@@ -943,7 +943,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                         refractory_hidden = refractory_hidden.permute(1, 0, 2)
     
                     grads_batch(x=eprop_input.permute(1, 0, 2),
-                                yo=yo.permute(1, 0, 2),
+                                yo=readout_probabilities.permute(1, 0, 2),
                                 yt=one_hot_encoded,
                                 thr=params["spike_threshold"],
                                 v=mem_rec_hidden.permute(1, 0, 2),
@@ -966,7 +966,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                         spike_count_l1 = mean_neuron_spike_count_l2 = loss_val.new_full((), float('nan'))
             else:
                 class_scores = temporal_sum(classification_window(
-                    spk_rec_readout, params.get("delayed_output")))
+                    readout_activity, params.get("delayed_output")))
                 log_p_y = log_softmax_fn(class_scores)
 
                 # Regularize hidden spike counts over the full sequence.
@@ -1125,7 +1125,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             previous_batch_end = batch_end
 
             # Free up memory by deleting large intermediate tensors
-            # del spk_rec_readout, recs, spk_rec_hidden, m, am
+            # del readout_activity, recs, spk_rec_hidden, m, am
             # if not params["eprop"]:
             # del log_p_y, reg_loss
         optimization_seconds = time.perf_counter() - optimization_started

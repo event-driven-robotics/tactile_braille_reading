@@ -42,3 +42,19 @@ bash scripts/research/run_rsnn_p5_memory_validation.sh \
 The runner checks syntax of the new Python harness and uses the existing Poetry environment. No automatic CPU fallback or alternate dataset. All retained evidence goes directly into `results/rsnn_performance/p5/memory/run_YYYYMMDD_HHMMSS_XXXXXX/`: memory.json (incrementally saved), summary.csv, report.md, console and syntax logs, source and environment metadata, exit_status.txt. ZIP and SHA256 sidecar are adjacent. Ordinary failures and handled interrupts attempt report and archive creation; power loss/SIGKILL may prevent packaging. Completed raw records remain. Invalid arguments may fail before directory creation. Prior evidence is untouched; no raw real data in the ZIP.
 
 **Status:** implementation prepared, runtime validation pending user-run CUDA. An isolated CPU PyTorch 2.10 mechanism check confirmed temporary new_zeros wrapping, observation through a no_grad decorator, actual tensor size inspection and restoration. This is not a test of the complete R1 harness or CUDA memory counters. Full repository checkout/runtime unavailable in the assistant environment. Review the new archive before any P5a implementation. The approved screening methodology applies to later separately authorized optimization candidates; no screening run or threshold evaluation in P5.0.
+
+
+## Accepted results — 2026-12-16
+
+User explicitly accepted P5.0 with caveats and authorized P5a only. Archive `results/rsnn_performance/p5/memory/run_20261216_120628_sECwkd.zip` beside its raw directory; independently reopened, ZIP integrity OK, SHA256 `7cd4864c2684e59b259ce69c0aa78a9fd538a841f0c8a5d2d0a36dbe6a58361b`. Clean measured checkout d95f6cf4e1a8190bd6aeaff78a271f2dfbf7ba22, R1 e49821c unchanged, stable start/end source and environment, exit 0. Four clean/diagnostic scientific comparisons exact, shared initial masters and forward hashes match between modes within each workload. Eight native updates total, no held-out evaluation.
+
+| Workload / mode | Whole peak MiB | Forward peak MiB | Gradient entry MiB | Gradient peak MiB | Additional gradient peak MiB | Hidden eligibility MiB |
+|---|---:|---:|---:|---:|---:|---:|
+| W2 H12 Bellec | 205.515 | 205.515 | 134.744 | 135.614 | .870 | .422 |
+| W2 H12 Frenkel | 205.515 | 205.515 | 134.744 | 135.268 | .524 | .211 |
+| Synthetic H50 Bellec | 21.485 | 19.273 | 13.773 | 21.485 | 7.712 | 3.613 |
+| Synthetic H50 Frenkel | 19.273 | 19.273 | 13.773 | 18.482 | 4.709 | 1.807 |
+
+Whole/forward peaks equal at H12; gradient peaks smaller. H50 Bellec gradient peak determines whole peak, Frenkel forward peak determines whole peak; Frenkel whole peak 10.3% lower. Measured additional gradient peak reduction 39.7% (H12, 362496 bytes) and 38.9% (H50, 3148800 bytes). Extra persistent Bellec hidden eligibility exactly 221184 / 1894400 bytes, matching 4*B*H*(I+H) in both cases. Both algorithms allocate filtered output spike state; only Bellec allocates hidden filtered eligibility. At H12 named forward tensors occupy about 113.83 MiB distinct storage, not an additive peak decomposition. Temporal history burden scales with T whereas persistent eligibility does not. No additional attribution campaign necessary.
+
+Caveats: H12 peak shifted from 213.64 MiB in P4 to 205.515 MiB in this session for both modes; cause not isolated and not an optimization benefit. Hard reset, FP32, 8-bit, all matrices trainable, autapses off only. H50 short synthetic is not realistic throughput or H450 measurement. Single clean/diagnostic per case is not a timing comparison. Clean final-state agreement does not independently capture intermediate histories in the clean arm. Raw evidence preserved locally, ongoing filesystem presence not verified remotely. P5.0 closed; see [P5a protocol](rsnn_performance_p5a_protocol.md) and [future streaming e-prop opportunity](rsnn_streaming_eprop_research.md).

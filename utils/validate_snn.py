@@ -36,13 +36,13 @@ from torch.utils.data import DataLoader, TensorDataset
 from .snn import compute_winning_neuron, run_snn
 from .rsnn_integrity import (check_masters, check_batch, check_activity, finite_tensors,
                              temporal_sum, probability_softmax, require_accuracy)
-from .rsnn_rng import current_generator, evaluation_scope
+from .rsnn_rng import current_generator, evaluation_scope, evaluation_streams, derive_seed
 from .classification_metrics import ClassificationMetrics, classification_window, expected_correctness, resolve_supervision
 
 
 def compute_classification_accuracy(dataset: TensorDataset, layers: list, params: dict,
                                     *, diagnostics: dict | None = None,
-                                    return_predictions: bool = True) -> tuple:
+                                    return_predictions: bool = True, capture: dict | None = None) -> tuple:
     """Evaluate once, optionally collecting detached multiclass diagnostics.
 
     Legacy accuracy is discrete prediction accuracy; expected accuracy is the
@@ -59,14 +59,18 @@ def compute_classification_accuracy(dataset: TensorDataset, layers: list, params
         params = dict(params, delayed_output=resolve_supervision(params, params["data_steps"]))
     # Both metric modes use a fixed, purpose-specific evaluation replay.
     # Noise and tie streams are independent of training and of each other.
+    if capture is not None:
+        if capture or not return_predictions:
+            raise ValueError("Capture requires an empty destination and predictions")
+        params = dict(params, return_extended_recs=True)
     with evaluation_scope(params, "classification"):
         return _evaluate_classification(dataset, layers, params, diagnostics,
-                                        return_predictions, mode)
+                                        return_predictions, mode, capture)
 
 
 @torch.no_grad()
 def _evaluate_classification(dataset, layers, params, diagnostics,
-                             return_predictions, mode):
+                             return_predictions, mode, capture=None):
     logger = logging.getLogger('braille_training')
     generator = DataLoader(dataset=dataset, batch_size=params["batch_size"], pin_memory=True,
                            shuffle=False, num_workers=4, generator=current_generator("loader"))
@@ -112,6 +116,8 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
                     trues.append(y_local.detach().cpu().numpy())
             if collector is not None:
                 collector.update(scores, y_local, recs[1])
+            if capture is not None:
+                _capture_batch(capture, x_local, y_local, readout_activity, recs, scores, layers, params)
             seen += len(y_local)
         except Exception as exc:
             logger.error("Exception during evaluation in batch %d: %s", batch_count, exc)
@@ -139,6 +145,67 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
     if return_predictions and (sum(map(len,trues)) != seen or sum(map(len,preds)) != seen):
         raise RuntimeError("Incomplete evaluation predictions")
     return float(accuracy), trues, preds
+
+
+def _capture_batch(destination, inputs, targets, readout, recs, scores, layers, params):
+    """Copy the exact realization used for classification before next forward."""
+    if len(recs) != 5:
+        raise ValueError("Extended trace histories required")
+    eprop = params["eprop"]
+    arrays = {
+        "network_input": inputs, "network_input_labels": targets,
+        "spk_rec_hidden": recs[1], "mem_rec_hidden": recs[0],
+        "mem_rec_readout": recs[2], "syn_rec_hidden": recs[3],
+        "syn_rec_readout": recs[4], "scores": scores,
+        "prob_rec_readout" if eprop else "spk_rec_readout":
+            probability_softmax(recs[2]) if eprop else readout,
+    }
+    for name, layer in zip(("hidden", "readout"), layers):
+        if name == "readout" and eprop:
+            continue
+        thresholds = getattr(layer, "threshold_rec", None)
+        if thresholds is None or thresholds.shape != (inputs.shape[1],):
+            raise ValueError(f"Missing realized {name} thresholds")
+        arrays["threshold_rec_"+name] = thresholds.unsqueeze(0).expand(inputs.shape[0], -1)
+        if layer.ref_per is not None and layer.ref_per > 0:
+            refractory = getattr(layer, "refractory_rec", None)
+            expected = (inputs.shape[0], inputs.shape[1], layer.nb_neurons)
+            if refractory is None or tuple(refractory.shape) != expected or refractory.dtype != torch.bool:
+                raise ValueError(f"Missing realized {name} refractory mask")
+            arrays["refractory_rec_"+name] = refractory
+    finite_tensors(list(arrays.items()), "trace capture")
+    for name, tensor in arrays.items():
+        destination.setdefault(name, []).append(tensor.detach().cpu().numpy().copy())
+
+
+def capture_classification(dataset, layers, params):
+    """One full forward per batch, with aligned scores, predictions and histories.
+
+    Use a purpose distinct from summary evaluation when exporting an independent
+    diagnostic realization. The caller must pass the selected repetition params.
+    """
+    import uuid
+    batches, metrics = {}, {}
+    accuracy, labels, preds = compute_classification_accuracy(
+        dataset, layers, params, diagnostics=metrics, capture=batches)
+    batches["trues"] = labels
+    batches["preds"] = preds
+    if not np.array_equal(np.concatenate(labels), np.concatenate(batches["network_input_labels"])):
+        raise RuntimeError("Captured inputs/labels do not align with predictions")
+    streams, enabled = evaluation_streams(params, "classification")
+    metadata = dict(
+        schema="rsnn-trace-v2", realization_id=uuid.uuid4().hex,
+        purpose=params.get("rng_evaluation_purpose", "classification"),
+        role_seeds={role: derive_seed(streams.master, role) for role in ("noise", "tie", "loader")},
+        noise_enabled=enabled, evaluation_metric=params.get("evaluation_metric", "legacy_accuracy"),
+        random_tie_breaking=bool(params.get("random_tie_breaking", False)),
+        accuracy=float(accuracy), accuracy_discrete=float(metrics["accuracy_discrete"]),
+        accuracy_expected=float(metrics["accuracy_expected"]),
+        batch_sizes=[len(x) for x in labels],
+        classification_window_steps=int(params.get("delayed_output") or 0),
+        readout_kind="probability" if params["eprop"] else "spikes",
+    )
+    return batches, metadata
 
 
 def plot_training_performance(
@@ -719,12 +786,14 @@ def plot_network_activity(spr_recs: list, layer_names: list, params: dict, figna
     fig = plt.figure()
     for counter, name in enumerate(layer_names):
         spk_per_layer = spr_recs[counter]
+        if not np.isin(spk_per_layer, (0, 1)).all():
+            raise ValueError("Raster plot requires binary emitted spikes")
         num_neurons = spk_per_layer.shape[1]
         ax = fig.add_subplot(nb_layers, 1, counter+1)
 
         # Find all spike times and corresponding neuron IDs
         spike_times, neuron_ids = np.where(spk_per_layer == 1)
-        neuron_ids += 1  # Shift neuron IDs to start from 1
+        # Physical diagnostic indices remain zero-based.
 
         # Convert spike times from timesteps to seconds
         spike_times_sec = spike_times * 0.001 * int(params['time_bin_size'])

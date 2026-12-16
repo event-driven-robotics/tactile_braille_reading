@@ -50,3 +50,31 @@ All results directly under results/rsnn_performance/p5/p5d_history/run_*: raw pe
 Archive `results/rsnn_performance/p5/p5d_history/run_20261216_163859_JFrs4A.zip`, SHA256 `957ba148b02a314088e850e18779d4257b4358cfaeb2502778df1c4c4c5a639d`; CRC verified, clean start/end e39f31a915556d03122103c2bb2839934c9dce99, syntax passed, exit 1. JUnit and test log agree: 88 passed, 28 failed, 7.27 s. All 48 isolated NaN/+Inf/-Inf checks and all eight empty-timestep cases passed. Of 48 history/gradient comparisons, 32 passed and 16 recurrent BPTT cases failed because the direct layer constructor leaves rec_weights.requires_grad=False, whereas the test requested its derivative. All 12 native fault-injection cases stopped before reaching the injection because the fixture selected expected_accuracy without a validation split. These are fixture setup failures, not demonstrated production regressions. W1 and W2 did not run; no performance conclusions.
 
 Test-only correction 3799f367ab50f6e5c95883c4032860e2f476738c enables recurrent weight gradients in the direct BPTT fixture and passes the existing synthetic validation split to expected-accuracy training. No assertion, expected value, tolerance, case count, production pin, or benchmark budget changed. Repeat the original initial screen command on the corrected checkout, retaining this failed attempt. Full local rerun pending; P5d remains unaccepted. No P5e work.
+
+
+## Corrected screen results — 2026-12-16
+
+Archive `results/rsnn_performance/p5/p5d_history/run_20261216_164040_1sRrXz.zip`; CRC rechecked and SHA256 `45ca5a319ddd2569df6da335c919916eea1e109bae8993bf46701cc899e5bb6f`. Clean measured checkout 7bd0435d8b376132107bf5077a0852cd30b63007, production pin 9e2961f unchanged. comparison.json SHA256 `27c85e1109c518b1c4640c450c76f900aa20028fb89b2f8820e8294e85c9e3e2`. Prior independent review covered all 140 raw arms: 116/116 targeted tests passed (5.31 s), 40 three-revision W1 cases / 80 exact pairs, 2 captured W2 exact pairs and 16 exact non-diagnostic final replays. No held-out rasterization/evaluation. Exit 0, COMPLETE / NO_CLEAR_BENEFIT. Source and environment checks passed.
+
+| CUDA mode | P5c median s | P5d median s | Paired reduction | Faster pairs | Ranges P5c/P5d | Allocated peak P5c/P5d bytes | Reserved peak P5c/P5d bytes |
+|---|---:|---:|---:|---:|---|---|---|
+| BPTT exponential | 13.283288 | 12.922960 | 1.674883% | 2/3 | 4.3663% / 2.1146% | 315874304 / 315538432 | 369098752 / 375390208 |
+| Frenkel | 6.247127 | 6.188471 | 1.478014% | 2/3 | 5.7837% / 0.5668% | 224017920 / 223682048 | 297795584 / 283115520 |
+
+Both modes exhibit the same 335872-byte (0.3203125 MiB) allocated-peak reduction in every pair, approximately 0.106% and 0.150%, far below the 5% practical memory criterion. Reserved memory changes by +6/-14 MiB, not live tensor savings. No material runtime regression under the practical screen; no demonstrated speedup or general non-regression. No full W0 or CPU confirmation authorized. Eliminating a 21.68 MiB hidden history stack does not imply the same reduction in whole-run peak, because allocation lifetimes, retained histories/graph, integrity flags and other temporary allocations differ. Need targeted attribution before deciding whether to retain this more complex candidate.
+
+## Approved two-update phase-memory diagnostic
+
+User authorized one instrumented native W2 Frenkel training update per P5c/P5d revision, no additional timing campaign. No production changes. New standalone probe and runner; historical screen and accepted helpers unchanged. Both revisions exported separately, Git-tracked source blobs verified, production hashes and import roots checked, audited training batch and software environment matched to original screen. Original comparison and two captured Frenkel arm files hash-pinned. Each new update must exactly match its own prior captured diagnostic in full recorded science (including actual forward histories, gradients, optimizer state and final masters, RNG, scores and metrics), and the two new captures must match each other. No new tolerances.
+
+Disjoint allocator reset scopes: forward before hidden layer, hidden recurrence up to first membrane stack, hidden history assembly and final checks, remaining forward after hidden return, manual gradient. Synchronize at these boundaries only for diagnostic accuracy; additionally observe before/after counters, shape and logical bytes at the exact pinned membrane/spike/synaptic stack source lines, without keeping tensors or frame locals. Stack existence is asserted: P5c three dense stacks, P5d two. No extra dense history created by instrument. Aggregate hidden and complete forward peak = maximum of constituent disjoint peaks, not sum; record entry, exit, peak allocated/reserved and additional peak above entry. Capture hashes and optimizer snapshots outside measured forward/gradient scopes. Per-step stack wrapper delegates unchanged operations, does not synchronize or record per-step values. Instrumentation affects runtime; ignore all timing fields. No clean whole-run measurement or warmup in this follow-up; original screen supplies whole-run peaks. Phase counters are not an additive allocation decomposition. Separate processes run serially; no held-out use, H50/H450 scaling run, full suite, CPU control or P5e. Stop after the two updates and review evidence before retention decision.
+
+```bash
+cd ~/code/tactile_braille_reading
+git pull --ff-only
+bash scripts/research/run_rsnn_p5d_phase_memory.sh \
+    --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl \
+    --screen-report results/rsnn_performance/p5/p5d_history/run_20261216_164040_1sRrXz/comparison.json
+```
+
+Permanent evidence under `results/rsnn_performance/p5/p5d_history/phase_memory/run_*`, memory.json, both raw scientific records, worker logs, report.md, source/environment metadata and adjacent ZIP/SHA256. Historical report directory (including timings/p5c/frenkel_diagnostic.json and timings/candidate/frenkel_diagnostic.json) must be retained unmodified. Local runtime and phase measurements pending; no claim of diagnostic success or P5d acceptance. Continued local backup not independently verified.

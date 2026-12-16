@@ -110,3 +110,10 @@ bash scripts/research/run_rsnn_p5d_final_regression.sh
 ```
 
 The previous screening and phase-memory run directories must remain in their documented locations, with original comparison.json and memory.json. If only ZIPs were retained, restore the original directories without modifying contents. No further P5d computation unless review identifies an actual issue. P5e review in [P5 plan](rsnn_performance_p5_plan.md).
+
+
+## Final W0 and closure — 2026-12-16
+
+Archive `results/rsnn_performance/p5/p5d_history/final_regression/run_20261216_170141_nQZ3Nq.zip`, SHA256 `bc0f91ceeb3f08cbe8372c2ece04c9022ee3248ea5a8baf26ae232b030912adf`. ZIP CRC passes. Clean start/end checkout 3fbb27aa2d4fb4aa33b7804fccf78ab472190009. Exit 0, READY_FOR_REVIEW. Independently parsed full.xml: 1833 distinct test cases, including all 116 P5d cases; zero failures/errors/skips, 46.759 s JUnit and 46.78 s console. Preflight manifest records candidate 9e2961f1f86d21d337484a7c7b495a4bd90a561a, unchanged production/test/lock hashes, original screen and phase report hashes matching documented pins, and CUDA available (RTX A500 Laptop GPU, torch 2.13.0+cu130, two threads, CUDA matmul TF32 false). Source changes listed are only authorized diagnostic/closure scripts and documentation. No additional timing or memory experiments requested or recorded; no real encoded dataset used by closure runner. Local backup and CI not independently verified.
+
+**Disposition: accepted within the user-approved scope.** Demonstrated local hidden-phase allocated-peak reduction 36.779 MiB (19.81%) at the instrumented W2 Frenkel anchor; original whole-training NO_CLEAR_BENEFIT disposition unchanged (335872-byte peak reduction in both CUDA modes), no general speedup or larger-network peak claim. CPU timing non-regression explicitly unverified by approved omission. All exact-science, fault-injection and final regression gates passed. No further P5d runs needed. P5d production pin 9e2961f becomes immediate accepted predecessor for separately authorized P5e; R1 frozen unchanged. P5e source review complete; production implementation requires explicit approval.

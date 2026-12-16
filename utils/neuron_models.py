@@ -465,10 +465,14 @@ class feedforward_layer:
         # Only operate on the current batch slice
         batch_slice = self.ref_per_tensor[:current_batch_size,
                                           :current_neurons]
-        batch_slice[batch_slice > 0.0] -= 1
-        batch_slice[spk > 0.0] = ref_per_value
-        self.ref_per_tensor[:current_batch_size,
-                            :current_neurons] = batch_slice
+        # P5a: fixed-shape operations avoid materializing dynamic index lists.
+        # Subtract only from positive counters (including preserving negative
+        # values), then reset emitted-spike entries. The slice aliases the
+        # original tensor; rows/columns outside it remain untouched.
+        batch_slice.sub_((batch_slice > 0.0).to(batch_slice.dtype))
+        if spk.shape != batch_slice.shape:
+            raise IndexError("Spike mask must match the refractory counter slice")
+        batch_slice.masked_fill_(spk > 0.0, ref_per_value)
 
     def create_layer(self):
         """
@@ -827,10 +831,14 @@ class recurrent_layer:
         # Only operate on the current batch slice
         batch_slice = self.ref_per_tensor[:current_batch_size,
                                           :current_neurons]
-        batch_slice[batch_slice > 0.0] -= 1
-        batch_slice[spk > 0.0] = ref_per_value
-        self.ref_per_tensor[:current_batch_size,
-                            :current_neurons] = batch_slice
+        # P5a: fixed-shape operations avoid materializing dynamic index lists.
+        # Subtract only from positive counters (including preserving negative
+        # values), then reset emitted-spike entries. The slice aliases the
+        # original tensor; rows/columns outside it remain untouched.
+        batch_slice.sub_((batch_slice > 0.0).to(batch_slice.dtype))
+        if spk.shape != batch_slice.shape:
+            raise IndexError("Spike mask must match the refractory counter slice")
+        batch_slice.masked_fill_(spk > 0.0, ref_per_value)
 
     def create_layer(self):
         """

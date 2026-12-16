@@ -171,7 +171,7 @@ def history_metadata(params, history, selection_history):
     best = np.flatnonzero(np.asarray(selection_history) == np.max(selection_history)) if valid_selection else []
     return {
         **{k: v for k, v in runtime_metadata(params).items() if k not in {"eprop", "eprop_mode", "nb_hidden", "batch_size", "learning_rate", "run_id"}},
-        "metrics_schema_version": 4,
+        "metrics_schema_version": 5,
         "loss_objective_version": "eprop_monitoring" if params.get("eprop") else "bptt_batch_mean_l2_v2",
         "score_type": "summed_membrane_softmax" if params.get("eprop") else "output_spike_count",
         "evaluation_metric": params.get("evaluation_metric", "legacy_accuracy"),
@@ -180,7 +180,10 @@ def history_metadata(params, history, selection_history):
         "classification_window_steps": int(params.get("delayed_output") or 0),
         "effective_supervision_steps": int(params.get("delayed_output") or params.get("data_steps", 0)),
         "eligibility_variant": params.get("eligibility_variant", "not_applicable"),
-        "training_loss_aggregation": "mean_of_batch_means",
+        "training_loss_aggregation": "sample_weighted_batch_objective_mean",
+        "classification_loss_aggregation": "sample_mean",
+        "regularizer_aggregation": "sample_weighted_mean_of_batch_regularizers_not_dataset_objective",
+        "weight_telemetry_version": "v2_unmasked_legacy_and_active_off_diagonal",
         "training_accuracy_aggregation": "online_sample_mean_expected_accuracy",
         "train_eval_interval": int(params.get("train_eval_interval", 1)),
         "validation_loss_aggregation": "sample_mean",
@@ -255,11 +258,15 @@ def epoch_jsonl_writer(path, params, repetition, seed=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     metadata = {
         **runtime_metadata(params),
-        "metrics_schema_version": 4,
+        "metrics_schema_version": 5,
         "repetition": repetition,
         "seed": params.get("repetition_seed", seed),
         "loss_objective_version": "eprop_monitoring" if params.get("eprop") else "bptt_batch_mean_l2_v2",
         "score_type": "summed_membrane_softmax" if params.get("eprop") else "output_spike_count",
+        "training_loss_aggregation": "sample_weighted_batch_objective_mean",
+        "classification_loss_aggregation": "sample_mean",
+        "regularizer_aggregation": "sample_weighted_mean_of_batch_regularizers_not_dataset_objective",
+        "weight_telemetry_version": "v2_unmasked_legacy_and_active_off_diagonal",
         "training_accuracy_aggregation": "online_sample_mean_expected_accuracy",
         "class_labels": list(params.get("letters", [])),
         "evaluation_metric": params.get("evaluation_metric", "legacy_accuracy"),

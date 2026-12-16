@@ -372,6 +372,8 @@ def load_selected_trace(trace_path, checkpoint, split="test"):
     for key in ("dataset_identifier", "preprocessing_identifier"):
         if metadata[key] != checkpoint.metadata["config"][key]:
             raise ValueError(f"Trace/checkpoint mismatch: {key}")
+    if metadata.get("allow_autapses", False) != checkpoint.metadata["config"].get("allow_autapses", False):
+        raise ValueError("Trace/checkpoint topology mismatch")
     if metadata["master_sha256"] != checkpoint.metadata["weight_sha256"]:
         raise ValueError("Trace/checkpoint master checksum mismatch")
     return metadata, arrays
@@ -387,6 +389,8 @@ if __name__ == "__main__":
     suffix = Path(model_file_name).stem.removeprefix("best_model_")
     connectivity_file = Path(model_path)/f"best_model_connectivity_{suffix}.npz"
     active, masks, connectivity_meta = load_active_connectivity(connectivity_file)
+    if connectivity_meta.get("allow_autapses", False) != checkpoint.metadata["config"].get("allow_autapses", False):
+        raise ValueError("Connectivity/checkpoint topology mismatch")
     if connectivity_meta["master_sha256"] != checkpoint.metadata["weight_sha256"]:
         raise ValueError("Connectivity/checkpoint master checksum mismatch")
     print("Selected repetition:", checkpoint.metadata["repetition"])

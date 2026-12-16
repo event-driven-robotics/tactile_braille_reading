@@ -339,8 +339,8 @@ def train_arm(c,device,data,*,capture):
     original_step=torch.optim.Adamax.step
     original_manual=training.grads_batch
     original_backward=torch.Tensor.backward
-    original_hidden=layers[0].compute_activity
-    original_readout=layers[1].compute_activity
+    original_hidden=recurrent_layer.compute_activity
+    original_readout=feedforward_layer.compute_activity
     def batch(x,y,*a,**kw):
         result=phase("batch_integrity",original_batch,x,y,*a,**kw)
         batches.append(dict(x=snap(x),y=snap(y,True),size=len(y)))
@@ -394,8 +394,8 @@ def train_arm(c,device,data,*,capture):
                 stack.enter_context(patch.object(training,name,fn))
             stack.enter_context(patch.object(torch.optim.Adamax,"step",step))
             stack.enter_context(patch.object(torch.Tensor,"backward",backward))
-            stack.enter_context(patch.object(layers[0],"compute_activity",hidden))
-            stack.enter_context(patch.object(layers[1],"compute_activity",readout))
+            stack.enter_context(patch.object(recurrent_layer,"compute_activity",hidden))
+            stack.enter_context(patch.object(feedforward_layer,"compute_activity",readout))
         loss,accuracy,selected=training.train(p,dataset,layers,dataset_test=ForbiddenTest(),
                                              dataset_validation=None,metric_history=history)
     sync(device)
@@ -511,10 +511,14 @@ def run_workload(args,identity):
         save(output,report)
 
 
-def check_junit(path,cuda):
+def junit_totals(path):
     root=ET.parse(path).getroot()
     suites=[root] if root.tag=="testsuite" else list(root.findall("testsuite"))
-    totals={k:sum(int(s.get(k,0)) for s in suites) for k in ("tests","failures","errors","skipped")}
+    return {k:sum(int(s.get(k,0)) for s in suites) for k in ("tests","failures","errors","skipped")}
+
+
+def check_junit(path,cuda):
+    totals=junit_totals(path)
     if not totals["tests"] or totals["failures"] or totals["errors"]:
         raise AssertionError("W0 regression failures: "+str(totals))
     if cuda and (totals["tests"]!=1636 or totals["skipped"]):
@@ -532,6 +536,8 @@ def report_run(folder):
            "Runner exit status: "+((folder/"exit_status.txt").read_text().strip() if (folder/"exit_status.txt").exists() else "unknown"),
            "Requested stages: "+((folder/"requested_stages.txt").read_text().strip().replace("\n",", ") if (folder/"requested_stages.txt").exists() else "unknown"),""]
     rows=[]
+    if not (folder/"regression"/"w0.json").exists() and (folder/"regression"/"w0.xml").exists():
+        lines.extend(["## W0 — gate did not complete", "Recorded JUnit counts: "+str(junit_totals(folder/"regression"/"w0.xml")), ""])
     for path in sorted(folder.glob("regression/*.json"))+sorted(folder.glob("correctness/*.json"))+sorted(folder.glob("timings/w2_*.json")):
         d=json.loads(path.read_text())
         lines.append("## "+path.stem)
@@ -544,7 +550,20 @@ def report_run(folder):
             if "summary" in row:
                 s=row["summary"]
                 lines.append("- "+key+": "+f'{s["median_seconds"]:.4f} s median ({s["min_seconds"]:.4f}–{s["max_seconds"]:.4f} s), n={s["n"]}, relative range {s["relative_range"]:.1%}; extend recommended: {s["extend_recommended"]}')
-                rows.append(dict(device=d["device"],case=key,**s))
+                phases=row["diagnostic"]["phase_seconds"]
+                phase_summary={name:sum(values) for name,values in phases.items()}
+                mb=s["peak_allocated_bytes"]
+                mem_text="not applicable" if mb is None else f"{mb/2**20:.1f} MiB"
+                lines.append(f'  - {s["samples_per_second"]:.2f} samples/s; peak allocated GPU memory: {mem_text}')
+                lines.append("  - Synchronized diagnostic phases (nested): "+", ".join(f"{name}={value:.4f} s" for name,value in phase_summary.items()))
+                rows.append(dict(device=d["device"],case=key,**s,
+                    diagnostic_forward_seconds=phase_summary.get("forward"),
+                    diagnostic_hidden_seconds=phase_summary.get("hidden_recurrence_within_forward"),
+                    diagnostic_spiking_readout_seconds=phase_summary.get("spiking_readout_within_forward"),
+                    diagnostic_gradient_seconds=phase_summary.get("manual_gradient",phase_summary.get("backward")),
+                    diagnostic_optimizer_seconds=phase_summary.get("optimizer_step"),
+                    diagnostic_batch_integrity_seconds=phase_summary.get("batch_integrity"),
+                    diagnostic_update_integrity_seconds=phase_summary.get("update_integrity")))
         for error in d.get("errors",[]):
             lines.extend(["","Failure:","", "    "+error.replace("\n","\n    ")])
         lines.append("")
@@ -574,6 +593,7 @@ def main():
     parser.add_argument("--repeats",type=int,default=3)
     parser.add_argument("--case",choices=MODES)
     parser.add_argument("--junit",type=Path)
+    parser.add_argument("--baseline-manifest",type=Path)
     args=parser.parse_args()
     args.output=args.output.resolve()
     if args.stage=="report":
@@ -596,6 +616,13 @@ def main():
                               trusted_encoded=str(args.trusted_encoded) if args.trusted_encoded else None))
         if not available:
             raise RuntimeError("CUDA unavailable; no fallback")
+        if args.baseline_manifest is not None:
+            baseline=json.loads(args.baseline_manifest.read_text())
+            require_exact(baseline["identity"],identity)
+            # Runtime GPU utilization/free memory changes; package/source and
+            # execution policy must not change during the campaign.
+            require_exact({k:v for k,v in baseline["environment"].items() if k!="gpu_status"},
+                          {k:v for k,v in env.items() if k!="gpu_status"})
     elif args.stage=="W0":
         if args.junit is None: parser.error("W0 needs --junit")
         save(args.output,check_junit(args.junit,torch.cuda.is_available()))

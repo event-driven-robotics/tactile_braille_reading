@@ -61,7 +61,7 @@ class WeightTelemetry:
                       "weight_recurrent_active_master_mean_abs_change",
                       "weight_recurrent_active_effective_changed_fraction",
                       "weight_recurrent_active_effective_mean_abs_change"])
-        values.extend([current.new_tensor(mask.sum().item()), relative, delta.abs().mean(),
+        values.extend([mask.sum().to(current.dtype), relative, delta.abs().mean(),
                        (q != old_q).to(current.dtype).mean(), (q-old_q).abs().mean()])
         self.previous = (masters, effective)
         # One small host transfer per enabled epoch; no extra inference or RNG.

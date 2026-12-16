@@ -57,3 +57,8 @@ Supply the actual retained screen path. Confirmation verifies the screen's indep
 ## Evidence
 
 Permanent unique local directories results/rsnn_performance/p5/p5a_refractory/run_* with comparison.json, per-arm raw exact captures/timing records, worker environment and logs, targeted/full JUnit and test logs as applicable, report.md, exit code, source start/end status, ZIP and SHA256 adjacent. Preserve failures and raw data records without overwriting prior P3/P4/P5.0. Temporary reference source and audited tensor batch are disposable and outside the archive. Runner handles normal failure/interrupt packaging; abrupt termination can leave raw records only. No raw dataset, secret or large outputs committed to Git. The assistant cannot check out the full repository or execute CUDA in its environment; local syntax, regression, exact replay and paired timing remain pending. No measured speedup yet.
+
+
+## Accepted results and independent re-audit — 2026-12-16
+
+P5a explicitly accepted by the user after three attempts. The [independent evidence audit](rsnn_performance_p5ab_evidence_audit.md) confirms all 46 archived exact W1 pair comparisons (34 unique case/device, 12 repeated), all 44 W2 raw arms, 76 targeted and 1712 full tests. CUDA paired reductions 14.65% BPTT exponential and 5.54% Frenkel, allocated/reserved peaks unchanged. Initial CPU control noisy; final five-pair CPU reduction 1.53%, both ranges below 10%, W0 passed. Preserve all three archives and their SHA256 values in the audit registry. No universal speedup, causal synchronization or peak-memory reduction claim. P5a closed, R1 unchanged; current P5b/P5c gate in tracker.

@@ -2,7 +2,7 @@
 
 Updated: 2026-12-15 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **none**. Current authorization: P2 closed in revised scope; D01–D31 approved; P3 authorized, D09 accepted with documented caveats; D18–D22/D24 accepted with documented caveats; D01–D04/D10–D11 accepted with documented caveats; D05–D07 accepted with documented caveats; D12–D17/D23 accepted with documented caveats; D25/D27 candidate implemented, validation pending. A16/A24 deferred to separate work package.
+Approved reference: **none**. Current authorization: P2 closed in revised scope; D01–D31 approved; P3 authorized, D09 accepted with documented caveats; D18–D22/D24 accepted with documented caveats; D01–D04/D10–D11 accepted with documented caveats; D05–D07 accepted with documented caveats; D12–D17/D23 accepted with documented caveats; D25/D27 and D08/D28/D29 accepted with documented caveats; final D26/D30/D31 candidate implemented, validation pending (28/31 accepted). A16/A24 deferred to separate work package.
 Read [AGENTS.md](../AGENTS.md) before proceeding. Scoped P3 scientific corrections only, no optimization or remote workstation jobs, no merge.
 
 ## Objective
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute D25/D27 precision/integrity regression and matched predecessor/current native training probe; user review before D08/D28–D29. No R1.
+**Next action:** execute D26/D30/D31 dedicated/full regression and matched predecessor/production monitoring probes per [final P3 protocol](rsnn_performance_p3_monitoring_protocol.md). Preserve permanent local evidence, explicit user review before P3 closure. P4 R1 approval separate; no R1.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 

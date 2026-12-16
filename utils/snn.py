@@ -137,14 +137,15 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *, forward_diagnos
     Returns
     -------
     tuple
-        (spk_rec_readout, other_recs) where:
-        - spk_rec_readout : torch.Tensor
-            Output layer spike recordings [batch, time, output_neurons]
+        (readout_activity, other_recs) where:
+        - readout_activity : torch.Tensor
+            Emitted readout spikes (BPTT) or class probabilities (e-prop)
+            [batch, time, output_neurons]
         - other_recs : list
-            [mem_rec_hidden, spk_rec_hidden, mem_rec_readout] recordings from layers
+            [mem_rec_hidden, spk_rec_hidden, readout_membrane_history] recordings from layers
             - mem_rec_hidden : torch.Tensor [batch, time, hidden_neurons]
             - spk_rec_hidden : torch.Tensor [batch, time, hidden_neurons]
-            - mem_rec_readout : torch.Tensor [batch, time, output_neurons]
+            - readout_membrane_history : torch.Tensor [batch, time, output_neurons]
 
     Notes
     -----
@@ -155,7 +156,8 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *, forward_diagnos
     - Supports input replication via params["nb_input_copies"] for increased input representation
     - Hidden layer uses both feedforward and recurrent connections
     - Readout layer is feedforward-only (no recurrence)
-    - n_spike can be computed externally via torch.cumsum(spk_rec_readout, dim=1) when needed
+    - For BPTT only, cumulative emitted spikes can be computed via
+      torch.cumsum(readout_activity, dim=1); e-prop activity is not a spike count.
     """
     return_syn = params.get("return_extended_recs", False)
     rec_layer, ff_layer = layers
@@ -213,23 +215,23 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *, forward_diagnos
             mem = beta_out * mem + h2[:, t, :] + readout_bias
             mem_rec.append(mem)
 
-        mem_rec_readout = torch.stack(mem_rec, dim=1)
-        # Keep first return value compatible with downstream code paths.
-        spk_rec_readout = probability_softmax(mem_rec_readout)
+        readout_membrane_history = torch.stack(mem_rec, dim=1)
+        # E-prop readout activity is class probabilities, not emitted spikes.
+        readout_activity = probability_softmax(readout_membrane_history)
         syn_rec_readout = h2
     else:
         if return_syn:
-            spk_rec_readout, mem_rec_readout, syn_rec_readout = ff_layer.compute_activity(
+            readout_activity, readout_membrane_history, syn_rec_readout = ff_layer.compute_activity(
                 h2, params['data_steps'], params["lower_bound"], return_syn=return_syn)
         else:
-            spk_rec_readout, mem_rec_readout = ff_layer.compute_activity(
+            readout_activity, readout_membrane_history = ff_layer.compute_activity(
                 h2, params['data_steps'], params["lower_bound"], return_syn=return_syn)
 
     if return_syn:
-        other_recs = [mem_rec_hidden, spk_rec_hidden, mem_rec_readout,
+        other_recs = [mem_rec_hidden, spk_rec_hidden, readout_membrane_history,
                       syn_rec_hidden, syn_rec_readout]
     else:
-        other_recs = [mem_rec_hidden, spk_rec_hidden, mem_rec_readout]
+        other_recs = [mem_rec_hidden, spk_rec_hidden, readout_membrane_history]
 
-    check_activity(spk_rec_readout, other_recs, inputs, params, layers)
-    return spk_rec_readout, other_recs
+    check_activity(readout_activity, other_recs, inputs, params, layers)
+    return readout_activity, other_recs

@@ -1,4 +1,4 @@
-"""Opt-in detached master and effective forward-weight epoch changes.
+"""Opt-in detached master/codebook/active epoch changes.
 
 Uses the actual fixed-grid STE quantizer. Comparing effective weights, not
 nominal integer codes, also handles finite-precision high-bit grids correctly.
@@ -44,6 +44,25 @@ class WeightTelemetry:
             else:
                 qdelta = effective[name] - prev_effective[name]
                 values.extend([(qdelta != 0).to(weight.dtype).mean(), qdelta.abs().mean()])
+        # Existing names above retain their historical unmasked denominator.
+        # Active-only recurrent diagnostics exclude structural diagonal entries.
+        current = masters["recurrent"]
+        previous = prev_master["recurrent"]
+        mask = ~torch.eye(current.shape[0], dtype=torch.bool, device=current.device)
+        w, old = current[mask], previous[mask]
+        q = effective.get("recurrent", current)[mask]
+        old_q = prev_effective.get("recurrent", previous)[mask]
+        delta = w - old
+        denominator = torch.linalg.vector_norm(old)
+        relative = torch.where(denominator > 0, torch.linalg.vector_norm(delta)/denominator,
+                               torch.full_like(denominator, float("nan")))
+        names.extend(["weight_recurrent_active_eligible_entries",
+                      "weight_recurrent_active_master_relative_l2_change",
+                      "weight_recurrent_active_master_mean_abs_change",
+                      "weight_recurrent_active_effective_changed_fraction",
+                      "weight_recurrent_active_effective_mean_abs_change"])
+        values.extend([current.new_tensor(mask.sum().item()), relative, delta.abs().mean(),
+                       (q != old_q).to(current.dtype).mean(), (q-old_q).abs().mean()])
         self.previous = (masters, effective)
         # One small host transfer per enabled epoch; no extra inference or RNG.
         return dict(zip(names, torch.stack(values).cpu().tolist()))

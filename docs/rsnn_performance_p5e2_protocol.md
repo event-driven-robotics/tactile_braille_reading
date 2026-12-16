@@ -1,0 +1,36 @@
+# P5e.2 — Same-forward expanded input reuse and lifetime
+
+**Authorized 2026-12-16; candidate and bounded validation prepared, local execution pending.** R1 frozen e49821cb75b5a862a5d229a7efc80fb40e5a36eb; accepted P5e.1 predecessor b9f5068dbe5c80b2faf5978c58590e772ede63f4; P5e.2 candidate bf71ca9397a97c00e30552bf85658324b04344da. [Source/configuration review](rsnn_performance_p5_plan.md), [P5e.1 closure](rsnn_performance_p5e1_protocol.md).
+
+## Scope
+
+Historical tracked parameter configurations request 2, 4 and 8 copies; CLI and canonical W2 default 1. This is configuration evidence, not proof of executed runs. Existing expand_input_copies returns input itself for one copy, otherwise tile((1,1,copies)), preserving the complete feature order. Existing forward retains its tile until return; native manual training creates another tile and retains its local eprop_input until the next assignment, potentially overlapping batches. This candidate uses a separate private keyword-only _eprop_input_sink alongside the accepted _eprop_weight_sink (the weight tuple contract is unchanged). Fresh empty destination per native manual batch, filled with the actual expanded_inputs only after successful forward and finite checks; pop once before grads_batch and delete the expanded local immediately after gradients, before Adamax. No additional tile, cache, layer/params field, clone, reshaping arithmetic, projection folding or public return changes. Reject BPTT, autograd-enabled or nonempty input sink; missing/duplicate handoff fails closed. BPTT and evaluation do not use the sink. Existing input/weight dimensions, no-copy alias, quantization, feature order, mathematical gradients, RNG, integrity and monitoring semantics unchanged. Native training forward wrappers must propagate the additional private keyword.
+
+At B128/T3700/I24 FP32, copies=2/4/8 materialize tiles of 86.719/173.438/346.875 MiB per allocation; this is logical size, not guaranteed peak saving. Two calls become one per native e-prop batch (including copies=1, where neither call allocated a tile). Reuse and explicit release are combined; no separate release-only or release-forward-and-recreate variant is implemented. Potential overlap of prior-batch storage is a hypothesis until observed. No speed or memory claim yet.
+
+## Exact-first gate
+
+52 new expected CPU/CUDA targeted tests:
+- 16 independent feature ordering/alias cases for 1/2/4/8 copies, FP32/64, noncontiguous source, dtype/device/stride and invalid count.
+- 32 actual native Bellec/Frenkel cases, FP32/64, all four copy counts, two distinct batches (4+3 of seven samples), unquantized/binary/8-bit, frozen families, noisy thresholds, autapses, delayed supervision and requested histories as applicable. Assert single native expansion, current forward tensor identity, exact gradient input pointer/order/stride/width, and weak references showing no tile object retained at optimizer or next forward for copies>1. No test-only optimizer change.
+- 4 guard cases: invalid/nonempty/autograd/BPTT sink, nonfinite input does not populate sink, missing native input handoff aborts before optimizer.
+
+W1: 10 configurations per device (eight e-prop cases across both modes and copy counts, plus exponential and linear BPTT controls), three updates each on 11 synthetic samples (4+4+3), T65, H12, six classes. 20 independent three-revision configurations, 40 exact scientific comparisons, 180 tiny native updates. Include FP32/64, binary/8/64-bit/unquantized, factorized and extended, frozen feedback/hidden/output-only, reset/clamp/noise/autapses, requested/unrequested histories, late supervision. Use separate Git-verified R1, P5e.1 and candidate exports with immutable accepted P4 capture helper. Its original fixture hardcodes 24 input weight columns; new diagnostic-only width-aware construction wraps the existing factory temporarily (24*copies columns, FP64 seeded weights scaled by sqrt(width), original class restored before capture). Copy counts and architecture identical across compared arms; no historical helper modification. Exact actual forward/gradients/optimizer/master/RNG/metric records; no tolerance relaxation.
+
+## Initial two-update memory diagnostic (not a timing screen)
+
+Only after targeted and W1 pass: serial independent P5e.1/candidate CUDA Frenkel processes; same first128 audited training rows and unchanged source/preprocessing hashes, H12, T3700, I24 original, 2 copies (48 expanded features), FP32 8-bit, one epoch with two consecutive complete B64 batches, four updates total. B64 deliberately partitions the existing audited B128 subset without duplication or extra dataset rasterization, while preserving two same-epoch updates to reveal cross-batch overlap. Each expanded tile has 45465600 logical bytes (43.359375 MiB). No warmup, repeated timing, held-out use, H450 or real 4/8-copy stress run. Exact paired scientific captures required.
+
+Observe expansion helper calls in the actual forward and manual paths, before/after allocator counters and logical/storage sizes, pointer and stride, weak reference liveness on return/optimizer/next forward, and actual gradient input pointer. No tensor clones or references retained by instrumentation. Reset peaks at disjoint batch preparation, forward, between forward/manual (including manual expansion where applicable), manual gradient, post-gradient through optimizer and inter-batch/post-final gaps. Record prefix, per-scope entry/exit and peaks, batch-scope maxima, gap peaks (including next input transfer), instrumented aggregate maximum of all scopes. Capture snapshots are outside forward/manual scopes but may affect other scopes; phase synchronization and diagnostic instrumentation change timing. Weak references establish tensor-object liveness, not complete allocator storage ownership; reserved bytes reflect cache. Instrumented aggregate is not an uninstrumented whole-training peak or general speed/non-regression result. Keep original P5 practical 5% clean whole-peak criterion for any eventual performance claim. Review diagnostic to decide whether one limited clean confirmation is justified, whether to retain only for verified allocation/release semantics or defer; no full suite or further campaign automatically. If retained, full suite expected 1935 (1883 + 52), conditional on review. No P6 or cumulative comparison until separately approved.
+
+## Local execution
+
+```bash
+cd ~/code/tactile_braille_reading
+git switch research/rsnn-performance
+git pull --ff-only
+bash scripts/research/run_rsnn_p5e2_input_validation.sh \
+    --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl
+```
+
+Permanent evidence under `results/rsnn_performance/p5/p5e2_inputs/run_*`, targeted JUnit, source/environment preflight, raw per-worker scientific and phase records, comparison.json, report.md, logs, exit status, adjacent ZIP and SHA256. Worker failures retain partial per-case records where possible. Disposable source exports and fixture only; no raw dataset committed or archived. No production changes beyond candidate pin, no dependencies/precision changes, remote jobs, merge, held-out evaluation or P5e.1 rerun. Static source review completed; local syntax, runtime, scientific equivalence and phase memory remain unverified. No acceptance or performance claim.

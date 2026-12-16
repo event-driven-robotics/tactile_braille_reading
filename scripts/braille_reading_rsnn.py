@@ -78,6 +78,9 @@ from utils.rsnn_checkpoint import (capture_model, save_model_checkpoint, load_mo
                                    source_split_seed, write_import_manifest, save_json_record,
                                    require_source_success)
 from utils.rsnn_integrity import POLICY as INTEGRITY_POLICY, require_precision, record_failure
+from utils.rsnn_connectivity import save_connectivity
+from utils.rsnn_checkpoint import _atomic_publish
+from copy import deepcopy
 from utils.rsnn_rng import VERSION as RNG_VERSION, run_seed, begin_repetition, evaluation_params, write_rng_manifest
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
 from utils.run_ids import create_run_directories
@@ -89,7 +92,7 @@ from utils.train_snn import (
     load_weights_from_model,
 )
 from utils.validate_snn import (compute_classification_accuracy,
-                                get_network_activity, plot_confusion_matrix,
+                                capture_classification, plot_confusion_matrix,
                                 plot_network_activity,
                                 plot_training_performance,
                                 plot_training_performance_repetitive_runs)
@@ -967,6 +970,7 @@ if __name__ == '__main__':
     best_test_acc: float | None = None
     best_repetition: int | None = None
     best_checkpoint = None
+    best_trace_params = None
     best_layers_for_traces: list | None = None
     best_ds_train: TensorDataset | None = None
     best_ds_test: TensorDataset | None = None
@@ -999,6 +1003,11 @@ if __name__ == '__main__':
             save_weight_export(
                 os.path.join(models_dir, f'best_model_weights_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz'),
                 best_model_weights)
+            config = dict(checkpoint.metadata["config"], dtype_torch=layers_to_save[0].dtype,
+                          split_fingerprint=checkpoint.metadata["split_fingerprint"])
+            save_connectivity(
+                os.path.join(models_dir, f'best_model_connectivity_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz'),
+                layers_to_save, config, rep)
             # Publish the authoritative master checkpoint last. NPZ files are exports.
             save_model_checkpoint(
                 os.path.join(models_dir, f'best_model_{nb_hidden}_neurons_{str_letters}_rep_{rep}.pt'),
@@ -1017,150 +1026,90 @@ if __name__ == '__main__':
         acc_train_hist_local: np.ndarray | None,
         acc_selection_hist_local: np.ndarray | None,
         loss_train_hist_local: np.ndarray | None,
+        trace_params: dict,
     ) -> None:
+        # The selected repetition owns its seed, split, maps and scientific metadata.
+        params = trace_params
         try:
-            train_acc_local, trues_train, preds_train = compute_classification_accuracy(
-                dataset=ds_train_local, layers=layers_to_save, params=evaluation_params(params, 'train_final'))
-            test_acc_local, trues_test, preds_test = compute_classification_accuracy(
-                dataset=ds_test_local, layers=layers_to_save, params=evaluation_params(params, 'test_final'))
-
-            (
-                spk_rec_readout_train_array,
-                spk_rec_hidden_train_array,
-                mem_rec_hidden_train_array,
-                mem_rec_readout_train_array,
-                syn_rec_hidden_train_array,
-                syn_rec_readout_train_array,
-            ) = get_network_activity(dataset=ds_train_local, layers=layers_to_save, params=evaluation_params(params, 'train_final'))
-            (
-                spk_rec_readout_test_array,
-                spk_rec_hidden_test_array,
-                mem_rec_hidden_test_array,
-                mem_rec_readout_test_array,
-                syn_rec_hidden_test_array,
-                syn_rec_readout_test_array,
-            ) = get_network_activity(dataset=ds_test_local, layers=layers_to_save, params=evaluation_params(params, 'test_final'))
-
-            spk_rec_readout_train = np.concatenate(
-                spk_rec_readout_train_array, axis=0)
-            spk_rec_hidden_train = np.concatenate(spk_rec_hidden_train_array, axis=0)
-            mem_rec_hidden_train = np.concatenate(mem_rec_hidden_train_array, axis=0)
-            mem_rec_readout_train = np.concatenate(mem_rec_readout_train_array, axis=0)
-            syn_rec_hidden_train = np.concatenate(syn_rec_hidden_train_array, axis=0)
-            syn_rec_readout_train = np.concatenate(syn_rec_readout_train_array, axis=0)
-            spk_rec_readout_test = np.concatenate(
-                spk_rec_readout_test_array, axis=0)
-            spk_rec_hidden_test = np.concatenate(spk_rec_hidden_test_array, axis=0)
-            mem_rec_hidden_test = np.concatenate(mem_rec_hidden_test_array, axis=0)
-            mem_rec_readout_test = np.concatenate(mem_rec_readout_test_array, axis=0)
-            syn_rec_hidden_test = np.concatenate(syn_rec_hidden_test_array, axis=0)
-            syn_rec_readout_test = np.concatenate(syn_rec_readout_test_array, axis=0)
-
-            trues_train_array = np.concatenate(trues_train, axis=0)
-            preds_train_array = np.concatenate(preds_train, axis=0)
-            trues_test_array = np.concatenate(trues_test, axis=0)
-            preds_test_array = np.concatenate(preds_test, axis=0)
-
+            records = {}
+            metadata = {}
+            for split, dataset in (("train", ds_train_local), ("test", ds_test_local)):
+                records[split], metadata[split] = capture_classification(
+                    dataset, layers_to_save, evaluation_params(params, "trace_"+split))
+            arrays = {}
+            for split, batches in records.items():
+                for key, values in batches.items():
+                    name = split+"_"+key if key.startswith("network_input") else key+"_"+split
+                    arrays[name] = np.concatenate(values, axis=0)
+            from hashlib import sha256
+            master_hashes = {key: sha256(value.detach().cpu().contiguous().numpy().tobytes()).hexdigest()
+                             for key, value in zip(("rec_ff_weights","rec_rec_weights","out_weights"),
+                                (layers_to_save[0].ff_weights,layers_to_save[0].rec_weights,layers_to_save[1].ff_weights))}
+            trace_meta = dict(schema="rsnn-trace-v2", run_id=run_id, repetition=rep,
+                              dataset_identifier=params["dataset_identifier"],
+                              preprocessing_identifier=params["preprocessing_identifier"],
+                              preprocessing=params["preprocessing"],
+                              split_fingerprint=params["split_fingerprint"],
+                              split_seed=params["split_seed"],
+                              master_sha256=master_hashes,
+                              readout_kind=metadata["test"]["readout_kind"],
+                              time_step=params["time_step"], ref_per_timesteps=params["ref_per_timesteps"],
+                              tau_mem=params["tau_mem"], tau_mem_rec=params["tau_mem_rec"],
+                              summary_test_purpose="test_final", summary_test_accuracy=float(test_acc_value),
+                              traces=metadata)
             results_trace_file = os.path.join(
-                results_dir,
-                f"best_model_traces_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz")
-
-            np.savez_compressed(
-                results_trace_file,
-                run_id=run_id,
-                record_mode=save_artifacts_mode,
-                repetition=rep,
-                eval_acc=float(test_acc_value),
-                train_acc=float(train_acc_local),
-                test_acc=float(test_acc_local),
-                trues_train=trues_train_array,
-                preds_train=preds_train_array,
-                trues_test=trues_test_array,
-                preds_test=preds_test_array,
-                train_network_input=ds_train_local.tensors[0].detach().cpu().numpy(),
-                train_network_input_labels=ds_train_local.tensors[1].detach().cpu().numpy(),
-                test_network_input=ds_test_local.tensors[0].detach().cpu().numpy(),
-                test_network_input_labels=ds_test_local.tensors[1].detach().cpu().numpy(),
-                spk_rec_hidden_train=spk_rec_hidden_train,
-                spk_rec_readout_train=spk_rec_readout_train,
-                mem_rec_hidden_train=mem_rec_hidden_train,
-                mem_rec_readout_train=mem_rec_readout_train,
-                syn_rec_hidden_train=syn_rec_hidden_train,
-                syn_rec_readout_train=syn_rec_readout_train,
-                spk_rec_hidden_test=spk_rec_hidden_test,
-                spk_rec_readout_test=spk_rec_readout_test,
-                mem_rec_hidden_test=mem_rec_hidden_test,
-                mem_rec_readout_test=mem_rec_readout_test,
-                syn_rec_hidden_test=syn_rec_hidden_test,
-                syn_rec_readout_test=syn_rec_readout_test,
+                results_dir, f"best_model_traces_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz")
+            arrays.update(
+                trace_schema_version=np.array(2), metadata_json=np.array(json.dumps(trace_meta, sort_keys=True, allow_nan=False)),
+                run_id=run_id, record_mode=save_artifacts_mode, repetition=rep,
+                readout_kind=trace_meta["readout_kind"],
+                summary_test_accuracy=float(test_acc_value),
+                eval_acc=metadata["test"]["accuracy"],
+                train_acc=metadata["train"]["accuracy"], test_acc=metadata["test"]["accuracy"],
+                train_accuracy_expected=metadata["train"]["accuracy_expected"],
+                train_accuracy_discrete=metadata["train"]["accuracy_discrete"],
+                test_accuracy_expected=metadata["test"]["accuracy_expected"],
+                test_accuracy_discrete=metadata["test"]["accuracy_discrete"],
                 acc_train=acc_train_hist_local if acc_train_hist_local is not None else np.array([]),
                 acc_selection=acc_selection_hist_local if params["validation"] and acc_selection_hist_local is not None else np.array([]),
-                acc_validation=(
-                    acc_selection_hist_local
-                    if params["validation"] and acc_selection_hist_local is not None
-                    else np.array([])
-                ),
+                acc_validation=acc_selection_hist_local if params["validation"] and acc_selection_hist_local is not None else np.array([]),
                 acc_test=np.array([]),
                 loss_train=loss_train_hist_local if loss_train_hist_local is not None else np.array([]),
             )
+            _atomic_publish(results_trace_file, lambda f: np.savez_compressed(f, **arrays))
+            logger.info("Saved aligned train/test diagnostic realizations for repetition %d to %s", rep, results_trace_file)
 
-            logger.info(
-                f"Saved train/test traces for repetition {rep} to {results_trace_file} "
-                f"[train_hidden={spk_rec_hidden_train.shape}, test_hidden={spk_rec_hidden_test.shape}]")
-
-            layer_names = ["Hidden layer", "Readout layer"]
-            for split_name, spk_rec_readout_array, spk_rec_hidden_array in [
-                ("train", spk_rec_readout_train_array, spk_rec_hidden_train_array),
-                ("test", spk_rec_readout_test_array, spk_rec_hidden_test_array),
-            ]:
-                total_nb_batches = len(spk_rec_readout_array)
-                if NB_BATCHES_TO_PLOT > total_nb_batches:
-                    batch_selection = range(total_nb_batches)
-                else:
-                    batch_selection = np.random.choice(
-                        total_nb_batches, NB_BATCHES_TO_PLOT, replace=False)
-
+            for split, batches in records.items():
+                hidden_batches = batches["spk_rec_hidden"]
+                n_batches = len(hidden_batches)
+                batch_selection = (range(n_batches) if NB_BATCHES_TO_PLOT >= n_batches else
+                                   np.random.choice(n_batches, NB_BATCHES_TO_PLOT, replace=False))
                 for batch_idx in batch_selection:
-                    spk_rec_readout_batch = spk_rec_readout_array[batch_idx]
-                    spk_rec_hidden_batch = spk_rec_hidden_array[batch_idx]
-                    total_nb_trials = len(spk_rec_readout_batch)
-
-                    if NB_TRIALS_TO_PLOT > total_nb_trials:
-                        trial_selection = range(total_nb_trials)
-                    else:
-                        trial_selection = np.random.choice(
-                            total_nb_trials, NB_TRIALS_TO_PLOT, replace=False)
-
+                    hidden = hidden_batches[batch_idx]
+                    trial_selection = (range(len(hidden)) if NB_TRIALS_TO_PLOT >= len(hidden) else
+                                       np.random.choice(len(hidden), NB_TRIALS_TO_PLOT, replace=False))
                     for trial_idx in trial_selection:
-                        spr_recs = [spk_rec_hidden_batch[trial_idx],
-                                    spk_rec_readout_batch[trial_idx]]
-                        plot_network_activity(
-                            spr_recs=spr_recs,
-                            layer_names=layer_names,
-                            params=params,
-                            figname=os.path.join(
-                                figures_dir,
-                                f"best_model_{nb_hidden}_neurons_{str_letters}_network_activity_{split_name}_batch_{batch_idx}_trial_{trial_idx}_rep_{rep}"),
-                        )
+                        spr_recs = [hidden[trial_idx]]
+                        layer_names = ["Hidden layer"]
+                        if not params["eprop"]:
+                            spr_recs.append(batches["spk_rec_readout"][batch_idx][trial_idx])
+                            layer_names.append("Readout layer")
+                        plot_network_activity(spr_recs=spr_recs, layer_names=layer_names, params=params,
+                            figname=os.path.join(figures_dir,
+                                f"best_model_{nb_hidden}_neurons_{str_letters}_network_activity_{split}_batch_{batch_idx}_trial_{trial_idx}_rep_{rep}"))
 
-            if params.get('debug', False):
+            if params.get("debug", False):
                 _save_debug_neuron_level_plots(
-                    rep=rep,
-                    split_name='test',
-                    network_input=ds_test_local.tensors[0].detach().cpu().numpy(),
-                    spk_rec_hidden=spk_rec_hidden_test,
-                    spk_rec_readout=spk_rec_readout_test,
-                    mem_rec_hidden=mem_rec_hidden_test,
-                    mem_rec_readout=mem_rec_readout_test,
-                    syn_rec_hidden=syn_rec_hidden_test,
-                    syn_rec_readout=syn_rec_readout_test,
-                    params=params,
-                    figures_dir=figures_dir,
-                    logger=logger,
-                )
+                    rep=rep, split_name="test", network_input=arrays["test_network_input"],
+                    spk_rec_hidden=arrays["spk_rec_hidden_test"],
+                    spk_rec_readout=arrays.get("spk_rec_readout_test"),
+                    mem_rec_hidden=arrays["mem_rec_hidden_test"],
+                    mem_rec_readout=arrays["mem_rec_readout_test"],
+                    syn_rec_hidden=arrays["syn_rec_hidden_test"],
+                    syn_rec_readout=arrays["syn_rec_readout_test"],
+                    params=params, figures_dir=figures_dir, logger=logger)
         except Exception as e:
-            logger.error(
-                f"Failed to save detailed traces for repetition {rep}: {str(e)}")
+            logger.error("Failed to save detailed traces for repetition %d: %s", rep, e)
             record_failure(results_dir, rep-1, "trace", e)
             raise
 
@@ -1410,6 +1359,7 @@ if __name__ == '__main__':
                 raise
         if best_selection_acc is None or selection_acc > best_selection_acc:
             best_checkpoint = selected_checkpoint
+            best_trace_params = deepcopy(params) if save_artifacts_mode == 'best' else None
             best_selection_acc = selection_acc
             best_test_acc = test_acc
             best_repetition = int(repetition + 1)
@@ -1502,6 +1452,7 @@ if __name__ == '__main__':
                                     if validation_acc is not None else np.nan
                                 ),
                                 test_accuracy=test_acc,
+                                evaluation_realization_purpose="test_final",
                                 test_accuracy_expected=test_diagnostics["accuracy_expected"],
                                 test_accuracy_discrete=test_diagnostics["accuracy_discrete"],
                                 selection_accuracy=selection_acc,
@@ -1542,6 +1493,7 @@ if __name__ == '__main__':
                 acc_train_hist_local=np.array(accs_hist[0], copy=True),
                 acc_selection_hist_local=np.array(accs_hist[1], copy=True),
                 loss_train_hist_local=np.array(loss_hist_epochs, copy=True),
+                trace_params=params,
             )
 
         ##########################################################################
@@ -1590,6 +1542,7 @@ if __name__ == '__main__':
                 acc_train_hist_local=best_acc_train_hist,
                 acc_selection_hist_local=best_acc_selection_hist,
                 loss_train_hist_local=best_loss_train_hist,
+                trace_params=best_trace_params,
             )
         else:
             logger.warning(

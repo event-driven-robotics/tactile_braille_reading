@@ -1,6 +1,6 @@
 # P5 — Resource-efficient eager optimization plan (review required)
 
-**Updated 2026-12-16: P5.0–P5c accepted; P5d retention approved for measured local memory benefit, final W0 pending.** P4 closed; R1 frozen at `e49821cb75b5a862a5d229a7efc80fb40e5a36eb`. User approved P5d retention with whole-training and CPU timing caveats, final regression only, and P5e source review. P5e production edits, streaming e-prop, remote jobs, precision/dependency change, merge and P6/P7 remain gated. [R1 baseline and closure](rsnn_performance_p4_results.md) and [scientific contract](rsnn_performance_p4_reference.md) are binding. Preserve all D01–D33 rules and default options.
+**Updated 2026-12-16: P5.0–P5d accepted within documented scope; P5e source review complete, implementation pending approval.** P4 closed; R1 frozen at `e49821cb75b5a862a5d229a7efc80fb40e5a36eb`. P5d final W0 passed; retain local memory rationale and original whole-training and CPU timing caveats. P5e production edits, streaming e-prop, remote jobs, precision/dependency change, merge and P6/P7 remain gated. [R1 baseline and closure](rsnn_performance_p4_results.md) and [scientific contract](rsnn_performance_p4_reference.md) are binding. Preserve all D01–D33 rules and default options.
 
 ## Objective and evidence
 
@@ -38,7 +38,7 @@ The user approved the resource-efficient screening methodology on 2026-12-16; th
 
 New measurements (when authorized) go to unique permanent `results/rsnn_performance/p5/<candidate>/run_*/` directories; preserve raw logs, source and environment manifests, correctness diffs, phase memory, timing samples, report, exit status, ZIP and SHA256. No overwrites of P4/P3, raw real data in archives, dependency changes, or remote jobs. Commit harnesses, specifications and summarized evidence. The original R1 data remains immutable.
 
-**Current gate:** P5d retention approved for the exact measured local-memory benefit; execute [final W0 only](rsnn_performance_p5d_protocol.md), no additional timing. P5e source review below; no production implementation before closure and explicit approval.
+**Current gate:** P5d accepted (1833/1833 final tests, measured local memory benefit only). See [closure evidence](rsnn_performance_p5d_protocol.md). P5e source review below; implementation requires explicit approval. No further P5d runs.
 
 
 ### P5d preliminary review — historical design, now authorized

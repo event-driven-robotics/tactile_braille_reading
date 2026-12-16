@@ -38,7 +38,7 @@ The user approved the resource-efficient screening methodology on 2026-12-16; th
 
 New measurements (when authorized) go to unique permanent `results/rsnn_performance/p5/<candidate>/run_*/` directories; preserve raw logs, source and environment manifests, correctness diffs, phase memory, timing samples, report, exit status, ZIP and SHA256. No overwrites of P4/P3, raw real data in archives, dependency changes, or remote jobs. Commit harnesses, specifications and summarized evidence. The original R1 data remains immutable.
 
-**Current gate:** P5c accepted as simplification. User approved P5d; run the [P5d exact-first local memory screen](rsnn_performance_p5d_protocol.md). Review before confirmation or P5e. Streaming remains separate.
+**Current gate:** P5d corrected exact screen passed but whole allocated peak reduction was only 0.320 MiB, below the 5% criterion. User approved two-update phase attribution; execute [P5d diagnostic](rsnn_performance_p5d_protocol.md). No additional timing campaign, acceptance or P5e before review.
 
 
 ### P5d preliminary review — historical design, now authorized

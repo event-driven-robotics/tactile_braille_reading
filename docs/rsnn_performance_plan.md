@@ -18,7 +18,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 | P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized; primitive quantization/connectivity/precision measurements complete; learning-path precision complete; D25 FP32 standard approved; checkpoint and monitoring initial measurements complete; D26–D31 approved; P2f closed; P2g complete in revised scope, P2 closed 2026-12-15 | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Closed and accepted 2026-12-16 (D01–D33) | Resolve correctness discrepancies | [Closure and evidence index](rsnn_performance_p3_closure.md); 1636 full regression tests passed at e49821c |
 | P4 | Closed and accepted 2026-12-16 | Freeze R1 scientific reference | [Accepted results](rsnn_performance_p4_results.md): 1636 tests, 28 exact W1 and 32 exact W2 comparisons |
-| P5 | P5.0/P5a/P5b/P5c accepted; P5d isolated candidate implemented, local validation pending | Low-risk eager optimizations | [Plan](rsnn_performance_p5_plan.md) · [P5a/P5b evidence](rsnn_performance_p5ab_evidence_audit.md) · [P5c results](rsnn_performance_p5c_protocol.md) · [P5d protocol](rsnn_performance_p5d_protocol.md) |
+| P5 | P5.0–P5c accepted; P5d exact screen passed, memory criterion not met; targeted phase diagnostic pending | Low-risk eager optimizations | [Plan](rsnn_performance_p5_plan.md) · [P5d evidence and phase protocol](rsnn_performance_p5d_protocol.md) |
 | P6 | Blocked by P5 review | Compilation and launch reduction | Functional core, graph-break analysis, compile amortization, matched forward/backward and complete feature tests |
 | P7 | Blocked by P6 review | Specialized recurrent kernels if justified | Evidence of remaining bottleneck; compare CUDA/Triton or compiled scan only if warranted; preserve fallback |
 | P8 | Blocked by prior gates | End-to-end and HPO evaluation | Matched multi-seed validation, throughput, memory, full monitoring, resume, both e-prop modes, CPU/GPU regression |
@@ -111,7 +111,7 @@ Order after P2 depends on measured bottlenecks. Do not assume GPU launch overhea
 
 - 2026-12-11: User agreed with the audit, confirmed noise semantics, preferred sampled-threshold soft reset, requested realized-threshold e-prop surrogate, monotone linear decay, both clamp-aware e-prop recursions, investigation/fix of redundant e-prop autograd, and correction of temporal discretization; refractory and binning details deferred. Decisions S01–S09 and oracle proposals recorded in audit commit ad9aa390c13031d9a4a246198b64e88eee36e7cd. P1 initial audit closed at user request with explicit carryovers to P2; no runtime validation, corrections or gold standard approved.
 
-**Next action:** execute the [P5d exact-first memory screen](rsnn_performance_p5d_protocol.md); review results before confirmation or P5e.
+**Next action:** execute the two-update [P5d phase-memory diagnostic](rsnn_performance_p5d_protocol.md); review before retention. No timing campaign or P5e.
 
 ## P2a — initial WSL harness and historical evidence (2026-12-11)
 
@@ -739,3 +739,8 @@ Previously approved retention gate complete. Archive run_20261216_161309_jiNCFr.
 ### P5d implementation authorized — 2026-12-16
 
 User approved integrity-preserving elimination of unrequested synaptic histories, exact-first validation, nonfinite fault injection and bounded memory screening. Production pin 9e2961f1f86d21d337484a7c7b495a4bd90a561a modifies only both spiking-layer compute_activity methods. Requested histories unchanged; unfiltered feedforward checks input prefix, other unrequested paths record scalar finite flags and check at original final boundary. 116 new targeted tests, 40 three-revision W1 cases / 80 exact pair comparisons, 20 native CUDA W2 updates (12 measured) versus P5c; conditional CPU and 1833-test full suite after review. [Protocol](rsnn_performance_p5d_protocol.md). Local runtime pending; no measured memory or speed benefit. R1 frozen; P5e and streaming separately gated.
+
+
+### P5d corrected screen / phase attribution authorized — 2026-12-16
+
+Reviewed archive run_20261216_164040_1sRrXz.zip, SHA256 45ca5a319ddd2569df6da335c919916eea1e109bae8993bf46701cc899e5bb6f. 116 targeted tests passed, 80 exact W1 pairs, 2 captured W2 exact pairs, 16 exact non-diagnostic replays, exit 0. Both CUDA modes allocated peak reduced only 335872 bytes, stable paired runtime reductions 1.67%/1.48%, NO_CLEAR_BENEFIT. User authorized one captured Frenkel update per P5c/P5d with phase/stack counters and exact historical capture replay, no additional timing campaign. [P5d results and diagnostic](rsnn_performance_p5d_protocol.md). No production edits or acceptance; P5e separately gated.

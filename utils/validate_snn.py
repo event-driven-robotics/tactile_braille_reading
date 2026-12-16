@@ -202,7 +202,7 @@ def capture_classification(dataset, layers, params):
         accuracy=float(accuracy), accuracy_discrete=float(metrics["accuracy_discrete"]),
         accuracy_expected=float(metrics["accuracy_expected"]),
         batch_sizes=[len(x) for x in labels],
-        classification_window_steps=int(params.get("delayed_output") or 0),
+        classification_window_steps=int(resolve_supervision(params, params["data_steps"]) or 0),
         readout_kind="probability" if params["eprop"] else "spikes",
     )
     return batches, metadata

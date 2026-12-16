@@ -78,3 +78,20 @@ bash scripts/research/run_rsnn_p5d_phase_memory.sh \
 ```
 
 Permanent evidence under `results/rsnn_performance/p5/p5d_history/phase_memory/run_*`, memory.json, both raw scientific records, worker logs, report.md, source/environment metadata and adjacent ZIP/SHA256. Historical report directory (including timings/p5c/frenkel_diagnostic.json and timings/candidate/frenkel_diagnostic.json) must be retained unmodified. Local runtime and phase measurements pending; no claim of diagnostic success or P5d acceptance. Continued local backup not independently verified.
+
+
+## Two-update phase-memory results — 2026-12-16
+
+Archive `results/rsnn_performance/p5/p5d_history/phase_memory/run_20261216_165331_BXtHLd.zip`, SHA256 `a707a3d52cb03791a545c39d8c4a28f9dd59cda3180204354a7dfdb262312d18`; CRC passes, exit 0, COMPLETE, clean start/end 51e934039ec5b3ede22af52a3decd1bd6972eb10. memory.json SHA256 b261da2b9cc1fc1092ebd9b05480aad8260e729b903952f2a091ea76bb1a549e. P5c/P5d pinned exports 107/109 tracked blobs verified by harness. Independently re-opened original screen ZIP, verified comparison.json and both historical Frenkel diagnostic hashes, compared config/input/label/scientific/capture fields exactly for each new arm versus its own historical arm and the two new arms versus each other. Both single updates complete; raw phase and stack records agree with summary. Source and stable environment start/end equal. No held-out rasterization/evaluation recorded.
+
+| Scope | P5c peak allocated bytes | P5d peak allocated bytes | Saving MiB | Reduction |
+|---|---:|---:|---:|---:|
+| Forward preparation | 126387200 | 126387200 | 0.000 | 0.00% |
+| Hidden recurrence | 153220096 | 132387328 | 19.868 | 13.60% |
+| Hidden history assembly / aggregate hidden | 194682880 | 156116992 | 36.779 | 19.81% |
+| Remaining forward / aggregate forward | 215498240 | 215162368 | 0.320 | 0.156% |
+| Manual gradient | 130478592 | 130142720 | 0.320 | 0.257% |
+
+Observed three dense history stacks on P5c, two on P5d. Each stack shape [128,3700,12] FP32, 22732800 logical/storage bytes (21.6797 MiB). At first membrane stack, allocated entry 153202688 vs 132370432 bytes (19.867 MiB reduction); P5c synaptic stack adds 23068672 allocated bytes at its observed before/after boundary, P5d does not execute it. Hidden assembly peak reduced 38565888 bytes; both hidden-return endpoints are exactly equal (123.575 MiB rounded). Thus the local benefit is predominantly temporary storage; a later forward segment determines aggregate peak. The manual gradient increment above entry is essentially unchanged; do not infer a gradient algorithm saving. Hidden peak reserved 264/200 MiB, full forward reserved 284/258 MiB (instrumented session); reserved is allocator caching, not live storage. Historical clean W2 peaks remain the only whole-training measurements. Instrumented forward peaks differ in absolute level from historical clean whole-run peaks, but both show exactly 335872-byte aggregate reduction. Do not equate absolute values across scopes/sessions or interpret diagnostic runtimes. No exact attribution within the remaining forward segment; no H50/H450 measurement or extrapolated peak saving.
+
+**Review recommendation, not acceptance:** retain P5d for the demonstrated 19.81% local hidden-phase peak reduction, subject to user approval of that narrower value proposition and final regression. Original whole-training practical gate still NO_CLEAR_BENEFIT; retain the failed first targeted attempt too. No further timing campaign recommended. If retained under this local-memory rationale, run W0 1833 tests once; explicitly acknowledge CPU timing non-regression remains unverified if user authorizes omitting that control. Do not label original memory screen passed or waive any scientific check. No further production changes, P5e or larger workload without separate approval. Local backup and CI not independently verified.

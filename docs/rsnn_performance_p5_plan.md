@@ -1,6 +1,6 @@
 # P5 — Resource-efficient eager optimization plan (review required)
 
-**Updated 2026-12-16: P5.0–P5d accepted within documented scope; P5e source review complete, implementation pending approval.** P4 closed; R1 frozen at `e49821cb75b5a862a5d229a7efc80fb40e5a36eb`. P5d final W0 passed; retain local memory rationale and original whole-training and CPU timing caveats. P5e production edits, streaming e-prop, remote jobs, precision/dependency change, merge and P6/P7 remain gated. [R1 baseline and closure](rsnn_performance_p4_results.md) and [scientific contract](rsnn_performance_p4_reference.md) are binding. Preserve all D01–D33 rules and default options.
+**Updated 2026-12-16: P5.0–P5d accepted; P5e.1 candidate implemented, validation pending.** P4 closed; R1 frozen at `e49821cb75b5a862a5d229a7efc80fb40e5a36eb`. User approved P5e.1 only; P5e.2, streaming e-prop, remote jobs, precision/dependency change, merge and P6/P7 remain gated. [R1 baseline and closure](rsnn_performance_p4_results.md) and [scientific contract](rsnn_performance_p4_reference.md) are binding. Preserve all D01–D33 rules and default options.
 
 ## Objective and evidence
 
@@ -38,7 +38,7 @@ The user approved the resource-efficient screening methodology on 2026-12-16; th
 
 New measurements (when authorized) go to unique permanent `results/rsnn_performance/p5/<candidate>/run_*/` directories; preserve raw logs, source and environment manifests, correctness diffs, phase memory, timing samples, report, exit status, ZIP and SHA256. No overwrites of P4/P3, raw real data in archives, dependency changes, or remote jobs. Commit harnesses, specifications and summarized evidence. The original R1 data remains immutable.
 
-**Current gate:** P5d accepted (1833/1833 final tests, measured local memory benefit only). See [closure evidence](rsnn_performance_p5d_protocol.md). P5e source review below; implementation requires explicit approval. No further P5d runs.
+**Current gate:** P5e.1 implemented; run [exact-first validation](rsnn_performance_p5e1_protocol.md) with no timing campaign, review evidence before acceptance. Expanded input reuse remains separate. No more P5d runs.
 
 
 ### P5d preliminary review — historical design, now authorized
@@ -58,3 +58,6 @@ Source inspected at the P5d production state (9e2961f; accepted P5c predecessor 
 Scale of the redundant mathematical weights at W2 H12/I24/C6: 504 elements, 2016 FP32 result bytes across the three tensors (excluding working temporaries). H450/I24/C6: 216000 elements, 864000 bytes (0.824 MiB). This is not a measured runtime or peak saving. For B128/T3700/I24 FP32, copies=2 creates an 86.719 MiB tile each time, not necessarily two simultaneously live tiles; copies=1 aliases original input. The first proposed candidate should focus on quantized e-prop weight reuse as a bounded same-forward simplification. Input-copy reuse is potentially more memory-significant only when copies>1; defer its implementation until explicitly reviewed and define a discriminating copies>1 workload and memory-lifetime gate. Evaluation/capture duplicate softmax in validate_snn remains a separate deferred opportunity, not bundled.
 
 Suggested validation if separately authorized: independent quantizer and identity/call-count tests (None, binary, multi-bit incl FP32/64; trainable/frozen master and mathematical identities; no stale proxies after two+ different optimizer updates; actual same-forward readout/recurrent inputs; autapses on/off). Verify BPTT, debug capture and ordinary evaluation/public signatures unchanged. Exact independent R1/accepted-P5d/candidate native replay for Bellec/Frenkel, CPU/CUDA, full/delayed supervision, reset/clamp/noise, factorized and extended, frozen feedback, partial batch, multiple updates. If copies>1 is later approved include 2/3-copy cases with exact tiled ordering and observed lifetime/peak, not just canonical copies=1. Use retained evidence rather than repeating previous campaigns; no extra P5d timings. Decide P5e performance budget only after W0 closure and separate user review. No generalized speedup, memory benefit or implementation claim from static source inspection.
+
+
+P5e.1 subsequently authorized and implemented in b9f5068; see [implementation and bounded validation protocol](rsnn_performance_p5e1_protocol.md). P5e.2 remains deferred; the earlier source review above is historical design context.

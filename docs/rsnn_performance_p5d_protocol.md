@@ -43,3 +43,10 @@ bash scripts/research/run_rsnn_p5d_history_validation.sh \
 ```
 
 All results directly under results/rsnn_performance/p5/p5d_history/run_*: raw per-arm scientific/timing/memory records, comparison.json, report.md on completed comparison, JUnit, source/environment metadata, logs, exit status, ZIP and SHA256 adjacent. Failure and interrupt packaging attempted; abrupt kill/power loss may prevent packaging. Temporary exported sources and real batch file disposable, no raw dataset committed or archived. Prior evidence untouched. No new dependencies, remote jobs, precision changes, HPO/early stopping redesign or reference promotion. P5e and streaming separately gated.
+
+
+## Initial targeted attempt — 2026-12-16
+
+Archive `results/rsnn_performance/p5/p5d_history/run_20261216_163859_JFrs4A.zip`, SHA256 `957ba148b02a314088e850e18779d4257b4358cfaeb2502778df1c4c4c5a639d`; CRC verified, clean start/end e39f31a915556d03122103c2bb2839934c9dce99, syntax passed, exit 1. JUnit and test log agree: 88 passed, 28 failed, 7.27 s. All 48 isolated NaN/+Inf/-Inf checks and all eight empty-timestep cases passed. Of 48 history/gradient comparisons, 32 passed and 16 recurrent BPTT cases failed because the direct layer constructor leaves rec_weights.requires_grad=False, whereas the test requested its derivative. All 12 native fault-injection cases stopped before reaching the injection because the fixture selected expected_accuracy without a validation split. These are fixture setup failures, not demonstrated production regressions. W1 and W2 did not run; no performance conclusions.
+
+Test-only correction 3799f367ab50f6e5c95883c4032860e2f476738c enables recurrent weight gradients in the direct BPTT fixture and passes the existing synthetic validation split to expected-accuracy training. No assertion, expected value, tolerance, case count, production pin, or benchmark budget changed. Repeat the original initial screen command on the corrected checkout, retaining this failed attempt. Full local rerun pending; P5d remains unaccepted. No P5e work.

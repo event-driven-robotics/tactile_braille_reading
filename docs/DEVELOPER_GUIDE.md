@@ -205,3 +205,6 @@ P5.0 resolved the memory attribution question; see [accepted results](rsnn_perfo
 ## P5c current gate
 
 P5b latest CPU confirmation and 1717 full tests passed; earlier inconclusive CPU timings remain documented in the [evidence audit](rsnn_performance_p5ab_evidence_audit.md). P5c shares the receiver-specific coefficient per timestep without changing local eligibility arithmetic. See [P5c protocol](rsnn_performance_p5c_protocol.md) and run `bash scripts/research/run_rsnn_p5c_jacobian_validation.sh --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl`. Preserve permanent evidence, review screen before confirmation or P5d.
+
+
+P5c closure: bounded CPU confirmation passed (0.10% paired reduction, stable ranges), 1717/1717 tests, exact raw replay. Retain as simplification, not acceleration; original inconclusive CUDA screen preserved. [Final evidence](rsnn_performance_p5c_protocol.md). No repeat runs needed. P5d design review only pending approval.

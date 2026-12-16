@@ -57,3 +57,8 @@ Keep distinct sessions separate; do not silently pool timing samples from differ
 `results/rsnn_performance/p4/reference/run_YYYYMMDD_HHMMSS_XXXXXX/` contains manifests, environment and source status, W0 JUnit/log, W1 JSON/logs, W2 JSON/logs, timing summary CSV, Markdown report, exit status, and start/end checks. The ZIP and SHA-256 sidecar are adjacent. Per-case and per-repeat JSON is saved incrementally; ordinary nonzero exit or handled interrupt still attempts report/archive creation. Abrupt power loss/SIGKILL may prevent packaging; raw completed records remain. An invalid command-line invocation may fail before a run directory is created. Do not delete prior P3 or failed evidence; raw evidence remains local and is not committed to Git. Review archive contents before sharing. Missing data, source mismatch, numerical failure, OOM or exact replay mismatch must stop rather than trigger an automatic substitution.
 
 **Status:** implementation and protocol committed; local runtime validation pending. No new scientific reference timing measurements yet, no R1 promotion. W0–W2 pilot evidence will be reviewed before authorizing any expansion. The current assistant environment cannot clone the full private repository (DNS restriction), so full runtime verification is the user's local gate.
+
+
+## Final status — 2026-12-16
+
+Local W0–W2 complete and accepted; R1 frozen and P4 closed. See [results and immutable reference registry](rsnn_performance_p4_results.md). No repeat of this campaign required for closure. Historical instructions above remain for reproduction on an equivalent R1 checkout; future candidate comparison requires a separately approved harness. [P5 plan](rsnn_performance_p5_plan.md) pending review.

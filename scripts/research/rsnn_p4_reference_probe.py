@@ -182,7 +182,7 @@ def make_layers(c,device):
                 device=device,dtype=dtype,ref_per=c["refractory"],gamma=c["gamma"],
                 spike_threshold=c["threshold"],soft_reset=c["soft"])
     streams=RNGStreams(c["seed"])
-    with rng_scope(initialization=streams.generator("initialization")):
+    with rng_scope(initialization=streams.generator("initialization",device)):
         layers=[recurrent_layer(nb_inputs=24,nb_neurons=c["hidden"],rec_weight_scale=.02,
                                  beta=beta_rec,allow_autapses=c["autapses"],**common),
                 feedforward_layer(nb_inputs=c["hidden"],nb_neurons=6,beta=beta,**common)]
@@ -223,7 +223,7 @@ def snap(t,values=False):
     return row
 
 
-def real_batch(path,folder):
+def real_batch(path):
     """Reuse the accepted data subset loader, not the full 1080-record raster audit."""
     from sklearn.model_selection import train_test_split
     from utils import data_loader as corrected
@@ -253,7 +253,7 @@ def real_batch(path,folder):
     subset={k:[raw[k][int(i)] for i in membership] for k in
             ("letter","taxel_data","fa_spikes","sa_spikes")}
     del raw
-    with tempfile.TemporaryDirectory(prefix="w2_fixture_",dir=folder) as temp:
+    with tempfile.TemporaryDirectory(prefix="rsnn_p4_w2_disposable_") as temp:
         fixture=Path(temp)/"selected_records.pkl"
         with fixture.open("wb") as f:
             pickle.dump(subset,f)
@@ -339,6 +339,8 @@ def train_arm(c,device,data,*,capture):
     original_step=torch.optim.Adamax.step
     original_manual=training.grads_batch
     original_backward=torch.Tensor.backward
+    original_hidden=layers[0].compute_activity
+    original_readout=layers[1].compute_activity
     def batch(x,y,*a,**kw):
         result=phase("batch_integrity",original_batch,x,y,*a,**kw)
         batches.append(dict(x=snap(x),y=snap(y,True),size=len(y)))
@@ -370,6 +372,10 @@ def train_arm(c,device,data,*,capture):
         return phase("manual_gradient",original_manual,*a,**kw)
     def backward(t,*a,**kw):
         return phase("backward",original_backward,t,*a,**kw)
+    def hidden(*a,**kw):
+        return phase("hidden_recurrence_within_forward",original_hidden,*a,**kw)
+    def readout(*a,**kw):
+        return phase("spiking_readout_within_forward",original_readout,*a,**kw)
     def loader(*a,**kw):
         kw.update(num_workers=0,pin_memory=False)
         return DataLoader(*a,**kw)
@@ -388,6 +394,8 @@ def train_arm(c,device,data,*,capture):
                 stack.enter_context(patch.object(training,name,fn))
             stack.enter_context(patch.object(torch.optim.Adamax,"step",step))
             stack.enter_context(patch.object(torch.Tensor,"backward",backward))
+            stack.enter_context(patch.object(layers[0],"compute_activity",hidden))
+            stack.enter_context(patch.object(layers[1],"compute_activity",readout))
         loss,accuracy,selected=training.train(p,dataset,layers,dataset_test=ForbiddenTest(),
                                              dataset_validation=None,metric_history=history)
     sync(device)
@@ -440,8 +448,8 @@ def summarize(samples):
                 q1_seconds=float(np.percentile(vals,25)),q3_seconds=float(np.percentile(vals,75)),
                 relative_range=(max(vals)-min(vals))/med,
                 extend_recommended=(max(vals)-min(vals))/med>.10,
-                peak_allocated_bytes=max((r["memory_after"].get("peak_allocated",0) for r in samples),default=0),
-                peak_reserved_bytes=max((r["memory_after"].get("peak_reserved",0) for r in samples),default=0),
+                peak_allocated_bytes=max(r["memory_after"]["peak_allocated"] for r in samples) if "peak_allocated" in samples[0]["memory_after"] else None,
+                peak_reserved_bytes=max(r["memory_after"]["peak_reserved"] for r in samples) if "peak_reserved" in samples[0]["memory_after"] else None,
                 samples_per_second=128/med,timesteps_per_second=128*3700/med)
 
 
@@ -463,7 +471,7 @@ def run_workload(args,identity):
             cases={args.case:cases[args.case]}
         fixed=None
         if args.stage=="W2":
-            fixed,report["data"]=real_batch(args.trusted_encoded,output.parent)
+            fixed,report["data"]=real_batch(args.trusted_encoded)
             save(output,report)
         for key,c in cases.items():
             print(args.stage,args.device,key,flush=True)
@@ -520,7 +528,9 @@ def report_run(folder):
     folder=Path(folder)
     lines=["# P4 candidate W0-W2 local pilot","",
            "Reference source: "+PIN,
-           "No R1 promotion. Timings are a screening baseline, not a speedup claim.",""]
+           "No R1 promotion. Timings are a screening baseline, not a speedup claim.","",
+           "Runner exit status: "+((folder/"exit_status.txt").read_text().strip() if (folder/"exit_status.txt").exists() else "unknown"),
+           "Requested stages: "+((folder/"requested_stages.txt").read_text().strip().replace("\n",", ") if (folder/"requested_stages.txt").exists() else "unknown"),""]
     rows=[]
     for path in sorted(folder.glob("regression/*.json"))+sorted(folder.glob("correctness/*.json"))+sorted(folder.glob("timings/w2_*.json")):
         d=json.loads(path.read_text())
@@ -543,7 +553,7 @@ def report_run(folder):
                   "W1 snapshots compare exact hashes/values within device/dtype, not across them.",
                   "W2 timing includes native DataLoader, integrity checks, training and metric aggregation; excludes model setup and data preparation.",
                   "Diagnostic phase times are synchronized and instrumented; do not sum them into the minimally timed wall time.",
-                  "CPU RSS/HWM is process-level; CUDA peaks describe each measured arm. Zero GPU bytes on CPU are not a GPU measurement.",
+                  "CPU RSS/HWM is process-level; CUDA peaks describe each measured arm. GPU memory is null on CPU.",
                   "A relative range above 10% flags a targeted follow-up, not a confidence interval. Three repeats are a pilot.",
                   "No actual held-out rasterization/evaluation, W3-W6, profiler traces, architecture efficacy or optimization claims."])
     (folder/"report.md").write_text("\n".join(lines)+"\n")
@@ -579,11 +589,12 @@ def main():
     args.output.parent.mkdir(parents=True,exist_ok=True)
     if args.stage=="preflight":
         env=environment()
-        save(args.output,dict(status="COMPLETE",identity=identity,environment=env,
+        available="cuda:0" not in args.devices or env["cuda_available"]
+        save(args.output,dict(status="COMPLETE" if available else "FAILED",identity=identity,environment=env,
                               requested_devices=args.devices,repeats=args.repeats,
                               workload_manifest=dict(W1=cases_w1(),W2=cases_w2()),
                               trusted_encoded=str(args.trusted_encoded) if args.trusted_encoded else None))
-        if "cuda:0" in args.devices and not env["cuda_available"]:
+        if not available:
             raise RuntimeError("CUDA unavailable; no fallback")
     elif args.stage=="W0":
         if args.junit is None: parser.error("W0 needs --junit")

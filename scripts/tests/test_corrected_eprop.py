@@ -32,7 +32,7 @@ def expected_weights(raw, bits):
     return np.rint(np.clip(raw,-1,1)*m)/m
 
 
-def scalar_forward(x, w, theta, lower, soft, beta=.5, kappa=.5, R=2):
+def scalar_forward(x, w, theta, lower, soft, beta=.5, kappa=.5, R=2, allow_autapses=False):
     B,T,I = x.shape
     wi,wr,wo = w
     H,C = wi.shape[0],wo.shape[0]
@@ -46,7 +46,7 @@ def scalar_forward(x, w, theta, lower, soft, beta=.5, kappa=.5, R=2):
         for t in range(T):
             for j in range(H):
                 u[t,b,j] = beta*m[j]+sum(wi[j,i]*x[b,t,i] for i in range(I))+sum(
-                    wr[j,i]*prev[i] for i in range(H) if i!=j)
+                    wr[j,i]*prev[i] for i in range(H) if allow_autapses or i!=j)
                 gate[t,b,j] = lower is None or u[t,b,j]>=lower
                 v[t,b,j] = u[t,b,j] if gate[t,b,j] else lower
                 ref[t,b,j] = count[j]>0
@@ -64,7 +64,7 @@ def scalar_forward(x, w, theta, lower, soft, beta=.5, kappa=.5, R=2):
 
 
 def finite_sum_oracle(x, v, z, yo, yt, wo, gate, ref, theta, nominal, mode,
-                      soft, K, multipliers=(.7,1.3,1.1), beta=.5, kappa=.5, gamma=2.):
+                      soft, K, multipliers=(.7,1.3,1.1), beta=.5, kappa=.5, gamma=2., autaptic_weights=None):
     """Explicit local causal products and direct batch/time sums.
 
     For a contribution born at s, multiply the clamp at s and every
@@ -81,7 +81,7 @@ def finite_sum_oracle(x, v, z, yo, yt, wo, gate, ref, theta, nominal, mode,
             ls=sum(err[o]*wo[o,j] for o in range(C))
             for family,width in ((0,I),(1,H)):
                 for i in range(width):
-                    if family==1 and i==j:
+                    if family==1 and i==j and autaptic_weights is None:
                         continue
                     total=0.
                     for u in (range(t+1) if mode=="bellec" else [t]):
@@ -92,7 +92,14 @@ def finite_sum_oracle(x, v, z, yo, yt, wo, gate, ref, theta, nominal, mode,
                             q=x[s,b,i] if family==0 else (z[s-1,b,i] if s else 0.)
                             coefficient=float(gate[s,b,j])*q
                             for r in range(s+1,u+1):
-                                coefficient *= beta*float(gate[r,b,j])*(1. if soft else 1.-z[r-1,b,j])
+                                jac = beta*(1. if soft else 1.-z[r-1,b,j])
+                                if autaptic_weights is not None:
+                                    prev_h = (0.3/nominal if mode=="bellec" else gamma)*max(
+                                        0.,1-abs(v[r-1,b,j]-theta[r-1])/nominal)
+                                    if ref[r-1,b,j]:
+                                        prev_h = 0.
+                                    jac += autaptic_weights[j]*prev_h
+                                coefficient *= jac*float(gate[r,b,j])
                             total+=kappa**(t-u)*h*coefficient
                     result[family][j,i]+=multipliers[family]*ls*total
             for o in range(C):
@@ -101,7 +108,7 @@ def finite_sum_oracle(x, v, z, yo, yt, wo, gate, ref, theta, nominal, mode,
     return result
 
 
-def make_case(device,dtype,mode,soft,lower,noisy,bits,K,monkeypatch):
+def make_case(device,dtype,mode,soft,lower,noisy,bits,K,monkeypatch,allow_autapses=False):
     x=np.array([[[0,1],[1,0],[1,1],[0,0],[1,0],[0,1],[0,0],[1,0]],
                 [[1,0],[0,1],[0,0],[1,1],[0,1],[1,0],[0,0],[0,1]]],dtype=float)
     raw=[np.array([[.75,-.5],[-.75,.5]]),
@@ -112,13 +119,14 @@ def make_case(device,dtype,mode,soft,lower,noisy,bits,K,monkeypatch):
     kw=dict(batch_size=3,fwd_weight_scale=1.,alpha=0.,beta=.5,
             weight_variance=20. if noisy else 0.,eprop=True,linear_decay=False,
             device=torch.device(device),dtype=dtype,ref_per=2,gamma=2.,spike_threshold=1.,soft_reset=soft)
-    layers=[recurrent_layer(nb_inputs=2,nb_neurons=2,rec_weight_scale=.2,**kw),
+    layers=[recurrent_layer(nb_inputs=2,nb_neurons=2,rec_weight_scale=.2,allow_autapses=allow_autapses,**kw),
             feedforward_layer(nb_inputs=2,nb_neurons=3,**kw)]
     masters=[layers[0].ff_weights,layers[0].rec_weights,layers[1].ff_weights]
     with torch.no_grad():
         for a,b in zip(masters,raw):
             a.copy_(a.new_tensor(b)); a.requires_grad_(True)
     p=dict(eprop=True,eprop_mode=mode,nb_input_copies=1,data_steps=T,
+           allow_autapses=allow_autapses,
            lower_bound=lower,quantize_weights=bits,beta_mem=.5,beta_mem_rec=.5,
            dtype_torch=dtype,device=torch.device(device),nb_hidden=2,delayed_output=K,
            gamma=2.,soft_reset=soft,spike_threshold=1.,threshold_noise_std=20. if noisy else 0.,
@@ -135,7 +143,7 @@ def make_case(device,dtype,mode,soft,lower,noisy,bits,K,monkeypatch):
         m.setattr(torch,"normal",inject)
         out,recs=run_snn(xx,layers,p)
     assert len(draws)==(T if noisy else 0)
-    v,z,gate,ref,readout,yo,u=scalar_forward(x,w,theta,lower,soft)
+    v,z,gate,ref,readout,yo,u=scalar_forward(x,w,theta,lower,soft,allow_autapses=allow_autapses)
     for actual,expected in ((recs[0],v),(recs[1],z),(recs[2],readout)):
         np.testing.assert_array_equal(actual.permute(1,0,2).cpu().numpy(),expected)
     np.testing.assert_allclose(out.permute(1,0,2).cpu().numpy(),yo,rtol=2e-6,atol=2e-7)
@@ -146,7 +154,8 @@ def make_case(device,dtype,mode,soft,lower,noisy,bits,K,monkeypatch):
     else:
         assert layers[0].clamp_rec is None
     yt=np.eye(3)[[0,2]]
-    expected=finite_sum_oracle(x.transpose(1,0,2),v,z,yo,yt,w[2],gate,ref,theta,1.,mode,soft,K)
+    expected=finite_sum_oracle(x.transpose(1,0,2),v,z,yo,yt,w[2],gate,ref,theta,1.,mode,soft,K,
+                               autaptic_weights=np.diag(w[1]) if allow_autapses else None)
     with torch.no_grad(): q=[quantize_weight(a,bits) for a in masters]
     for a,b in zip(q,w): np.testing.assert_array_equal(a.detach().cpu().numpy(),b)
     args=dict(x=xx.permute(1,0,2),yo=out.permute(1,0,2),yt=xx.new_tensor(yt),thr=1.,

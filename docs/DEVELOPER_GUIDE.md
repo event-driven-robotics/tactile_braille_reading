@@ -224,3 +224,8 @@ P5d closure: 1833/1833 distinct tests passed, zero failures/errors/skips, pinned
 ## P5e.1 current gate
 
 Run `bash scripts/research/run_rsnn_p5e1_weight_validation.sh --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl`. See [P5e.1 protocol](rsnn_performance_p5e1_protocol.md). Verify 50 targeted tests, 56 exact synthetic pair comparisons, one real captured pair, conditional full 1883 tests. No timing campaign, persistent cache, expanded-input change or R1 promotion. Review archive before acceptance.
+
+
+## P5e.2 current gate
+
+Run `bash scripts/research/run_rsnn_p5e2_input_validation.sh --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl`. See [P5e.2 protocol](rsnn_performance_p5e2_protocol.md). 52 targeted tests, 40 exact synthetic pairs, two same-epoch CUDA Frenkel batches per revision with two copies; review before full regression or further runs. No new timing campaign or general memory benefit claim. Preserve prior evidence and R1.

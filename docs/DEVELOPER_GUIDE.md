@@ -200,3 +200,8 @@ Run `bash scripts/research/run_rsnn_p5_memory_validation.sh --trusted-encoded da
 ## P5a and future streaming e-prop
 
 P5.0 resolved the memory attribution question; see [accepted results](rsnn_performance_p5_memory_protocol.md). P5a changes only both refractory helper implementations, preserving integer state semantics. Run `bash scripts/research/run_rsnn_p5a_refractory_validation.sh --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl`; [protocol](rsnn_performance_p5a_protocol.md) explains independent R1 processes, exact-first W1 gate, selective paired W2 and conditional full suite. Permanent evidence under results/rsnn_performance/p5/p5a_refractory/. No acceptance before evidence review. [Streaming e-prop research](rsnn_streaming_eprop_research.md) documents a separately gated causal, current-state-only computation opportunity, not per-timestep optimizer updates. No streaming implementation.
+
+
+## P5c current gate
+
+P5b latest CPU confirmation and 1717 full tests passed; earlier inconclusive CPU timings remain documented in the [evidence audit](rsnn_performance_p5ab_evidence_audit.md). P5c shares the receiver-specific coefficient per timestep without changing local eligibility arithmetic. See [P5c protocol](rsnn_performance_p5c_protocol.md) and run `bash scripts/research/run_rsnn_p5c_jacobian_validation.sh --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl`. Preserve permanent evidence, review screen before confirmation or P5d.

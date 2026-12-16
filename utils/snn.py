@@ -111,7 +111,9 @@ def compute_winning_neuron(spk_rec_readout: torch.Tensor, params: dict) -> tuple
     return summed_spikes, neuron_idc
 
 
-def run_snn(inputs: torch.Tensor, layers: list, params: dict, *, forward_diagnostics: dict | None = None) -> tuple:
+def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
+            forward_diagnostics: dict | None = None,
+            _eprop_weight_sink: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] | None = None) -> tuple:
     """
     Execute forward pass through a spiking neural network.
 
@@ -159,6 +161,13 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *, forward_diagnos
     - For BPTT only, cumulative emitted spikes can be computed via
       torch.cumsum(readout_activity, dim=1); e-prop activity is not a spike count.
     """
+    # Private single-forward handoff to native manual training. Do not retain
+    # mathematical weights in layers, params or the diagnostic dictionary.
+    if _eprop_weight_sink is not None:
+        if not params.get("eprop", False) or torch.is_grad_enabled():
+            raise ValueError("Mathematical weight handoff requires manual e-prop without autograd")
+        if _eprop_weight_sink:
+            raise ValueError("Mathematical weight handoff destination must be empty")
     return_syn = params.get("return_extended_recs", False)
     rec_layer, ff_layer = layers
     allow_autapses = params.get('allow_autapses', False)
@@ -234,4 +243,8 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *, forward_diagnos
         other_recs = [mem_rec_hidden, spk_rec_hidden, readout_membrane_history]
 
     check_activity(readout_activity, other_recs, inputs, params, layers)
+    if _eprop_weight_sink is not None:
+        # Keep the actual pre-mask mathematical recurrent matrix (including
+        # its diagonal for autapses), not a newly quantized or cloned tensor.
+        _eprop_weight_sink.append((rec_ff_weights, rec_rec_weights, out_ff_weights))
     return readout_activity, other_recs

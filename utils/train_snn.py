@@ -884,6 +884,10 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             debug_first = params.get("debug", False) and count_epoch == 0 and batch_index == 1
             forward_diagnostics = {} if debug_first else None
             forward_kwargs = {"forward_diagnostics": forward_diagnostics} if debug_first else {}
+            # A fresh destination belongs to this forward/manual-gradient pair.
+            eprop_weight_sink = [] if params["eprop"] else None
+            if eprop_weight_sink is not None:
+                forward_kwargs["_eprop_weight_sink"] = eprop_weight_sink
             with rng_scope(noise=noise_generator, noise_enabled=True), torch.set_grad_enabled(not params['eprop']):
                 readout_activity, recs = run_snn(
                     inputs=x_local, layers=layers, params=params, **forward_kwargs)
@@ -914,26 +918,17 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     # The loss depends only on scores, never on a sampled winner.
                     class_scores = temporal_sum(classification_window(readout_probabilities, params.get("delayed_output")))
     
-                    w_in_math: torch.Tensor
-                    w_rec_math: torch.Tensor
-                    w_out_math: torch.Tensor
-                    grad_targets: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None
-    
+                    # Consume the exact tensors used by this forward. Missing
+                    # or repeated handoffs fail closed instead of requantizing.
+                    if eprop_weight_sink is None or len(eprop_weight_sink) != 1:
+                        raise RuntimeError("Expected one same-forward mathematical weight handoff")
+                    w_in_math, w_rec_math, w_out_math = eprop_weight_sink.pop()
                     bits = normalize_quantization_bits(params.get("quantize_weights"))
-                    if bits is not None:
-                        w_in_math = quantize_weight(layers[0].ff_weights, bits)
-                        w_rec_math = quantize_weight(layers[0].rec_weights, bits)
-                        w_out_math = quantize_weight(layers[1].ff_weights, bits)
-                        grad_targets = (
-                            layers[0].ff_weights,
-                            layers[0].rec_weights,
-                            layers[1].ff_weights,
-                        )
-                    else:
-                        w_in_math = layers[0].ff_weights
-                        w_rec_math = layers[0].rec_weights
-                        w_out_math = layers[1].ff_weights
-                        grad_targets = None
+                    grad_targets = (
+                        layers[0].ff_weights,
+                        layers[0].rec_weights,
+                        layers[1].ff_weights,
+                    ) if bits is not None else None
     
                     eprop_input = expand_input_copies(
                         x_local, params["nb_input_copies"])
@@ -956,6 +951,9 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                                 refractory_mask=refractory_hidden,
                                 clamp_gate=(None if layers[0].clamp_rec is None else layers[0].clamp_rec.permute(1, 0, 2)),
                                 realized_threshold=layers[0].threshold_rec)
+                    # No mathematical proxy survives into the optimizer step
+                    # or the next forward through this training handoff.
+                    del w_in_math, w_rec_math, w_out_math
     
                     # Compute loss for tracking purposes (not used for gradients in e-prop)
                     log_p_y = log_softmax_fn(class_scores)

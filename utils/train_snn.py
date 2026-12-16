@@ -1387,22 +1387,25 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
             theta = None if realized_threshold is None else realized_threshold[t]
             ref = None if refractory_mask is None else refractory_mask[t]
             psi = _eprop_spike_derivative(v[t],nominal,params,mode,ref,theta)
+            # P5c: the receiver-specific coefficient is shared by the input
+            # and recurrent eligibility families at this timestep.
+            if not factorized:
+                if allow_autapses:
+                    # Reset spikes are detached, autaptic spikes are local.
+                    jacobian = beta + self_weight * psi_prev if soft else (
+                        beta * (1.-z_prev) + self_weight * psi_prev)
+                    local_coefficient = jacobian.unsqueeze(-1)
+                elif soft:
+                    local_coefficient = beta
+                else:
+                    local_coefficient = beta * (1.-z_prev).unsqueeze(-1)
             for i, q in enumerate((x[t],z_prev)):
                 if not active[i]:
                     continue
                 if factorized:
                     pre[i] = beta * pre[i] + q
                 else:
-                    if allow_autapses:
-                        # Reset spikes are detached, but the autaptic current uses
-                        # the previous emitted spike and its local surrogate.
-                        jacobian = beta + self_weight * psi_prev if soft else (
-                            beta * (1.-z_prev) + self_weight * psi_prev)
-                        pre[i] = jacobian.unsqueeze(-1) * pre[i] + q.unsqueeze(1)
-                    elif soft:
-                        pre[i] = beta * pre[i] + q.unsqueeze(1)
-                    else:
-                        pre[i] = beta * (1.-z_prev).unsqueeze(-1) * pre[i] + q.unsqueeze(1)
+                    pre[i] = local_coefficient * pre[i] + q.unsqueeze(1)
                     if clamp_gate is not None:
                         pre[i] = pre[i] * clamp_gate[t].unsqueeze(-1)
                 if mode == "bellec":

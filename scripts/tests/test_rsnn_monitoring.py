@@ -189,10 +189,11 @@ def test_explicit_legacy_trace_migration(tmp_path,kind):
     assert hashlib.sha256(source.read_bytes()).hexdigest()==digest
 
 
-def observe_training(module,mode,device,monkeypatch,*,debug=True):
+def observe_training(module,mode,device,monkeypatch,*,debug=True,allow_autapses=False):
     """Actual native partial-batch training and independent reporting oracle."""
     p,ds,va=training_fixture(mode,device,20.,"expected_accuracy",0)
-    p.update(epochs=1,debug=debug,weight_telemetry=True,return_extended_recs=False)
+    p.update(epochs=1,debug=debug,weight_telemetry=True,return_extended_recs=False,
+             allow_autapses=allow_autapses)
     history={}
     batch=[]
     snapshots=[]

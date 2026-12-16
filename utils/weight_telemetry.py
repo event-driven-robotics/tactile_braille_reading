@@ -11,6 +11,7 @@ class WeightTelemetry:
     """Keep only the previous epoch's master and quantized representation."""
     def __init__(self, layers, bits):
         self.bits = normalize_quantization_bits(bits)
+        self.allow_autapses = getattr(layers[0], 'allow_autapses', False)
         self.previous = self.snapshot(layers)
 
     @torch.no_grad()
@@ -25,6 +26,8 @@ class WeightTelemetry:
     @torch.no_grad()
     def measure(self, layers):
         """Compare epoch-end weights to previous epoch-end (initial weights at epoch 1)."""
+        if getattr(layers[0], 'allow_autapses', False) != self.allow_autapses:
+            raise ValueError('Autapse policy changed during telemetry')
         masters, effective = self.snapshot(layers)
         prev_master, prev_effective = self.previous
         names, values = [], []
@@ -48,7 +51,8 @@ class WeightTelemetry:
         # Active-only recurrent diagnostics exclude structural diagonal entries.
         current = masters["recurrent"]
         previous = prev_master["recurrent"]
-        mask = ~torch.eye(current.shape[0], dtype=torch.bool, device=current.device)
+        mask = (torch.ones_like(current, dtype=torch.bool) if self.allow_autapses else
+                ~torch.eye(current.shape[0], dtype=torch.bool, device=current.device))
         w, old = current[mask], previous[mask]
         q = effective.get("recurrent", current)[mask]
         old_q = prev_effective.get("recurrent", previous)[mask]

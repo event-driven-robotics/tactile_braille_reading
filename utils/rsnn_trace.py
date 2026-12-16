@@ -130,3 +130,65 @@ def validate_trace_split(meta, a, split):
                 raise ValueError("Thresholds contradict shared per-batch realization")
         start+=size
     return True
+
+
+def migrate_legacy_trace(source, destination, *, readout_kind, provenance):
+    """Relabel a trusted numeric legacy NPZ, without inventing forward alignment.
+
+    The output is explicitly legacy semantic schema 1, never v2. Original
+    inputs, metrics and history fields are retained if safely readable.
+    """
+    import hashlib
+    from .rsnn_checkpoint import _atomic_publish
+    if readout_kind not in ("spikes", "probability") or not isinstance(provenance,str) or not provenance.strip():
+        raise ValueError("Verified readout kind and provenance are required")
+    with Path(source).open("rb") as stream:
+        digest = hashlib.file_digest(stream,"sha256").hexdigest()
+        stream.seek(0)
+        with np.load(stream, allow_pickle=False) as archive:
+            if "trace_schema_version" in archive.files or "legacy_trace_schema_version" in archive.files:
+                raise ValueError("Expected unversioned legacy trace")
+            arrays = {key: archive[key] for key in archive.files}
+    if "eprop" in arrays and bool(arrays["eprop"].item()) != (readout_kind=="probability"):
+        raise ValueError("Declared readout kind contradicts source metadata")
+    found = False
+    for split in ("train","test"):
+        old = "spk_rec_readout_"+split
+        if old not in arrays:
+            continue
+        found = True
+        readout = arrays[old]
+        hidden = arrays["spk_rec_hidden_"+split]
+        if (readout.ndim!=3 or hidden.ndim!=3 or min(readout.shape)<=0
+                or readout.shape[:2]!=hidden.shape[:2]
+                or not np.isfinite(readout).all() or not np.isin(hidden,(0,1)).all()):
+            raise ValueError("Invalid legacy trace histories")
+        if readout_kind=="probability":
+            if ((readout<0).any() or (readout>1).any()
+                    or not np.allclose(readout.sum(axis=2),1,rtol=2e-6,atol=2e-6)):
+                raise ValueError("Invalid legacy probabilities")
+            new = "prob_rec_readout_"+split
+            if new in arrays:
+                raise ValueError("Ambiguous legacy readout fields")
+            arrays[new] = arrays.pop(old)
+        elif not np.isin(readout,(0,1)).all():
+            raise ValueError("Legacy spike readout must be binary")
+    if not found or "spk_rec_hidden_test" not in arrays:
+        raise ValueError("Missing legacy test trace")
+    arrays.update(legacy_trace_schema_version=np.array(1),
+                  legacy_readout_kind=np.array(readout_kind),
+                  legacy_source_sha256=np.array(digest),
+                  legacy_provenance=np.array(provenance),
+                  legacy_same_forward_verified=np.array(False))
+    _atomic_publish(destination, lambda f: np.savez_compressed(f, **arrays))
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Relabel trusted numeric legacy traces without certifying alignment")
+    parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--readout-kind", choices=("spikes","probability"), required=True)
+    parser.add_argument("--provenance", required=True)
+    args = parser.parse_args()
+    migrate_legacy_trace(args.source,args.output,readout_kind=args.readout_kind,provenance=args.provenance)

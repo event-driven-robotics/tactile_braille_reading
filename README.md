@@ -2,7 +2,7 @@
 
 ## RSNN scientific reference and research status
 
-On `research/rsnn-performance`, P3 scientific corrections are complete (33/33 decisions accepted, 1,636 regression tests passed at `e49821c`). P4 is closed and R1 is approved and frozen at `e49821c` (1,636 tests, 28 exact W1 and 32 exact W2 comparisons). P5.0 phase-resolved memory diagnostics are accepted. P5a fixed-shape refractory optimization is an isolated candidate awaiting local exact-first validation and paired screening; R1 remains unchanged.
+On `research/rsnn-performance`, P3 scientific corrections are complete (33/33 decisions accepted, 1,636 regression tests passed at `e49821c`). P4 is closed and R1 is approved and frozen at `e49821c` (1,636 tests, 28 exact W1 and 32 exact W2 comparisons). P5.0, P5a and P5b are accepted within documented scope. P5c local coefficient reuse is awaiting exact-first validation; R1 remains unchanged.
 
 | Read this for… | Documentation |
 |---|---|
@@ -10,7 +10,7 @@ On `research/rsnn-performance`, P3 scientific corrections are complete (33/33 de
 | LIF equations, optional autapses and e-prop | [RSNN model conventions](docs/rsnn_model_conventions.md) |
 | Supported features, equivalence and benchmark methodology | [P4 reference specification](docs/rsnn_performance_p4_reference.md) |
 | Accepted R1 performance baseline and immutable source registry | [P4 results](docs/rsnn_performance_p4_results.md) |
-| Optimization candidates and accepted memory attribution | [P5 plan](docs/rsnn_performance_p5_plan.md) · [P5.0 results](docs/rsnn_performance_p5_memory_protocol.md) · [P5a protocol](docs/rsnn_performance_p5a_protocol.md) |
+| Optimization candidates and accepted memory attribution | [P5 plan](docs/rsnn_performance_p5_plan.md) · [P5.0 results](docs/rsnn_performance_p5_memory_protocol.md) · [P5a protocol](docs/rsnn_performance_p5a_protocol.md) · [P5a/P5b evidence](docs/rsnn_performance_p5ab_evidence_audit.md) · [P5c protocol](docs/rsnn_performance_p5c_protocol.md) |
 | Future current-state-only / online e-prop research | [Streaming e-prop proposal](docs/rsnn_streaming_eprop_research.md) |
 | Reproduce the initial local reference pilot (W0–W2) | [Resource-efficient execution protocol](docs/rsnn_performance_p4_execution.md) |
 | Implementation and operational guidance | [Developer guide](docs/DEVELOPER_GUIDE.md) |

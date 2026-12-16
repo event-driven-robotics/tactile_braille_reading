@@ -1,5 +1,19 @@
 # Braille Letter Reading with RSNNs
 
+## RSNN scientific reference and research status
+
+On `research/rsnn-performance`, P3 scientific corrections are complete (33/33 decisions accepted, 1,636 regression tests passed at `e49821c`). P4 defines the corrected eager PyTorch R1 reference; R1 is not yet approved and performance optimization has not begun.
+
+| Read this for… | Documentation |
+|---|---|
+| What changed, why, validation and evidence | [P3 closure and evidence index](docs/rsnn_performance_p3_closure.md) |
+| LIF equations, optional autapses and e-prop | [RSNN model conventions](docs/rsnn_model_conventions.md) |
+| Supported features, equivalence and benchmark methodology | [P4 reference proposal](docs/rsnn_performance_p4_reference.md) |
+| Implementation and operational guidance | [Developer guide](docs/DEVELOPER_GUIDE.md) |
+| Full decision history and project gates | [Correction register](docs/rsnn_performance_p3_correction_register.md) · [Research roadmap](docs/rsnn_performance_plan.md) |
+
+Raw validation evidence remains in the local results hierarchy; Git records checksums, scripts and scientific assessments. Historical runs are not silently reinterpreted under the corrected contracts.
+
 You can find the Frontiers publication "Braille letter reading: A benchmark for spatio-temporal pattern recognition on neuromorphic hardware" [here](https://www.frontiersin.org/articles/10.3389/fnins.2022.951164/full).
 
 Primary entry point:
@@ -233,7 +247,7 @@ command line. Defaults below reflect `scripts/braille_reading_rsnn.py`.
 | `--debug` | off | Enables detailed diagnostics and sets `--log_level DEBUG`. |
 | `--log_level {DEBUG,INFO,WARNING,ERROR}` | `INFO` | Console and file logging verbosity. |
 | `--seed <int>` | unset | Fix NumPy/PyTorch/random hash seeds for reproducibility. |
-| `--dtype {float32,float64}` | `float32` | FP32 standard; explicit FP64 scientific verification. Native FP16 and mixed precision are not certified. |
+| `--dtype {float32,float64}` | `float32` | FP32 standard; explicit FP64 scientific verification. Native FP16/BF16 and autocast are rejected by the current contract; mixed precision requires separate validation. |
 | `--epochs <int>` | `50` | Number of training epochs. |
 | `--repetitions <int>` | `1` | Number of independent repeated training runs. |
 | `--batch_size <int>` | `128` | Training and evaluation batch size. |
@@ -423,13 +437,13 @@ python scripts/braille_reading_rsnn.py \
   --inference-only
 ```
 
-Restoration behavior (D08/D28/D29 research candidate):
+Restoration behavior (D08/D28/D29/D32, accepted):
 - Runtime defaults are loaded from `results/<run_id>/experiment_parameters.json`.
 - Checkpoints contain master tensors and verified scientific/data/split metadata; legacy layer-object checkpoints are rejected by normal loading.
 - Multiple checkpoints require an explicit `--resume-model-name`; no newest-file guess.
 - Explicit runtime overrides are allowed, but incompatible scientific settings, dtype, source data, maps or split are rejected. The selected source split is reused to avoid test leakage.
 - Warm start initializes a new optimizer and RNG schedule. Inference restores the selected model only. Exact training continuation is not implemented.
-- See [the persistence protocol](docs/rsnn_performance_p3_checkpoint_protocol.md) for the narrow explicit trusted legacy migration and validation status.
+- Selected-model schema v2 includes explicit autapse topology; v1 is supported only with autapses disabled. See [the persistence protocol](docs/rsnn_performance_p3_checkpoint_protocol.md) and [model conventions](docs/rsnn_model_conventions.md) for the narrow explicit trusted legacy migration and acceptance scope.
 
 Accepted aliases:
 - `--resume-training` and `--resume_training` for `--resume-run-id`
@@ -474,13 +488,12 @@ tie expectation from discrete predictions. Predictions, labels and
 The trace `.npz` files include `record_mode` metadata and spike/membrane traces
 for later analysis.
 
-### Multiclass training diagnostics (schema v4)
+### Multiclass training diagnostics (schema v5)
 
 Loss histories: `loss_train` (total), `loss_train_classification` (NLL),
 `loss_train_reg_spikes` and `loss_train_reg_neurons` (weighted terms),
 `reg_train_spikes_raw` and `reg_train_neurons_raw` (unweighted terms), and
-`loss_validation_classification`. Training optimization losses retain the
-mean of batch means; validation is sample-weighted. E-prop reports its
+`loss_validation_classification`. Reported epoch training losses are sample-size-weighted means of actual batch objectives; validation is sample-weighted. The optimized per-batch objective is unchanged. The legacy unweighted batch-mean fields remain available for historical comparisons. Batch-dependent regularizers are not recomputed as a dataset-wide objective. E-prop reports its
 existing monitoring NLL, not its manual gradient objective; weighted
 regularization terms are zero and unweighted terms are not applicable.
 
@@ -534,8 +547,8 @@ saved even with `--save_artifacts_for none`. Historical artifacts without
 these fields must not be interpreted as using the normalized L2 objective.
 Schema v2 results used the normalized L2 objective but the old training
 accuracy aggregation; schema v3 records `full_training_set_at_epoch_end`.
-Schema v4 records `online_sample_mean_expected_accuracy` and the separate
-fixed-weight evaluation cadence. Compare training accuracy curves only
+Schema v4 introduced `online_sample_mean_expected_accuracy` and the separate
+fixed-weight evaluation cadence. Schema v5 retains these and changes reported epoch loss aggregation to sample-weighted batch objectives, with legacy means explicitly preserved. Compare training accuracy curves only
 when aggregation semantics match.
 
 ## Controlled multiclass experiment
@@ -806,13 +819,13 @@ silence, gradient flow and loss decomposition cannot be established from
 the saved accuracy and total loss histories alone.
 
 
-### Research branch D26/D30/D31 artifact semantics (candidate)
+### Research branch D26/D30/D31 artifact semantics (accepted)
 
 See [the final P3 monitoring protocol](docs/rsnn_performance_p3_monitoring_protocol.md). `best_model_connectivity_*.npz` distinguishes master, unmasked quantized, physically active and mask arrays; deployment must use active matrices plus masks, not the historical `best_model_weights_*.npz` codebook export. New trace schema v2 stores same-forward scores/predictions and explicitly distinguishes readout probabilities from emitted spikes. Trace evaluation has a distinct realization ID from summary metrics. E-prop readout cannot be exported as circuit spikes. Epoch training losses are sample-size-weighted batch objectives, not a change to the optimized loss; legacy unweighted means retained. Validation evidence stays under `results/rsnn_performance/p3/monitoring/`.
 
 
 ### RSNN dynamics and optional autapses (D32/D33)
 
-Recurrent self-connections are disabled by default. To enable trainable, one-timestep-delayed autapses, pass `--allow-autapses` to either training entrypoint; `--no-allow-autapses` explicitly restores the default. The opt-in local e-prop variant includes the effective recurrent diagonal in the eligibility Jacobian, and therefore uses receiver-specific traces even where the original factorization was applicable. Checkpoint and connectivity schema v2 record topology; v1 denotes disabled autapses. The implementation is pending D32 validation.
+Recurrent self-connections are disabled by default. To enable trainable, one-timestep-delayed autapses, pass `--allow-autapses` to either training entrypoint; `--no-allow-autapses` explicitly restores the default. The opt-in local e-prop variant includes the effective recurrent diagonal in the eligibility Jacobian, and therefore uses receiver-specific traces even where the original factorization was applicable. Checkpoint and connectivity schema v2 record topology; v1 denotes disabled autapses. D32 was accepted after 275 dedicated and 1,636 full regression tests; default-off matched comparisons were exact. Real-data learning benefits and hardware equivalence are not certified.
 
 The existing LIF operation ordering is retained: leak the previous post-reset membrane, add the current-step synaptic contribution, clamp if configured, threshold with refractory gating, and reset. The recorded membrane is pre-reset. Continuous-time leakage and current integration are simultaneous; the discrete recurrence follows our weighted spike-contribution convention. No new leak-order option is introduced. See [RSNN model conventions](docs/rsnn_model_conventions.md) for derivations, biological motivation, references, limitations and the validation command.

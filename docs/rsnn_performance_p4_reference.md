@@ -1,6 +1,6 @@
-# P4 — Corrected R1 scientific reference specification (approved scope; R1 pending)
+# P4 — Corrected R1 scientific reference specification (approved and frozen)
 
-2026-12-16 | P3 closed, 33/33 decisions accepted. User approved P4 specification, exact-first policy and staged methodology on 2026-12-16; reference promotion is a separate explicit user decision. The [compact local W0–W2 execution protocol](rsnn_performance_p4_execution.md) implements the authorized initial budget. **No approved R1 yet.** The immutable candidate is the clean, validated commit `e49821cb75b5a862a5d229a7efc80fb40e5a36eb`, not the moving research branch tip. L0 remains `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`, historical and known to contain defects. [P3 closure and evidence index](rsnn_performance_p3_closure.md) and [decision register](rsnn_performance_p3_correction_register.md) are normative for accepted changes. The model-conventions document supplies the D32/D33 derivations. This proposal is a contract for comparisons, not a new model or optimizer implementation.
+2026-12-16 | P3 closed, 33/33 decisions accepted. User approved P4 specification, exact-first policy and staged methodology on 2026-12-16; reference promotion is a separate explicit user decision. The [compact local W0–W2 execution protocol](rsnn_performance_p4_execution.md) implements the authorized initial budget. **R1 formally approved and frozen 2026-12-16; P4 closed.** See [accepted baseline and registry](rsnn_performance_p4_results.md). The immutable reference is the clean, validated commit `e49821cb75b5a862a5d229a7efc80fb40e5a36eb`, not the moving research branch tip. L0 remains `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`, historical and known to contain defects. [P3 closure and evidence index](rsnn_performance_p3_closure.md) and [decision register](rsnn_performance_p3_correction_register.md) are normative for accepted changes. The model-conventions document supplies the D32/D33 derivations. This proposal is a contract for comparisons, not a new model or optimizer implementation.
 
 ## 1. Reference identity and scope
 
@@ -110,9 +110,9 @@ The initial W0–W2 runner implements the manifest, environment, regression, cor
 - [x] P3 acceptance recorded, final candidate SHA identified, evidence catalog consolidated.
 - [x] Draft reference capabilities, invariants, proposed comparison gates, benchmark workloads and measurement protocol.
 - [x] User approved specification, exact-first policy and initial local W0–W2; explicitly requested resource efficiency. W3–W6 execution remains deferred.
-- [x] Implement initial pinned W0–W2 replay/measurement harness, explicit workload manifest and local report tooling without changing model code. Runtime validation pending; independent numerical oracles remain W0. Future candidate comparison tooling follows only when needed.
-- [ ] Capture fresh approved-scope R1 candidate baseline and validation evidence on local machine; resolve failures or scope limitations transparently. Existing P3 evidence supports scientific scope, not final baseline timings.
-- [ ] Review baseline and explicitly approve R1 source, specification, evidence and comparison gates; then record immutable reference in registry (tag only with approval).
-- [ ] Authorize P5 isolated low-risk optimizations; P6/P7 remain later gates.
+- [x] Implement initial pinned W0–W2 replay/measurement harness, explicit workload manifest and local report tooling without changing model code. Runtime validation complete; independent numerical oracles remain W0. Future candidate comparison tooling follows only when needed.
+- [x] W0–W2 completed and accepted with documented caveats; 1636 passing tests, 28 exact captured replays, 32 exact W2 final-state comparisons.
+- [x] User approved and froze R1 source, specification, evidence and comparison gates. Registry pins full SHA; no tag creation capability in connector.
+- [ ] Review [P5 plan](rsnn_performance_p5_plan.md); authorize individual changes separately. P6/P7 remain gated.
 
 No performance optimization, dependency change, remote job, real-data access, benchmark execution or reference tag performed during harness preparation. No HPO or early-stopping redesign. No claim that all unsupported or untested configurations are resolved.

@@ -391,6 +391,8 @@ def load_selected_deployment(model_path: Path, suffix: str, *, trace_path=None):
     if trace_path is not None:
         with np.load(trace_path, allow_pickle=False) as archive:
             trace = json.loads(archive["metadata_json"].item())
+        if type(trace.get("allow_autapses", False)) is not bool or trace.get("allow_autapses", False) != metadata.get("allow_autapses", False):
+            raise ValueError("Trace/connectivity topology mismatch")
         for key in ("repetition", "dataset_identifier", "preprocessing_identifier", "split_fingerprint", "master_sha256"):
             if trace[key] != metadata[key]:
                 raise ValueError(f"Trace/connectivity identity mismatch: {key}")

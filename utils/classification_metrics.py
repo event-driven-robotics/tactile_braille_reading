@@ -157,7 +157,7 @@ def runtime_metadata(params):
             "linear_decay", "lower_bound", "eprop", "eprop_mode", "nb_hidden",
             "delayed_output", "eprop_delayed_output", "eligibility_variant", "effective_supervision_steps",
             "batch_size", "learning_rate", "epochs", "run_id", "data_steps", "weight_telemetry",
-            "numerical_integrity_policy", "dtype")
+            "numerical_integrity_policy", "dtype", "allow_autapses")
     result = {key: params[key] for key in keys if params.get(key) is not None}
     if params.get("dtype_torch") is not None:
         result["realized_dtype"] = str(params["dtype_torch"])
@@ -183,7 +183,7 @@ def history_metadata(params, history, selection_history):
         "training_loss_aggregation": "sample_weighted_batch_objective_mean",
         "classification_loss_aggregation": "sample_mean",
         "regularizer_aggregation": "sample_weighted_mean_of_batch_regularizers_not_dataset_objective",
-        "weight_telemetry_version": "v2_unmasked_legacy_and_active_off_diagonal",
+        "weight_telemetry_version": "v3_unmasked_legacy_and_topology_eligible",
         "training_accuracy_aggregation": "online_sample_mean_expected_accuracy",
         "train_eval_interval": int(params.get("train_eval_interval", 1)),
         "validation_loss_aggregation": "sample_mean",
@@ -266,7 +266,7 @@ def epoch_jsonl_writer(path, params, repetition, seed=None):
         "training_loss_aggregation": "sample_weighted_batch_objective_mean",
         "classification_loss_aggregation": "sample_mean",
         "regularizer_aggregation": "sample_weighted_mean_of_batch_regularizers_not_dataset_objective",
-        "weight_telemetry_version": "v2_unmasked_legacy_and_active_off_diagonal",
+        "weight_telemetry_version": "v3_unmasked_legacy_and_topology_eligible",
         "training_accuracy_aggregation": "online_sample_mean_expected_accuracy",
         "class_labels": list(params.get("letters", [])),
         "evaluation_metric": params.get("evaluation_metric", "legacy_accuracy"),

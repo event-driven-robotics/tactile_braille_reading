@@ -59,6 +59,8 @@ def load_spike_records(npz_path: Path, *, layers=("output_layer", "hidden_layer"
     """Read emitted spikes only; legacy semantics require a verified declaration."""
     if not layers or len(set(layers)) != len(layers) or not set(layers) <= {"output_layer","hidden_layer"}:
         raise ValueError("Invalid circuit layer selection")
+    if any(Path(npz_path).parent.glob("failed_rep_*.json")):
+        raise ValueError("Source run has failure markers")
     with np.load(npz_path, allow_pickle=False) as data:
         if "trace_schema_version" in data.files:
             if data["trace_schema_version"].item() != 2:
@@ -71,8 +73,16 @@ def load_spike_records(npz_path: Path, *, layers=("output_layer", "hidden_layer"
                 raise ValueError("Contradictory readout fields")
             if ("prob_rec_readout_test" in data.files) != (kind == "probability"):
                 raise ValueError("Contradictory probability fields")
+        elif "legacy_trace_schema_version" in data.files:
+            if data["legacy_trace_schema_version"].item()!=1 or data["legacy_same_forward_verified"].item():
+                raise ValueError("Invalid legacy trace migration metadata")
+            kind = data["legacy_readout_kind"].item()
+            if legacy_readout_kind is not None and legacy_readout_kind != kind:
+                raise ValueError("Contradictory legacy readout declaration")
         else:
             kind = legacy_readout_kind
+        if "eprop" in data.files and kind is not None and bool(data["eprop"].item()) != (kind=="probability"):
+            raise ValueError("Readout declaration contradicts source metadata")
         if kind not in ("spikes", "probability"):
             raise ValueError("Unknown legacy readout semantics: explicit verified declaration required")
         if "output_layer" in layers and kind != "spikes":
@@ -92,6 +102,9 @@ def trace_address_maps(npz_path, selected, *, legacy_readout_kind=None):
         if "trace_schema_version" in data.files:
             meta = json.loads(data["metadata_json"].item())
             output_size = len(meta["preprocessing"]["class_map"])
+        elif "legacy_trace_schema_version" in data.files:
+            key = "prob_rec_readout_test" if data["legacy_readout_kind"].item()=="probability" else "spk_rec_readout_test"
+            output_size = data[key].shape[2]
         else:
             if legacy_readout_kind not in ("spikes","probability"):
                 raise ValueError("Legacy readout semantics must be declared")
@@ -241,7 +254,6 @@ def write_circuit_spike_file(
     - Emits spike events at the same timestamp with delta `0.0`.
     - Writes UTF-8 text and ensures destination directory exists.
     """
-    _binary_spikes(layer_spk)
     n_samples = layer_spk.shape[0]
     n_steps = layer_spk.shape[1]
     t_clock = float(header_timing["t_clock"])
@@ -250,6 +262,7 @@ def write_circuit_spike_file(
         raise IndexError(
             f"sample_idx={sample_idx} out of range [0, {n_samples - 1}]")
 
+    _binary_spikes(layer_spk[sample_idx:sample_idx+1])
     tab2 = "\t\t"
     lines = [
         f"NAME{tab2}{name_value}",
@@ -317,6 +330,7 @@ def write_npwhere_debug_file(
         raise IndexError(
             f"sample_idx={sample_idx} out of range [0, {n_samples - 1}]")
 
+    _binary_spikes(layer_spk[sample_idx:sample_idx+1])
     spk = layer_spk[sample_idx]
     time_indices, channel_indices = np.where(spk > 0)
 

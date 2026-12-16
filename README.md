@@ -809,3 +809,10 @@ the saved accuracy and total loss histories alone.
 ### Research branch D26/D30/D31 artifact semantics (candidate)
 
 See [the final P3 monitoring protocol](docs/rsnn_performance_p3_monitoring_protocol.md). `best_model_connectivity_*.npz` distinguishes master, unmasked quantized, physically active and mask arrays; deployment must use active matrices plus masks, not the historical `best_model_weights_*.npz` codebook export. New trace schema v2 stores same-forward scores/predictions and explicitly distinguishes readout probabilities from emitted spikes. Trace evaluation has a distinct realization ID from summary metrics. E-prop readout cannot be exported as circuit spikes. Epoch training losses are sample-size-weighted batch objectives, not a change to the optimized loss; legacy unweighted means retained. Validation evidence stays under `results/rsnn_performance/p3/monitoring/`.
+
+
+### RSNN dynamics and optional autapses (D32/D33)
+
+Recurrent self-connections are disabled by default. To enable trainable, one-timestep-delayed autapses, pass `--allow-autapses` to either training entrypoint; `--no-allow-autapses` explicitly restores the default. The opt-in local e-prop variant includes the effective recurrent diagonal in the eligibility Jacobian, and therefore uses receiver-specific traces even where the original factorization was applicable. Checkpoint and connectivity schema v2 record topology; v1 denotes disabled autapses. The implementation is pending D32 validation.
+
+The existing LIF operation ordering is retained: leak the previous post-reset membrane, add the current-step synaptic contribution, clamp if configured, threshold with refractory gating, and reset. The recorded membrane is pre-reset. Continuous-time leakage and current integration are simultaneous; the discrete recurrence follows our weighted spike-contribution convention. No new leak-order option is introduced. See [RSNN model conventions](docs/rsnn_model_conventions.md) for derivations, biological motivation, references, limitations and the validation command.

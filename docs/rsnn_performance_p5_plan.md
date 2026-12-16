@@ -1,6 +1,6 @@
 # P5 — Resource-efficient eager optimization plan (review required)
 
-**Updated 2026-12-16: P5.0 and P5a accepted; P5b retention approved, scientific validation complete, final timing caveat review pending.** P4 closed; R1 frozen at `e49821cb75b5a862a5d229a7efc80fb40e5a36eb`. The user accepted P5.0 and authorized isolated P5a implementation and scoped local screening. P5b–e, streaming e-prop, remote jobs, precision/dependency change, merge and P6/P7 remain gated. [R1 baseline and closure](rsnn_performance_p4_results.md) and [scientific contract](rsnn_performance_p4_reference.md) are binding. Preserve all D01–D33 rules and default options.
+**Updated 2026-12-16: P5.0/P5a/P5b accepted; P5c candidate implemented, validation pending.** P4 closed; R1 frozen at `e49821cb75b5a862a5d229a7efc80fb40e5a36eb`. The user accepted P5.0 and authorized isolated P5a implementation and scoped local screening. P5b–e, streaming e-prop, remote jobs, precision/dependency change, merge and P6/P7 remain gated. [R1 baseline and closure](rsnn_performance_p4_results.md) and [scientific contract](rsnn_performance_p4_reference.md) are binding. Preserve all D01–D33 rules and default options.
 
 ## Objective and evidence
 
@@ -38,4 +38,4 @@ The user approved the resource-efficient screening methodology on 2026-12-16; th
 
 New measurements (when authorized) go to unique permanent `results/rsnn_performance/p5/<candidate>/run_*/` directories; preserve raw logs, source and environment manifests, correctness diffs, phase memory, timing samples, report, exit status, ZIP and SHA256. No overwrites of P4/P3, raw real data in archives, dependency changes, or remote jobs. Commit harnesses, specifications and summarized evidence. The original R1 data remains immutable.
 
-**Current gate:** P5a acceptance upheld. P5b retained by user decision for code simplicity, five targeted and 1717 full tests passed and exact three-revision replay verified. CUDA screen NO_CLEAR_BENEFIT; both CPU controls remain INCONCLUSIVE_EXTEND_TARGETED. Recommend final closure as simplification with residual performance uncertainty; no repeated short timing campaign. P5c authorized subject to predecessor caveat review, P5d–e queued and separately gated. See [independent P5a/P5b evidence audit](rsnn_performance_p5ab_evidence_audit.md). Historical prospective design above remains as record, not the current gate.
+**Current gate:** P5b latest CPU confirmation and W0 passed; earlier noisy sessions preserved. See [evidence audit](rsnn_performance_p5ab_evidence_audit.md). Execute [P5c screen](rsnn_performance_p5c_protocol.md) before further work. P5d–e and streaming separately gated.

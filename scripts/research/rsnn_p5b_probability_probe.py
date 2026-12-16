@@ -42,8 +42,11 @@ def main():
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--repeats",type=int,choices=(3,5),default=3)
     parser.add_argument("--cpu-confirm",action="store_true")
+    parser.add_argument("--block-size",type=int,choices=(1,5),default=1)
     parser.add_argument("--screen-report",type=Path)
     args=parser.parse_args()
+    if args.block_size != 1 and not args.cpu_confirm:
+        parser.error("Block timing is CPU confirmation only")
     args.output=args.output.resolve()
     if args.output.exists(): raise FileExistsError(args.output)
     report=dict(status="RUNNING",source=source(),W1={},W2={})
@@ -108,15 +111,22 @@ def main():
                         order=("p5a","candidate") if i%2==0 else ("candidate","p5a")
                         pair=dict(index=i+1,order=order)
                         for k in order:
-                            result=ws[k].run(f"{mode}_pair{i+1}",c,capture=False,real=True)
-                            a.exact(diag[k],result,capture=False)
-                            rr=result["result"]
-                            pair["r1" if k=="p5a" else k]=dict(seconds=rr["wall_seconds"],memory=rr["memory_after"])
+                            samples=[]
+                            for j in range(args.block_size):
+                                result=ws[k].run(f"{mode}_pair{i+1}_update{j+1}",c,capture=False,real=True)
+                                a.exact(diag[k],result,capture=False)
+                                rr=result["result"]
+                                samples.append(dict(seconds=rr["wall_seconds"],memory=rr["memory_after"]))
+                            memory={key:max(sample["memory"][key] for sample in samples)
+                                    for key in samples[0]["memory"]
+                                    if isinstance(samples[0]["memory"][key],(int,float))}
+                            pair["r1" if k=="p5a" else k]=dict(seconds=sum(x["seconds"] for x in samples),memory=memory,samples=samples)
                         row["pairs"].append(pair)
                         p4.save(args.output,report)
                     summary=a.stats(row["pairs"])
                     # Historical stats helper calls its baseline r1; here it is P5a.
                     row["summary"]=summary
+                    row["block_size"]=args.block_size
                     row["baseline"]="p5a"
                     peaks=summary["peak_allocated"]
                     row["memory_reduction"]=1-peaks["candidate"]/peaks["r1"] if peaks["r1"] else None

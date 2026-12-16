@@ -159,6 +159,9 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *, forward_diagnos
     """
     return_syn = params.get("return_extended_recs", False)
     rec_layer, ff_layer = layers
+    allow_autapses = params.get('allow_autapses', False)
+    if type(allow_autapses) is not bool or allow_autapses != getattr(rec_layer, 'allow_autapses', False):
+        raise ValueError('Configured autapse policy contradicts recurrent layer')
     if inputs.dtype != params.get('dtype_torch', inputs.dtype):
         raise ValueError('Input dtype contradicts configured precision')
     if inputs.ndim != 3 or min(inputs.shape) <= 0 or inputs.shape[1] != params['data_steps']:

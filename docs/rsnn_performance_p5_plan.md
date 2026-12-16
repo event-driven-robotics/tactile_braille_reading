@@ -1,6 +1,6 @@
 # P5 — Resource-efficient eager optimization plan (review required)
 
-**Updated 2026-12-16: P5.0–P5e.1 accepted; P5e.2 diagnostic passed and retention approved conditional on clean memory confirmation and W0.** R1 frozen at `e49821cb75b5a862a5d229a7efc80fb40e5a36eb`. User approved final clean two-batch pair and conditional 1935 tests only; cumulative comparison, naming audit, streaming, remote jobs, precision/dependency change, merge and P6/P7 remain gated. [R1 contract](rsnn_performance_p4_reference.md) remains binding.
+**Updated 2026-12-16: P5.0–P5e.2 individually accepted within documented scope; cumulative assessment pending approval.** R1 frozen at `e49821cb75b5a862a5d229a7efc80fb40e5a36eb`. P5e.2 final clean memory gate and 1935 tests passed; [closure](rsnn_performance_p5e2_protocol.md). Cumulative comparison, naming audit, streaming, remote jobs, precision/dependency change, merge and P6/P7 remain gated. [R1 contract](rsnn_performance_p4_reference.md) remains binding.
 
 ## Objective and evidence
 
@@ -38,7 +38,7 @@ The user approved the resource-efficient screening methodology on 2026-12-16; th
 
 New measurements (when authorized) go to unique permanent `results/rsnn_performance/p5/<candidate>/run_*/` directories; preserve raw logs, source and environment manifests, correctness diffs, phase memory, timing samples, report, exit status, ZIP and SHA256. No overwrites of P4/P3, raw real data in archives, dependency changes, or remote jobs. Commit harnesses, specifications and summarized evidence. The original R1 data remains immutable.
 
-**Current gate:** execute [P5e.2 final validation](rsnn_performance_p5e2_protocol.md), no extra timing campaign. Review results before closure.
+**Current gate:** P5e.2 accepted; review and approve a bounded cumulative comparison against R1, preserving all individual caveats. No further individual P5e.2 runs.
 
 
 ### P5d preliminary review — historical design, now authorized

@@ -208,3 +208,8 @@ P5b latest CPU confirmation and 1717 full tests passed; earlier inconclusive CPU
 
 
 P5c closure: bounded CPU confirmation passed (0.10% paired reduction, stable ranges), 1717/1717 tests, exact raw replay. Retain as simplification, not acceleration; original inconclusive CUDA screen preserved. [Final evidence](rsnn_performance_p5c_protocol.md). No repeat runs needed. P5d design review only pending approval.
+
+
+## P5d current gate
+
+P5d is authorized and implemented, validation pending. Ordinary no-history paths no longer stack unused synaptic histories, with equivalent final finite checks; requested histories and BPTT dependencies preserved. Run `bash scripts/research/run_rsnn_p5d_history_validation.sh --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl`. See [P5d protocol](rsnn_performance_p5d_protocol.md) for fault injection, independent R1/P5c/P5d comparisons, paired memory criteria and permanent evidence. No P5e until review and approval.

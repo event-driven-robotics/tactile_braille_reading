@@ -59,14 +59,16 @@ def scientific_source(value):
     return {k:v for k,v in value.items() if k!="head"}
 
 def w1_cases():
-    # Full existing matrix, plus the same 14 configurations without the
-    # optional synaptic history. Both return contracts are exact-first.
+    # All 14 affected no-history cases. Six representative explicitly
+    # requested history cases check the unchanged recording path.
     rows=p4.cases_w1()
-    return rows | {k+"_no_history":dict(c,extended=False) for k,c in rows.items()}
+    requested={k:c for k,c in rows.items() if k.endswith("_float32") or
+               k in ("linear_binary_filtered","exponential_unquantized_filtered")}
+    return requested | {k+"_no_history":dict(c,extended=False) for k,c in rows.items()}
 
 def verify_targeted(folder):
     counts=a.junit_counts(folder/"targeted.xml")
-    if counts["tests"]!=104 or any(counts[k] for k in ("failures","errors","skipped")):
+    if counts["tests"]!=116 or any(counts[k] for k in ("failures","errors","skipped")):
         raise AssertionError("Targeted oracle suite incomplete: "+str(counts))
     return counts
 
@@ -114,6 +116,8 @@ def main():
             report["screen_report_sha256"]=p4.file_hash(args.screen_report)
             if args.mode is None:
                 args.mode=max(previous["W2"],key=lambda k:previous["W2"][k]["memory_reduction"])
+            if args.mode not in previous["W2"]:
+                raise ValueError("CPU mode must match a reviewed CUDA screen arm")
         else:
             report["targeted_tests"]=verify_targeted(args.output.parent)
         p4.load_modules()
@@ -199,6 +203,7 @@ def main():
                     row["memory_qualifies"]=bool(row["memory_reduction"] is not None and row["memory_reduction"]>=.05 and sum(x>=.05 for x in row["memory_pair_reductions"])>=((2*len(row["pairs"])+2)//3))
                     p4.save(args.output,report)
             end={role:{path:p4.file_hash(root/path) for path in PRODUCTION} for role,root in roots.items()}
+            report["exported_production_sha256_end"]=end
             p4.require_exact(report["exported_production_sha256"],end)
         report["source_end"]=source()
         report["environment_end"]=p4.environment()
@@ -207,7 +212,7 @@ def main():
         report["status"]="COMPLETE"
         rows=list(report["W2"].values())
         report["disposition"]=("INCONCLUSIVE_EXTEND_TARGETED" if any(r["summary"]["noisy"] for r in rows)
-            else "REVIEW_REGRESSION" if any(r["summary"]["material_runtime_regression"] for r in rows)
+            else "REVIEW_REGRESSION" if any(r["summary"]["material_runtime_regression"] or (r["memory_reduction"] is not None and r["memory_reduction"]<-.05) for r in rows)
             else "CONFIRMATION_READY_FOR_REVIEW" if args.cpu_confirm
             else "PROMISING" if any(r["memory_qualifies"] for r in rows)
             else "NO_CLEAR_BENEFIT")

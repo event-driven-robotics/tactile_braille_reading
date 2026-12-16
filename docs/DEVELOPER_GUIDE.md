@@ -2,7 +2,7 @@
 
 ## Research branch status and reading guide
 
-P3 is closed (33/33 scientific decisions accepted). Start with [P3 closure and evidence index](rsnn_performance_p3_closure.md), [model conventions](rsnn_model_conventions.md), and [P4 reference proposal](rsnn_performance_p4_reference.md). The [roadmap](rsnn_performance_plan.md) and [decision register](rsnn_performance_p3_correction_register.md) provide the chronological record. The final validated implementation is e49821c; R1 is proposed, not yet approved. P5 optimization remains gated. Older work-package descriptions below retain their historical context.
+P3 is closed (33/33 scientific decisions accepted). Start with [P3 closure and evidence index](rsnn_performance_p3_closure.md), [model conventions](rsnn_model_conventions.md), and [P4 reference specification](rsnn_performance_p4_reference.md) and [local pilot execution](rsnn_performance_p4_execution.md). The [roadmap](rsnn_performance_plan.md) and [decision register](rsnn_performance_p3_correction_register.md) provide the chronological record. The final validated implementation is e49821c; P4 specification is approved, the pinned W0–W2 harness is ready for local validation, and R1 is not yet approved. P5 optimization remains gated. Older work-package descriptions below retain their historical context.
 
 This guide captures operational details for contributors maintaining and extending the RSNN training pipeline.
 
@@ -185,3 +185,8 @@ See [final P3 protocol](rsnn_performance_p3_monitoring_protocol.md). Versioned m
 ## Optional autapses and LIF ordering (D32/D33)
 
 See [model conventions](rsnn_model_conventions.md) for exact equations and references. D26/D30/D31 local validation completed at fe6265f (107/1361 tests, all matched and production probes passed), accepted 2026-12-16. D32 default-off BooleanOptionalAction `--allow-autapses` / `--no-allow-autapses` is available in both entrypoints. With enabled autapses, use the extended receiver-specific local e-prop Jacobian including quantized self-weight and previous surrogate; original no-autapse factorization preserved. v1 checkpoints only restore disabled topology; v2 includes explicit flag. Connectivity, trace and telemetry follow actual topology. D33 retains existing equations. Validation command: `bash scripts/research/run_rsnn_p3_autapse_validation.sh`. Evidence is permanent under results/rsnn_performance/p3/autapses. D32 accepted after 275 dedicated and 1636 full tests, eight exact default-off matched comparisons and sixteen production probes. D33 approved unchanged. No R1 yet.
+
+
+## P4 local reference pilot
+
+Run `bash scripts/research/run_rsnn_p4_reference_validation.sh --trusted-encoded data/100Hz/mechanoreceptor_encoded.pkl` from the research branch. See [execution protocol](rsnn_performance_p4_execution.md) for staged/device/case selection, exact-first gates, three-repeat initial W2 budget and selective follow-up. Scientific source e49821c must be unchanged. All evidence, including failures, stays in unique local results/rsnn_performance/p4/reference/run_* directories; no real held-out access or new production implementation. Review pilot before R1 promotion or larger workloads.

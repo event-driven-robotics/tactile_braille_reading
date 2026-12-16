@@ -41,12 +41,23 @@ def main():
     parser.add_argument("--trusted-encoded",type=Path,required=True)
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--repeats",type=int,choices=(3,5),default=3)
+    parser.add_argument("--cpu-confirm",action="store_true")
+    parser.add_argument("--screen-report",type=Path)
     args=parser.parse_args()
     args.output=args.output.resolve()
     if args.output.exists(): raise FileExistsError(args.output)
     report=dict(status="RUNNING",source=source(),W1={},W2={})
     p4.save(args.output,report)
     try:
+        if args.cpu_confirm:
+            if not args.screen_report: raise ValueError("Retained screen required")
+            previous=json.loads(args.screen_report.read_text())
+            if previous["status"]!="COMPLETE" or previous["disposition"]!="NO_CLEAR_BENEFIT" or previous["source"]["candidate"]!=CANDIDATE:
+                raise ValueError("Unexpected screen identity or disposition")
+            if set(previous["W1"])!={"cpu","cuda:0"} or any(len(rows)!=14 or not all(row["exact"] for row in rows.values()) for rows in previous["W1"].values()):
+                raise ValueError("Incomplete screen scientific evidence")
+            a.require_junit(args.screen_report.parent/"targeted.xml",5)
+            report["screen_report_sha256"]=p4.file_hash(args.screen_report)
         p4.load_modules()
         p4.configure()
         report["environment"]=p4.environment()
@@ -72,7 +83,7 @@ def main():
                     p4.require_exact(a.stable_environment(first.info["environment"]),
                                      a.stable_environment(w.info["environment"]))
                 return result
-            for device in ("cpu","cuda:0"):
+            for device in (() if args.cpu_confirm else ("cpu","cuda:0")):
                 rows=report["W1"][device]={}
                 with ExitStack() as stack:
                     ws=workers(stack,roots,device,args.output.parent/"correctness"/device.replace(":",""),None)
@@ -86,8 +97,8 @@ def main():
             p4.torch.save(data,fixture)
             del data
             with ExitStack() as stack:
-                ws=workers(stack,("p5a","candidate"),"cuda:0",args.output.parent/"timings",fixture)
-                for mode in ("bellec","frenkel"):
+                ws=workers(stack,("p5a","candidate"),("cpu" if args.cpu_confirm else "cuda:0"),args.output.parent/"timings",fixture)
+                for mode in (("frenkel",) if args.cpu_confirm else ("bellec","frenkel")):
                     c=p4.cases_w2()[mode]
                     diag={k:w.run(mode+"_diagnostic",c,capture=True,real=True) for k,w in ws.items()}
                     a.exact(diag["p5a"],diag["candidate"],capture=True)
@@ -116,6 +127,7 @@ def main():
         rows=list(report["W2"].values())
         report["disposition"]=("INCONCLUSIVE_EXTEND_TARGETED" if any(r["summary"]["noisy"] for r in rows)
             else "REVIEW_REGRESSION" if any(r["summary"]["material_runtime_regression"] for r in rows)
+            else "CONFIRMATION_READY_FOR_REVIEW" if args.cpu_confirm
             else "PROMISING" if any(r["summary"]["qualifies"] or (r["memory_reduction"] or 0)>=.05 for r in rows)
             else "NO_CLEAR_BENEFIT")
     except BaseException:

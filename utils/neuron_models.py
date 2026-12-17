@@ -959,12 +959,12 @@ class recurrent_layer:
 
         recurrent_weights = self.rec_weights if rec_weights is None else rec_weights
         if not getattr(self, "allow_autapses", False):
-            rec_mask = 1.0 - torch.eye(
+            recurrent_connectivity_mask = 1.0 - torch.eye(
                 self.nb_neurons,
                 device=recurrent_weights.device,
                 dtype=recurrent_weights.dtype,
             )
-            recurrent_weights = recurrent_weights * rec_mask
+            recurrent_weights = recurrent_weights * recurrent_connectivity_mask
 
         # Compute recurrent layer activity
         for t in range(nb_steps):

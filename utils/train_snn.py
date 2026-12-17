@@ -1386,8 +1386,8 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
             filtered_hidden_spikes = kappa * filtered_hidden_spikes + current_hidden_spikes
         if trainable_families[0] or trainable_families[1]:
             theta = None if realized_threshold is None else realized_threshold[t]
-            ref = None if refractory_mask is None else refractory_mask[t]
-            psi = _eprop_spike_derivative(v[t],nominal,params,mode,ref,theta)
+            refractory_mask_t = None if refractory_mask is None else refractory_mask[t]
+            psi = _eprop_spike_derivative(v[t],nominal,params,mode,refractory_mask_t,theta)
             # P5c: the receiver-specific coefficient is shared by the input
             # and recurrent eligibility families at this timestep.
             if not factorized:

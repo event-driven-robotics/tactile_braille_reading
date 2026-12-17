@@ -581,19 +581,19 @@ class feedforward_layer:
 
             realized_threshold = _realized_spike_threshold(
                 self.spike_threshold, self.weight_variance)
-            mthr = membrane_drive - realized_threshold
+            threshold_relative_membrane = membrane_drive - realized_threshold
             if threshold_rec is not None:
-                threshold_rec.append(torch.as_tensor(realized_threshold, dtype=mthr.dtype,
+                threshold_rec.append(torch.as_tensor(realized_threshold, dtype=threshold_relative_membrane.dtype,
                                                      device="cpu").detach())
             # Use surrogate gradient for BPTT compatibility
             if self.eprop:
                 # For e-prop, use hard threshold (no gradient needed through spikes)
-                out = torch.zeros_like(mthr)
-                out[mthr > 0] = 1
+                out = torch.zeros_like(threshold_relative_membrane)
+                out[threshold_relative_membrane > 0] = 1
             else:
                 # For BPTT, use surrogate gradient with gamma parameter
                 out = cast(torch.Tensor, spike_fn(
-                    mthr, scale=self.gamma, threshold=0.0))
+                    threshold_relative_membrane, scale=self.gamma, threshold=0.0))
             if self.ref_per is not None and self.ref_per > 0:
                 refractory_mask = self.ref_per_tensor[:out.shape[0],
                                                       :out.shape[1]] > 0
@@ -618,7 +618,7 @@ class feedforward_layer:
 
             with torch.no_grad():
                 integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
-                                                    (unclamped_membrane_drive, mthr, next_post_reset_membrane)]).all())
+                                                    (unclamped_membrane_drive, threshold_relative_membrane, next_post_reset_membrane)]).all())
             mem_rec.append(membrane_drive)
             spk_rec.append(out)
             if syn_rec is not None:
@@ -992,19 +992,19 @@ class recurrent_layer:
 
             realized_threshold = _realized_spike_threshold(
                 self.spike_threshold, self.weight_variance)
-            mthr = membrane_drive - realized_threshold
+            threshold_relative_membrane = membrane_drive - realized_threshold
             if threshold_rec is not None:
-                threshold_rec.append(torch.as_tensor(realized_threshold, dtype=mthr.dtype,
+                threshold_rec.append(torch.as_tensor(realized_threshold, dtype=threshold_relative_membrane.dtype,
                                                      device="cpu").detach())
             # Use surrogate gradient for BPTT compatibility
             if self.eprop:
                 # For e-prop, use hard threshold (no gradient needed through spikes)
-                out = torch.zeros_like(mthr)
-                out[mthr > 0] = 1
+                out = torch.zeros_like(threshold_relative_membrane)
+                out[threshold_relative_membrane > 0] = 1
             else:
                 # For BPTT, use surrogate gradient with gamma parameter
                 out = cast(torch.Tensor, spike_fn(
-                    mthr, scale=self.gamma, threshold=0.0))
+                    threshold_relative_membrane, scale=self.gamma, threshold=0.0))
             if self.ref_per is not None and self.ref_per > 0:
                 refractory_mask = self.ref_per_tensor[:out.shape[0],
                                                       :out.shape[1]] > 0
@@ -1025,7 +1025,7 @@ class recurrent_layer:
 
             with torch.no_grad():
                 integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
-                                                    (unclamped_membrane_drive, mthr, next_post_reset_membrane)]).all())
+                                                    (unclamped_membrane_drive, threshold_relative_membrane, next_post_reset_membrane)]).all())
             mem_rec.append(membrane_drive)
             spk_rec.append(out)
             if syn_rec is not None:

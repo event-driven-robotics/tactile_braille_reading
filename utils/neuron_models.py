@@ -588,20 +588,20 @@ class feedforward_layer:
             # Use surrogate gradient for BPTT compatibility
             if self.eprop:
                 # For e-prop, use hard threshold (no gradient needed through spikes)
-                out = torch.zeros_like(threshold_relative_membrane)
-                out[threshold_relative_membrane > 0] = 1
+                spikes = torch.zeros_like(threshold_relative_membrane)
+                spikes[threshold_relative_membrane > 0] = 1
             else:
                 # For BPTT, use surrogate gradient with gamma parameter
-                out = cast(torch.Tensor, spike_fn(
+                spikes = cast(torch.Tensor, spike_fn(
                     threshold_relative_membrane, scale=self.gamma, threshold=0.0))
             if self.ref_per is not None and self.ref_per > 0:
-                refractory_mask = self.ref_per_tensor[:out.shape[0],
-                                                      :out.shape[1]] > 0
+                refractory_mask = self.ref_per_tensor[:spikes.shape[0],
+                                                      :spikes.shape[1]] > 0
             else:
-                refractory_mask = torch.zeros_like(out, dtype=torch.bool)
-            out = out.masked_fill(refractory_mask, 0.0)
+                refractory_mask = torch.zeros_like(spikes, dtype=torch.bool)
+            spikes = spikes.masked_fill(refractory_mask, 0.0)
 
-            rst = out.detach()
+            rst = spikes.detach()
 
             # Refractoriness suppresses spike emission but does not discard
             # synaptic input or freeze the membrane.  Biophysically, the
@@ -620,7 +620,7 @@ class feedforward_layer:
                 integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
                                                     (unclamped_membrane_drive, threshold_relative_membrane, next_post_reset_membrane)]).all())
             mem_rec.append(membrane_drive)
-            spk_rec.append(out)
+            spk_rec.append(spikes)
             if syn_rec is not None:
                 syn_rec.append(syn_drive)
             elif synaptic_finite_flags is not None:
@@ -940,7 +940,7 @@ class recurrent_layer:
                           device=self.device, dtype=self.dtype)
         post_reset_membrane = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
-        out = torch.zeros((input_activity.shape[0], self.nb_neurons),
+        spikes = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
 
         # always reset the refractory period counter at the beginning of a new forward pass
@@ -971,7 +971,7 @@ class recurrent_layer:
             # Integrate x[t] and the previously emitted z[t-1] into the
             # membrane recorded as v[t], then threshold v[t] to obtain z[t].
             h1 = input_activity[:, t] + \
-                torch.einsum("ab,bc->ac", (out, recurrent_weights.t()))
+                torch.einsum("ab,bc->ac", (spikes, recurrent_weights.t()))
             if self.use_synapse:
                 syn = self.alpha*syn + h1
                 syn_drive = syn
@@ -999,20 +999,20 @@ class recurrent_layer:
             # Use surrogate gradient for BPTT compatibility
             if self.eprop:
                 # For e-prop, use hard threshold (no gradient needed through spikes)
-                out = torch.zeros_like(threshold_relative_membrane)
-                out[threshold_relative_membrane > 0] = 1
+                spikes = torch.zeros_like(threshold_relative_membrane)
+                spikes[threshold_relative_membrane > 0] = 1
             else:
                 # For BPTT, use surrogate gradient with gamma parameter
-                out = cast(torch.Tensor, spike_fn(
+                spikes = cast(torch.Tensor, spike_fn(
                     threshold_relative_membrane, scale=self.gamma, threshold=0.0))
             if self.ref_per is not None and self.ref_per > 0:
-                refractory_mask = self.ref_per_tensor[:out.shape[0],
-                                                      :out.shape[1]] > 0
+                refractory_mask = self.ref_per_tensor[:spikes.shape[0],
+                                                      :spikes.shape[1]] > 0
             else:
-                refractory_mask = torch.zeros_like(out, dtype=torch.bool)
-            out = out.masked_fill(refractory_mask, 0.0)
+                refractory_mask = torch.zeros_like(spikes, dtype=torch.bool)
+            spikes = spikes.masked_fill(refractory_mask, 0.0)
 
-            rst = out.detach()  # We do not want to backprop through the reset
+            rst = spikes.detach()  # We do not want to backprop through the reset
 
             if self.ref_per is not None and self.ref_per > 0:
                 self.update_refractory_perdiod_counter(rst)
@@ -1027,7 +1027,7 @@ class recurrent_layer:
                 integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
                                                     (unclamped_membrane_drive, threshold_relative_membrane, next_post_reset_membrane)]).all())
             mem_rec.append(membrane_drive)
-            spk_rec.append(out)
+            spk_rec.append(spikes)
             if syn_rec is not None:
                 syn_rec.append(syn_drive)
             elif synaptic_finite_flags is not None:

@@ -594,10 +594,10 @@ def _get_network_activity(dataset: TensorDataset, layers: list, params: dict) ->
     Returns
     -------
     tuple
-        (spk_rec_readout_list, spk_rec_hidden_list, mem_rec_hidden_list,
+        (readout_activity_batches, spk_rec_hidden_list, mem_rec_hidden_list,
          mem_rec_readout_list, syn_rec_hidden_list, syn_rec_readout_list) where:
 
-        - spk_rec_readout_list : list of numpy.ndarray
+        - readout_activity_batches : list of numpy.ndarray
             Output layer spike trains, one array per batch
             Each array shape: [batch_size, time_steps, n_output_neurons]
             Binary values (0 or 1) indicating spike events
@@ -660,7 +660,7 @@ def _get_network_activity(dataset: TensorDataset, layers: list, params: dict) ->
     generator = DataLoader(dataset=dataset, batch_size=params["batch_size"], pin_memory=True,
                            shuffle=False, num_workers=4, generator=current_generator("loader"))
 
-    spk_rec_readout_list = []
+    readout_activity_batches = []
     spk_rec_hidden_list = []
     mem_rec_hidden_list = []
     mem_rec_readout_list = []
@@ -678,16 +678,16 @@ def _get_network_activity(dataset: TensorDataset, layers: list, params: dict) ->
         activity_params = dict(params)
         activity_params['return_extended_recs'] = True
         with torch.no_grad():
-            spk_rec_readout, recs = run_snn(
+            readout_activity, recs = run_snn(
                 inputs=x_local, layers=layers, params=activity_params)
 
-        check_activity(spk_rec_readout, recs, x_local, params, layers)
+        check_activity(readout_activity, recs, x_local, params, layers)
         if len(recs) != 5:
             raise RuntimeError("Incomplete extended activity recordings")
         mem_rec_hidden, spk_rec_hidden, mem_rec_readout, syn_rec_hidden, syn_rec_readout = recs
         seen += len(y_local)
 
-        spk_rec_readout_list.append(spk_rec_readout.detach().cpu().numpy())
+        readout_activity_batches.append(readout_activity.detach().cpu().numpy())
         spk_rec_hidden_list.append(spk_rec_hidden.detach().cpu().numpy())
         mem_rec_hidden_list.append(mem_rec_hidden.detach().cpu().numpy())
         mem_rec_readout_list.append(mem_rec_readout.detach().cpu().numpy())
@@ -697,7 +697,7 @@ def _get_network_activity(dataset: TensorDataset, layers: list, params: dict) ->
     if seen != len(dataset) or seen == 0:
         raise RuntimeError("Incomplete trace dataset")
     return (
-        spk_rec_readout_list,
+        readout_activity_batches,
         spk_rec_hidden_list,
         mem_rec_hidden_list,
         mem_rec_readout_list,

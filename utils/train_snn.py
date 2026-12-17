@@ -935,10 +935,10 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     if eprop_input_sink is None or len(eprop_input_sink) != 1:
                         raise RuntimeError("Expected one same-forward expanded input handoff")
                     same_forward_expanded_inputs = eprop_input_sink.pop()
-                    refractory_hidden = getattr(
+                    hidden_refractory_mask = getattr(
                         layers[0], "refractory_rec", None)
-                    if refractory_hidden is not None:
-                        refractory_hidden = refractory_hidden.permute(1, 0, 2)
+                    if hidden_refractory_mask is not None:
+                        hidden_refractory_mask = hidden_refractory_mask.permute(1, 0, 2)
     
                     grads_batch(expanded_input_history=same_forward_expanded_inputs.permute(1, 0, 2),
                                 readout_probability_history=readout_probabilities.permute(1, 0, 2),
@@ -951,7 +951,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                                 readout_math_weights=readout_math_weights,
                                 params=params,
                                 grad_targets=grad_targets,
-                                refractory_mask=refractory_hidden,
+                                refractory_mask=hidden_refractory_mask,
                                 clamp_gate=(None if layers[0].clamp_rec is None else layers[0].clamp_rec.permute(1, 0, 2)),
                                 realized_threshold=layers[0].threshold_rec)
                     # No mathematical proxy survives into the optimizer step

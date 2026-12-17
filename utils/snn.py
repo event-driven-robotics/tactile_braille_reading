@@ -225,12 +225,12 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
             device=readout_projection.device,
             dtype=readout_projection.dtype,
         )
-        mem_rec = []
+        readout_membrane_steps = []
         for t in range(params['data_steps']):
             readout_membrane_state = beta_out * readout_membrane_state + readout_projection[:, t, :] + readout_bias
-            mem_rec.append(readout_membrane_state)
+            readout_membrane_steps.append(readout_membrane_state)
 
-        readout_membrane_history = torch.stack(mem_rec, dim=1)
+        readout_membrane_history = torch.stack(readout_membrane_steps, dim=1)
         # E-prop readout activity is class probabilities, not emitted spikes.
         readout_activity = probability_softmax(readout_membrane_history)
         syn_rec_readout = readout_projection

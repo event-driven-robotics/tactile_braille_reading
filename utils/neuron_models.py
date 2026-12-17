@@ -970,13 +970,13 @@ class recurrent_layer:
         for t in range(nb_steps):
             # Integrate x[t] and the previously emitted z[t-1] into the
             # membrane recorded as v[t], then threshold v[t] to obtain z[t].
-            h1 = input_activity[:, t] + \
+            total_input_projection = input_activity[:, t] + \
                 torch.einsum("ab,bc->ac", (spikes, recurrent_weights.t()))
             if self.use_synapse:
-                synaptic_state = self.alpha*synaptic_state + h1
+                synaptic_state = self.alpha*synaptic_state + total_input_projection
                 synaptic_drive = synaptic_state
             else:
-                synaptic_drive = h1
+                synaptic_drive = total_input_projection
 
             if self.linear_decay:
                 membrane_drive = _saturating_linear_leak(post_reset_membrane, self.beta) + synaptic_drive

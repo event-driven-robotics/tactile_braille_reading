@@ -448,11 +448,11 @@ def build_and_train(
     nb_hidden = params['nb_hidden']
     logger.debug(f"Number of hidden neurons {nb_hidden}")
 
-    tau_syn = params['tau_mem']/params['tau_ratio']
+    synaptic_time_constant_s = params['tau_mem']/params['tau_ratio']
     if not params["synapse"]:
         alpha = 0.0  # here we disable synapse dynamics
     else:
-        alpha = float(np.exp(-params["time_step"]/tau_syn))
+        alpha = float(np.exp(-params["time_step"]/synaptic_time_constant_s))
 
     if params["linear_decay"]:
         # Linear decay uses a per-timestep voltage decrement, so make it explicit

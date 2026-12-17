@@ -200,3 +200,10 @@ User requested fast grouped continuation. Read-only source review followed by se
 - [ ] Prepare exact-first workstation runner, case matrix and evidence archive; execute G2/G3/G4 after approval.
 - [ ] Full regression with baseline identities, CI at final candidate, final diff review and explicit merge approval.
 - [ ] Preserve E04/E07 outstanding review, broader R03, I01/I02/I03 and approval-gated N work; keep PR #11 and joint LR/hidden-neuron HPO separate.
+
+
+### Main advanced during batch A: CI-only synchronization
+
+The pre-PR identity guard detected main advancing from original integration base `80acfc536fa244bc55b7c9d8ea479c14c7073577` to `bb3f1d4dc67944a10761acd9b858e237a98a2367` (two commits, no production changes; research HEAD and common ancestor unchanged, now 141 ahead/698 behind main). Reviewed all four changed files: `.github/scripts/check_clamp_boundary.py`, `.github/workflows/health-check.yml`, `.github/workflows/pytorch-clamp-diagnostic.yml`, `docs/rsnn_ci_pytorch_compatibility.md`. Main CI now pins PyTorch 2.13.0 and requires accepted clamp derivative [0,1,1] in FP32/64; independent 2.16 diagnostic is separate. No CI02 clamp implementation change. Main push Health Check 50094152598 was in progress at inspection; acceptance not inferred from merge alone.
+
+Merged the exact four non-overlapping blobs with main as second parent at `afb53bacef451e387bc5a90bdb1099c077b1a90d`; verified old integration delta unchanged against new main before fast-forwarding. New current comparison base is bb3f1d4; original accepted production pin and all historical evidence unchanged. No force push, no merge into main. Draft PR can now trigger current CI. CPU-only CI expects documented CUDA-unavailable skips; final workstation regression still requires original 1935 identities and no skips in supported CPU/CUDA environment.

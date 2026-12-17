@@ -149,8 +149,8 @@ def _nested_rows(value, nchan):
 
 
 def _rasterize(streams, nchan, base, selected, layout, duration, dt, legacy_empty):
-    nsteps = (duration + dt - 1) // dt
-    x = np.zeros((nsteps, 2 * len(selected)), dtype=np.bool_)
+    num_steps = (duration + dt - 1) // dt
+    x = np.zeros((num_steps, 2 * len(selected)), dtype=np.bool_)
     local = {ch: i for i, ch in enumerate(selected)}
     counts = Counter(raw_rows=0, excluded_taxel=0, late_rows=0, collisions=0,
                      occupied_bins=0)

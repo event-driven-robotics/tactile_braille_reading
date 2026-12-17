@@ -163,7 +163,7 @@ def make_case(device,dtype,mode,soft,lower,noisy,bits,K,monkeypatch,allow_autaps
                                autaptic_weights=np.diag(w[1]) if allow_autapses else None)
     with torch.no_grad(): q=[quantize_weight(a,bits) for a in masters]
     for a,b in zip(q,w): np.testing.assert_array_equal(a.detach().cpu().numpy(),b)
-    args=dict(x=xx.permute(1,0,2),yo=out.permute(1,0,2),yt=xx.new_tensor(yt),thr=1.,
+    args=dict(expanded_input_history=xx.permute(1,0,2),yo=out.permute(1,0,2),yt=xx.new_tensor(yt),thr=1.,
               v=recs[0].permute(1,0,2),z=recs[1].permute(1,0,2),
               w_in=q[0],w_rec=q[1],w_out=q[2],params=p,grad_targets=tuple(masters),
               refractory_mask=layers[0].refractory_rec.permute(1,0,2),
@@ -222,7 +222,7 @@ def test_clamp_equality_and_gate_including_direct_input(mode):
     mats=[torch.ones((1,1),dtype=x.dtype,requires_grad=True) for _ in range(3)]
     p=dict(eprop=True,eprop_mode=mode,soft_reset=True,lower_bound=1.,
            beta_mem_rec=.5,beta_mem=.5,gamma=.3,delayed_output=1)
-    args=dict(x=x,yo=yo,yt=torch.zeros((1,1),dtype=x.dtype),thr=1.,v=v,z=z,
+    args=dict(expanded_input_history=x,yo=yo,yt=torch.zeros((1,1),dtype=x.dtype),thr=1.,v=v,z=z,
               w_in=mats[0],w_rec=mats[1],w_out=mats[2],params=p)
     with pytest.raises(ValueError,match="pre-clamp gate"): training.grads_batch(**args)
     for first,expected in ((False,0.),(True,.3 if mode=="bellec" else .15)):
@@ -241,7 +241,7 @@ def test_late_supervision_keeps_all_three_early_histories(mode):
        x.new_tensor([[.75,.25],[-.75,-.25]]).requires_grad_()]
     p=dict(eprop=True,eprop_mode=mode,soft_reset=True,beta_mem_rec=.5,beta_mem=.5,
            gamma=.3,delayed_output=1)
-    args=dict(x=x,yo=yo,yt=x.new_tensor([[1.,0.]]),thr=1.,v=v,z=z,
+    args=dict(expanded_input_history=x,yo=yo,yt=x.new_tensor([[1.,0.]]),thr=1.,v=v,z=z,
               w_in=w[0],w_rec=w[1],w_out=w[2],params=p)
     training.grads_batch(**args)
     first=[m.grad.clone() for m in w]

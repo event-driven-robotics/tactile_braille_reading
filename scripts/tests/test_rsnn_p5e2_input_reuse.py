@@ -93,7 +93,7 @@ def test_native_same_forward_expansion_and_release(device,dtype,mode,copies,monk
         assert active["sink"]==[] and not active["grad"]
         tile=active["ref"]()
         assert tile is not None
-        x=kw["x"]
+        x=kw["expanded_input_history"]
         assert x.data_ptr()==active["ptr"]
         assert tuple(x.shape)==(active["shape"][1],active["shape"][0],active["shape"][2])
         assert x.stride()==(active["stride"][1],active["stride"][0],active["stride"][2])

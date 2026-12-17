@@ -940,7 +940,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     if refractory_hidden is not None:
                         refractory_hidden = refractory_hidden.permute(1, 0, 2)
     
-                    grads_batch(x=eprop_input.permute(1, 0, 2),
+                    grads_batch(expanded_input_history=eprop_input.permute(1, 0, 2),
                                 yo=readout_probabilities.permute(1, 0, 2),
                                 yt=one_hot_encoded,
                                 thr=params["spike_threshold"],
@@ -1304,7 +1304,7 @@ def eprop_eligibility_variant(params):
 
 
 @torch.no_grad()
-def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
+def grads_batch(expanded_input_history: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                 v: torch.Tensor, z: torch.Tensor, w_in: torch.Tensor,
                 w_rec: torch.Tensor, w_out: torch.Tensor, params: dict,
                 grad_targets: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None,
@@ -1325,7 +1325,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
     if params.get("linear_decay", False) or params.get("synapse", False):
         raise ValueError("Manual e-prop supports exponential membrane decay without synapse dynamics")
     mode = _normalize_eprop_mode(params.get("eprop_mode", "frenkel"))
-    T, B, I = x.shape
+    T, B, I = expanded_input_history.shape
     H = z.shape[-1]
     soft_reset = bool(params.get("soft_reset", False))
     beta = float(params["beta_mem_rec"])
@@ -1357,7 +1357,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
     if not any(trainable_families):
         return
     input_grad_multiplier,recurrent_grad_multiplier,readout_grad_multiplier = map(float,params.get("eprop_lr_layer",(1.,1.,1.)))
-    dtype = x.dtype
+    dtype = expanded_input_history.dtype
     # Keep factorization only when the local membrane Jacobian is shared.
     allow_autapses = params.get("allow_autapses", False)
     if type(allow_autapses) is not bool:
@@ -1369,16 +1369,16 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
         if w_rec.shape != (H, H):
             raise ValueError("Invalid recurrent mathematical weights")
         autaptic_math_weights = w_rec.diagonal()
-        psi_prev = x.new_zeros((B,H))
+        psi_prev = expanded_input_history.new_zeros((B,H))
     state_derivative_traces = [None,None]
     filtered_eligibility_traces = [None,None]
     for family_index, presynaptic_width in enumerate((I,H)):
         if trainable_families[family_index]:
-            state_derivative_traces[family_index] = x.new_zeros((B,presynaptic_width) if use_factorized_traces else (B,H,presynaptic_width))
+            state_derivative_traces[family_index] = expanded_input_history.new_zeros((B,presynaptic_width) if use_factorized_traces else (B,H,presynaptic_width))
             if mode == "bellec":
-                filtered_eligibility_traces[family_index] = x.new_zeros((B,H,presynaptic_width))
-    filtered_hidden_spikes = x.new_zeros((B,H)) if trainable_families[2] else None
-    previous_hidden_spikes = x.new_zeros((B,H))
+                filtered_eligibility_traces[family_index] = expanded_input_history.new_zeros((B,H,presynaptic_width))
+    filtered_hidden_spikes = expanded_input_history.new_zeros((B,H)) if trainable_families[2] else None
+    previous_hidden_spikes = expanded_input_history.new_zeros((B,H))
     one_hot_targets = yt.to(dtype)
     for t in range(T):
         current_hidden_spikes = z[t]
@@ -1400,7 +1400,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                     local_jacobian_factor = beta
                 else:
                     local_jacobian_factor = beta * (1.-previous_hidden_spikes).unsqueeze(-1)
-            for family_index, presynaptic_activity in enumerate((x[t],previous_hidden_spikes)):
+            for family_index, presynaptic_activity in enumerate((expanded_input_history[t],previous_hidden_spikes)):
                 if not trainable_families[family_index]:
                     continue
                 if use_factorized_traces:

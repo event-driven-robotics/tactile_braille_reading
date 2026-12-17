@@ -73,7 +73,7 @@ def _run_single_synapse_gradient(
     }
 
     grads_batch(
-        x=x,
+        expanded_input_history=x,
         yo=yo,
         yt=torch.zeros((1, 1), dtype=torch.float64),
         thr=1.0,
@@ -176,7 +176,7 @@ def test_masked_recurrent_diagonal_gradient_is_zero(mode: str) -> None:
     }
 
     grads_batch(
-        x=torch.zeros((2, 1, 1), dtype=torch.float64),
+        expanded_input_history=torch.zeros((2, 1, 1), dtype=torch.float64),
         yo=torch.tensor([[[0.0]], [[1.0]]], dtype=torch.float64),
         yt=torch.zeros((1, 1), dtype=torch.float64),
         thr=1.0,
@@ -334,7 +334,7 @@ def test_replicated_inputs_produce_matching_gradient_columns(mode: str) -> None:
         "soft_reset": True,
     }
     grads_batch(
-        x=expanded.permute(1, 0, 2),
+        expanded_input_history=expanded.permute(1, 0, 2),
         yo=torch.ones((1, 1, 1), dtype=torch.float64),
         yt=torch.zeros((1, 1), dtype=torch.float64),
         thr=1.0,

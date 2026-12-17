@@ -1377,13 +1377,13 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
             state_derivative_traces[i] = x.new_zeros((B,width) if factorized else (B,H,width))
             if mode == "bellec":
                 filtered_eligibility_traces[i] = x.new_zeros((B,H,width))
-    bar_z = x.new_zeros((B,H)) if active[2] else None
+    filtered_hidden_spikes = x.new_zeros((B,H)) if active[2] else None
     z_prev = x.new_zeros((B,H))
     yt_float = yt.to(dtype)
     for t in range(T):
         z_t = z[t]
         if active[2]:
-            bar_z = kappa * bar_z + z_t
+            filtered_hidden_spikes = kappa * filtered_hidden_spikes + z_t
         if active[0] or active[1]:
             theta = None if realized_threshold is None else realized_threshold[t]
             ref = None if refractory_mask is None else refractory_mask[t]
@@ -1430,7 +1430,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                     if active[1]:
                         targets[1].grad += lr_rec * torch.einsum("br,brj->rj",learning,filtered_eligibility_traces[1])
             if active[2]:
-                targets[2].grad += lr_out * torch.einsum("bo,br->or",err,bar_z)
+                targets[2].grad += lr_out * torch.einsum("bo,br->or",err,filtered_hidden_spikes)
         if allow_autapses and (active[0] or active[1]):
             psi_prev = psi
         z_prev = z_t

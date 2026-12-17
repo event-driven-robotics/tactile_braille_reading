@@ -145,9 +145,9 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
             Emitted readout spikes (BPTT) or class probabilities (e-prop)
             [batch, time, output_neurons]
         - other_recs : list
-            [mem_rec_hidden, spk_rec_hidden, readout_membrane_history] recordings from layers
+            [mem_rec_hidden, hidden_spike_history, readout_membrane_history] recordings from layers
             - mem_rec_hidden : torch.Tensor [batch, time, hidden_neurons]
-            - spk_rec_hidden : torch.Tensor [batch, time, hidden_neurons]
+            - hidden_spike_history : torch.Tensor [batch, time, hidden_neurons]
             - readout_membrane_history : torch.Tensor [batch, time, output_neurons]
 
     Notes
@@ -201,14 +201,14 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
 
     finite_tensors([('input projection', input_projection)], 'forward')
     if return_syn:
-        spk_rec_hidden, mem_rec_hidden, syn_rec_hidden = rec_layer.compute_activity(
+        hidden_spike_history, mem_rec_hidden, syn_rec_hidden = rec_layer.compute_activity(
             input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
     else:
-        spk_rec_hidden, mem_rec_hidden = rec_layer.compute_activity(
+        hidden_spike_history, mem_rec_hidden = rec_layer.compute_activity(
             input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
     
     # Readout layer
-    readout_projection = torch.einsum("abc,cd->abd", (spk_rec_hidden, readout_math_weights.t()))
+    readout_projection = torch.einsum("abc,cd->abd", (hidden_spike_history, readout_math_weights.t()))
 
     finite_tensors([('readout projection', readout_projection)], 'forward')
     if forward_diagnostics is not None:
@@ -243,10 +243,10 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
                 readout_projection, params['data_steps'], params["lower_bound"], return_syn=return_syn)
 
     if return_syn:
-        other_recs = [mem_rec_hidden, spk_rec_hidden, readout_membrane_history,
+        other_recs = [mem_rec_hidden, hidden_spike_history, readout_membrane_history,
                       syn_rec_hidden, syn_rec_readout]
     else:
-        other_recs = [mem_rec_hidden, spk_rec_hidden, readout_membrane_history]
+        other_recs = [mem_rec_hidden, hidden_spike_history, readout_membrane_history]
 
     check_activity(readout_activity, other_recs, inputs, params, layers)
     if _eprop_weight_sink is not None:

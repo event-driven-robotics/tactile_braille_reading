@@ -1395,18 +1395,18 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                     # Reset spikes are detached, autaptic spikes are local.
                     jacobian = beta + autaptic_math_weights * psi_prev if soft_reset else (
                         beta * (1.-previous_hidden_spikes) + autaptic_math_weights * psi_prev)
-                    local_coefficient = jacobian.unsqueeze(-1)
+                    local_jacobian_factor = jacobian.unsqueeze(-1)
                 elif soft_reset:
-                    local_coefficient = beta
+                    local_jacobian_factor = beta
                 else:
-                    local_coefficient = beta * (1.-previous_hidden_spikes).unsqueeze(-1)
+                    local_jacobian_factor = beta * (1.-previous_hidden_spikes).unsqueeze(-1)
             for i, presynaptic_activity in enumerate((x[t],previous_hidden_spikes)):
                 if not trainable_families[i]:
                     continue
                 if use_factorized_traces:
                     state_derivative_traces[i] = beta * state_derivative_traces[i] + presynaptic_activity
                 else:
-                    state_derivative_traces[i] = local_coefficient * state_derivative_traces[i] + presynaptic_activity.unsqueeze(1)
+                    state_derivative_traces[i] = local_jacobian_factor * state_derivative_traces[i] + presynaptic_activity.unsqueeze(1)
                     if clamp_gate is not None:
                         state_derivative_traces[i] = state_derivative_traces[i] * clamp_gate[t].unsqueeze(-1)
                 if mode == "bellec":

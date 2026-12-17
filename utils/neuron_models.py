@@ -612,13 +612,13 @@ class feedforward_layer:
 
             if self.soft_reset:
                 # D04: use the same threshold that produced the emitted spike.
-                new_mem = membrane_drive - rst * realized_threshold
+                next_post_reset_membrane = membrane_drive - rst * realized_threshold
             else:
-                new_mem = membrane_drive * (1.0-rst)
+                next_post_reset_membrane = membrane_drive * (1.0-rst)
 
             with torch.no_grad():
                 integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
-                                                    (raw_drive, mthr, new_mem)]).all())
+                                                    (raw_drive, mthr, next_post_reset_membrane)]).all())
             mem_rec.append(membrane_drive)
             spk_rec.append(out)
             if syn_rec is not None:
@@ -631,7 +631,7 @@ class feedforward_layer:
             if refractory_rec is not None:
                 refractory_rec.append(refractory_mask)
 
-            post_reset_membrane = new_mem
+            post_reset_membrane = next_post_reset_membrane
 
         # Now we merge the recorded membrane potentials into a single tensor
         mem_rec = torch.stack(mem_rec, dim=1)
@@ -1019,13 +1019,13 @@ class recurrent_layer:
 
             if self.soft_reset:
                 # D04: use the same threshold that produced the emitted spike.
-                new_mem = membrane_drive - rst * realized_threshold
+                next_post_reset_membrane = membrane_drive - rst * realized_threshold
             else:
-                new_mem = membrane_drive * (1.0-rst)
+                next_post_reset_membrane = membrane_drive * (1.0-rst)
 
             with torch.no_grad():
                 integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
-                                                    (raw_drive, mthr, new_mem)]).all())
+                                                    (raw_drive, mthr, next_post_reset_membrane)]).all())
             mem_rec.append(membrane_drive)
             spk_rec.append(out)
             if syn_rec is not None:
@@ -1038,7 +1038,7 @@ class recurrent_layer:
             if refractory_rec is not None:
                 refractory_rec.append(refractory_mask)
 
-            post_reset_membrane = new_mem
+            post_reset_membrane = next_post_reset_membrane
 
         # Now we merge the recorded membrane potentials into a single tensor
         mem_rec = torch.stack(mem_rec, dim=1)

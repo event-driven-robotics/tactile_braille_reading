@@ -1318,9 +1318,23 @@ def grads_batch(expanded_input_history: torch.Tensor, readout_probability_histor
     instantaneous eligibility; Frenkel does not. Both filter emitted spikes
     for output weights. All histories begin at zero, even for delayed loss.
 
-    Explicit grad_targets are floating masters when mathematical weights are
-    quantized. Frozen matrices contribute to forward/feedback but have no
-    eligibility allocations or gradient accumulation. This is not BPTT.
+    Optional arguments:
+        grad_targets: Floating-point master tensors in input, recurrent,
+            readout order, with shapes [H,I], [H,H], [C,H]. If None, the
+            mathematical weight arguments themselves receive gradients.
+        refractory_mask: Same-forward boolean history [T,B,H]; True masks
+            the surrogate spike derivative to zero. None applies no mask.
+        clamp_gate: Same-forward boolean history [T,B,H]; True where the
+            unclamped membrane drive is at or above the lower bound. False
+            gates the entire local state derivative recurrence, including
+            direct input. Required when a lower bound is configured.
+        realized_threshold: Same-forward scalar threshold history [T]; each
+            value centers the surrogate support, while the nominal threshold
+            determines its normalization. Required with configured threshold
+            noise; None uses the nominal threshold.
+
+    Frozen matrices contribute to forward/feedback but have no eligibility
+    allocations or gradient accumulation. This is not BPTT.
     """
     if params.get("linear_decay", False) or params.get("synapse", False):
         raise ValueError("Manual e-prop supports exponential membrane decay without synapse dynamics")

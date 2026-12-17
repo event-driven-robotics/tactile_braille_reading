@@ -1415,9 +1415,9 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
         if t >= start:
             err = yo[t].to(dtype) - yt_float
             if active[0] or active[1]:
-                learning = torch.einsum("bo,or->br",err,w_out)
+                hidden_learning_signal = torch.einsum("bo,or->br",err,w_out)
                 if mode == "frenkel":
-                    post = psi * learning
+                    post = psi * hidden_learning_signal
                     if active[0]:
                         targets[0].grad += lr_in * torch.einsum(
                             "br,bi->ri" if factorized else "br,bri->ri",post,state_derivative_traces[0])
@@ -1426,9 +1426,9 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                             "br,bj->rj" if factorized else "br,brj->rj",post,state_derivative_traces[1])
                 else:
                     if active[0]:
-                        targets[0].grad += lr_in * torch.einsum("br,bri->ri",learning,filtered_eligibility_traces[0])
+                        targets[0].grad += lr_in * torch.einsum("br,bri->ri",hidden_learning_signal,filtered_eligibility_traces[0])
                     if active[1]:
-                        targets[1].grad += lr_rec * torch.einsum("br,brj->rj",learning,filtered_eligibility_traces[1])
+                        targets[1].grad += lr_rec * torch.einsum("br,brj->rj",hidden_learning_signal,filtered_eligibility_traces[1])
             if active[2]:
                 targets[2].grad += lr_out * torch.einsum("bo,br->or",err,filtered_hidden_spikes)
         if allow_autapses and (active[0] or active[1]):

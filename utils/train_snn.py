@@ -53,6 +53,8 @@ from .snn import compute_winning_neuron, run_snn
 from .validate_snn import compute_classification_accuracy
 from .rsnn_rng import RNGStreams, VERSION as RNG_VERSION, master_seed, rng_scope, evaluation_params
 from .weight_telemetry import WeightTelemetry
+from .gradient_telemetry import (sample_epoch, empty_gradient_record,
+                                 component_gradients, summarize_gradients, validate_gradient_interval)
 from .classification_metrics import (ClassificationMetrics, append_history,
                                      classification_window, expected_correctness, epoch_record,
                                      resolve_supervision)
@@ -843,6 +845,10 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     best_selection_acc_per_epoch = float("-inf")
     best_acc_layers = []
 
+    gradient_interval = validate_gradient_interval(params)
+    if gradient_interval and metric_history is None:
+        raise ValueError("Gradient telemetry requires BPTT and metric history.")
+
     telemetry = None
     if params.get('weight_telemetry', False):
         if metric_history is None:
@@ -858,6 +864,8 @@ def train(params: dict, dataset: TensorDataset, layers: list,
         epoch_started = time.perf_counter()
         epoch_cpu_started = time.process_time()
         epoch_samples = 0
+        gradient_record = empty_gradient_record() if gradient_interval else None
+        measure_gradient = sample_epoch(count_epoch + 1, params['epochs'], gradient_interval) if gradient_interval else False
         # learning rate decreases over epochs
         # if e > nb_epochs/2:
         #     lr = lr * 0.9
@@ -980,8 +988,23 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 train_logger.debug("L1: %s; L2: %s", spike_regularization_loss,
                                    neuron_regularization_loss)
                 training_loss = classification_loss + regularization_loss
-                # BPTT: standard backpropagation
+                sampled = measure_gradient and batch_index == 1
+                if sampled:
+                    started = time.perf_counter()
+                    master_weights = tuple(w for _, w in all_weights)
+                    parts = component_gradients(
+                        (classification_loss, spike_regularization_loss, neuron_regularization_loss),
+                        master_weights, (1, params['reg_spikes'], params['reg_neurons']))
+                    extra_seconds = time.perf_counter() - started
+                # BPTT: standard backpropagation (unchanged optimizer gradient)
                 training_loss.backward()
+                if sampled:
+                    started = time.perf_counter()
+                    gradient_record.update(summarize_gradients(master_weights, parts))
+                    gradient_record.update(gradient_sampled=True, gradient_batch_index=batch_index,
+                                           gradient_batch_size=len(y_local),
+                                           gradient_measurement_seconds=extra_seconds + time.perf_counter() - started)
+                    del parts, master_weights
 
             if online_metrics is not None:
                 batch_correctness = online_metrics.update(class_scores, y_local, hidden_spike_history)
@@ -1156,6 +1179,8 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             append_history(metric_history, online_summary, 'train_online_')
         if telemetry is not None:
             append_history(metric_history, telemetry.measure(layers))
+        if gradient_record is not None:
+            append_history(metric_history, gradient_record)
 
         # acc_train always represents online sample-weighted expected accuracy.
         # Full-set evaluation is separate and can be skipped entirely.

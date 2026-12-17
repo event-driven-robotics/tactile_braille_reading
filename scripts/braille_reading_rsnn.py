@@ -290,6 +290,8 @@ def parse_arguments(argv=None):
                         help='Symmetric weight quantization (1-64 bits; 1 is binary). '
                              'Default: None (disabled); bare flag means 8. '
                              'Use None to disable when resuming.')
+    parser.add_argument('--gradient-sample-interval', type=int, default=0,
+                        help='Opt-in first-batch BPTT component gradients at epoch 1, multiples of N, and final epoch; 0 disables')
     parser.add_argument('--weight-telemetry', action='store_true', default=False,
                         help='Opt-in epoch master/effective weight-change diagnostics')
     parser.add_argument('--train-eval-interval', '--train_eval_interval', dest='train_eval_interval',
@@ -754,6 +756,10 @@ if __name__ == '__main__':
     if params.get('inference_only', False) and not params.get("resume_run_id"):
         print("--inference-only requires --resume-run-id to load an existing model.")
         sys.exit(1)
+
+    # Validate observational configuration before any run allocation.
+    from utils.gradient_telemetry import validate_gradient_interval
+    validate_gradient_interval(params)
 
     # Resolve refractory settings after all parameter merging/overrides
     _resolve_refractory_params(params)

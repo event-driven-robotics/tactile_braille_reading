@@ -150,7 +150,7 @@ def test_dynamic_scheduler_capacity_and_failure(monkeypatch, tmp_path, failed):
 def test_joint_grid_and_worker_coefficients(monkeypatch, tmp_path):
     args = controlled.parse_arguments(["--letters","G","H","I","J","K","L",
         "--learning-rates",".07944159","--reg-spikes-grid","0",".0015",".015",".15",
-        "--reg-neurons","0",".003",".01","--cpu"])
+        "--reg-neurons","0",".003",".01","--gradient-sample-interval","5","--cpu"])
     plan = controlled.build_plan(args)
     assert "reg_spikes" not in plan["fixed_parameters"]
     assert plan["planned_epochs"] == 1080 and plan["planned_repetitions"] == 36
@@ -167,6 +167,7 @@ def test_joint_grid_and_worker_coefficients(monkeypatch, tmp_path):
     assert [(r["overrides"]["reg_spikes"],r["overrides"]["reg_neurons"]) for r in calls] == [
         (r["reg_spikes"],r["reg_neurons"]) for r in plan["conditions"]]
     assert all(r["seeds"]==(42,43,44) and r["split_seed"]==42 for r in calls)
+    assert all(r["overrides"]["gradient_sample_interval"] == 5 for r in calls)
 
 
 @pytest.mark.parametrize("extra", [
@@ -180,7 +181,7 @@ def test_invalid_joint_l1(extra):
         controlled.parse_arguments(["--letters","G","H","I",*extra])
 
 
-@pytest.mark.parametrize("flag,value", [("validation_samples", True), ("gradient_sample_interval", 5)])
+@pytest.mark.parametrize("flag,value", [("validation_samples", True)])
 def test_worker_rejects_pending_research_instrumentation(tmp_path, flag, value):
     plan = controlled.build_plan(controlled.parse_arguments(["--letters", "G", "H", "--cpu"]))
     assert plan["metrics_schema_version"] == 5

@@ -104,7 +104,7 @@ def test_real_training_and_checkpoint_roundtrip(mode, bits, cpu_loaders, monkeyp
             m = (1 << (bits - 1)) - 1
             targets = kwargs["grad_targets"]
             assert targets is not None
-            for key, master in zip(("input_math_weights", "recurrent_math_weights", "w_out"), targets):
+            for key, master in zip(("input_math_weights", "recurrent_math_weights", "readout_math_weights"), targets):
                 proxy = kwargs[key]
                 assert proxy is not master
                 expected = np.rint(np.clip(master.detach().numpy(), -1, 1) * m) / m

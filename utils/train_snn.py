@@ -948,7 +948,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                                 hidden_spike_history=spk_rec_hidden.permute(1, 0, 2),
                                 input_math_weights=w_in_math,
                                 recurrent_math_weights=w_rec_math,
-                                w_out=w_out_math,
+                                readout_math_weights=w_out_math,
                                 params=params,
                                 grad_targets=grad_targets,
                                 refractory_mask=refractory_hidden,
@@ -1306,7 +1306,7 @@ def eprop_eligibility_variant(params):
 @torch.no_grad()
 def grads_batch(expanded_input_history: torch.Tensor, readout_probability_history: torch.Tensor, one_hot_targets: torch.Tensor, nominal_threshold: float,
                 hidden_pre_reset_membrane_history: torch.Tensor, hidden_spike_history: torch.Tensor, input_math_weights: torch.Tensor,
-                recurrent_math_weights: torch.Tensor, w_out: torch.Tensor, params: dict,
+                recurrent_math_weights: torch.Tensor, readout_math_weights: torch.Tensor, params: dict,
                 grad_targets: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None,
                 refractory_mask: torch.Tensor | None = None,
                 clamp_gate: torch.Tensor | None = None,
@@ -1347,7 +1347,7 @@ def grads_batch(expanded_input_history: torch.Tensor, readout_probability_histor
         raise ValueError("Expected one realized scalar threshold per timestep")
     supervision_steps = resolve_supervision(params, T)
     supervision_start = 0 if supervision_steps is None else T-supervision_steps
-    gradient_targets = (input_math_weights,recurrent_math_weights,w_out) if grad_targets is None else grad_targets
+    gradient_targets = (input_math_weights,recurrent_math_weights,readout_math_weights) if grad_targets is None else grad_targets
     trainable_families = tuple(w.requires_grad for w in gradient_targets)
     for w, enabled in zip(gradient_targets,trainable_families):
         if enabled and w.grad is None:
@@ -1415,7 +1415,7 @@ def grads_batch(expanded_input_history: torch.Tensor, readout_probability_histor
         if t >= supervision_start:
             class_error = readout_probability_history[t].to(dtype) - one_hot_targets_cast
             if trainable_families[0] or trainable_families[1]:
-                hidden_learning_signal = torch.einsum("bo,or->br",class_error,w_out)
+                hidden_learning_signal = torch.einsum("bo,or->br",class_error,readout_math_weights)
                 if mode == "frenkel":
                     surrogate_weighted_learning_signal = psi * hidden_learning_signal
                     if trainable_families[0]:

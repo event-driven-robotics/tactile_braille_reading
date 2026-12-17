@@ -1379,7 +1379,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                 filtered_eligibility_traces[i] = x.new_zeros((B,H,width))
     filtered_hidden_spikes = x.new_zeros((B,H)) if trainable_families[2] else None
     z_prev = x.new_zeros((B,H))
-    yt_float = yt.to(dtype)
+    one_hot_targets = yt.to(dtype)
     for t in range(T):
         z_t = z[t]
         if trainable_families[2]:
@@ -1413,7 +1413,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                     local_state_derivative = state_derivative_traces[i].unsqueeze(1) if factorized else state_derivative_traces[i]
                     filtered_eligibility_traces[i] = kappa * filtered_eligibility_traces[i] + psi.unsqueeze(-1) * local_state_derivative
         if t >= start:
-            class_error = yo[t].to(dtype) - yt_float
+            class_error = yo[t].to(dtype) - one_hot_targets
             if trainable_families[0] or trainable_families[1]:
                 hidden_learning_signal = torch.einsum("bo,or->br",class_error,w_out)
                 if mode == "frenkel":

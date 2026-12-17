@@ -901,7 +901,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             # average_spike_recurrent[count_epoch] = torch.mean(
             #     torch.sum(recs[1], 1))
 
-            spk_rec_hidden = recs[1]
+            hidden_spike_history = recs[1]
 
             # Compute gradients based on selected learning algorithm
             if params["eprop"]:
@@ -912,7 +912,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     one_hot_targets = torch.nn.functional.one_hot(
                         y_local, num_classes=len(params['letters']))
                     # E-prop: manual gradient computation via eligibility traces
-                    hidden_pre_reset_membrane_history, spk_rec_hidden, _readout_membrane_history = recs[:3]
+                    hidden_pre_reset_membrane_history, hidden_spike_history, _readout_membrane_history = recs[:3]
                     # For classification, use time-resolved class probabilities
                     # already computed and checked by the same forward pass.
                     readout_probabilities = readout_activity
@@ -945,7 +945,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                                 one_hot_targets=one_hot_targets,
                                 nominal_threshold=params["spike_threshold"],
                                 hidden_pre_reset_membrane_history=hidden_pre_reset_membrane_history.permute(1, 0, 2),
-                                hidden_spike_history=spk_rec_hidden.permute(1, 0, 2),
+                                hidden_spike_history=hidden_spike_history.permute(1, 0, 2),
                                 input_math_weights=input_math_weights,
                                 recurrent_math_weights=recurrent_math_weights,
                                 readout_math_weights=readout_math_weights,
@@ -972,7 +972,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
 
                 # Regularize hidden spike counts over the full sequence.
                 spike_count_l1, mean_neuron_spike_count_l2 = hidden_spike_regularizers(
-                    spk_rec_hidden)
+                    hidden_spike_history)
                 classification_loss = loss_fn(log_p_y, y_local)
                 spike_regularization_loss = params['reg_spikes'] * spike_count_l1
                 neuron_regularization_loss = params['reg_neurons'] * mean_neuron_spike_count_l2
@@ -984,7 +984,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 loss_val.backward()
 
             if online_metrics is not None:
-                batch_correctness = online_metrics.update(class_scores, y_local, spk_rec_hidden)
+                batch_correctness = online_metrics.update(class_scores, y_local, hidden_spike_history)
                 loss_components.append(torch.stack([
                     classification_loss.detach(),
                     spike_regularization_loss.detach(),
@@ -1071,13 +1071,13 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 # Check hidden layer
                 train_logger.debug(f"\n  Hidden layer statistics:")
                 # sum over time: [batch, neurons]
-                hidden_spike_counts = temporal_sum(spk_rec_hidden.detach())
+                hidden_spike_counts = temporal_sum(hidden_spike_history.detach())
                 train_logger.debug(
                     f"    Spike count distribution (mean across batch): {hidden_spike_counts.mean(dim=0).cpu().detach().numpy()}")
                 train_logger.debug(
                     f"    Spike count (min, max): ({hidden_spike_counts.min().item()}, {hidden_spike_counts.max().item()})")
                 train_logger.debug(
-                    f"    First 10 samples total spikes: {torch.sum(spk_rec_hidden[:min(10, len(y_local))], dim=(0,1)).cpu().detach().numpy()}")
+                    f"    First 10 samples total spikes: {torch.sum(hidden_spike_history[:min(10, len(y_local))], dim=(0,1)).cpu().detach().numpy()}")
 
                 # Check output layer
                 train_logger.debug(f"\n  Output layer statistics:")
@@ -1126,7 +1126,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             previous_batch_end = batch_end
 
             # Free up memory by deleting large intermediate tensors
-            # del readout_activity, recs, spk_rec_hidden, m, am
+            # del readout_activity, recs, hidden_spike_history, m, am
             # if not params["eprop"]:
             # del log_p_y, reg_loss
         optimization_seconds = time.perf_counter() - optimization_started

@@ -197,3 +197,27 @@ def test_joint_rejects_bad_coefficient_or_window(tmp_path,bad,message):
     joint_archive(p,bad)
     with pytest.raises(ValueError,match=message):
         analysis.analyze(p)
+
+
+def test_failed_full_budget_repetition_excluded_from_exploratory_analysis(tmp_path):
+    p = tmp_path/"failed.zip"
+    fixture_archive(p)
+    with zipfile.ZipFile(p) as z:
+        manifest = json.loads(z.read("manifest.json"))
+        payload = {name: z.read(name) for name in analysis.MEMBERS}
+    repetitions = json.loads(payload["repetitions.json"])
+    repetitions[0]["repetition_status"] = "FAILED"
+    payload["repetitions.json"] = json.dumps(repetitions).encode()
+    manifest["sha256"] = {name: hashlib.sha256(raw).hexdigest() for name, raw in payload.items()}
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("manifest.json", json.dumps(manifest))
+        for name, raw in payload.items():
+            z.writestr(name, raw)
+    with pytest.raises(ValueError, match="Grid incomplete"):
+        analysis.analyze(p)
+    report, reps, *_ = analysis.analyze(p, allow_incomplete=True)
+    assert not report["complete_grid"] and report["ranking"] == []
+    assert len(reps) == 3
+    assert report["excluded_repetitions"] == [{
+        "repetition_id": repetitions[0]["repetition_id"],
+        "reason": "failed repetition", "epochs": 2}]

@@ -256,6 +256,16 @@ def collect(run):
                         rows[key] = merge_epoch(rows.get(key, {}), record, issues, f"{trial}/{key[0]}/{key[1]}")
                 except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as exc:
                     issues.append(f"{path.name}: {exc}")
+        # A failed-repetition marker dominates earlier valid epoch artifacts.
+        failed_reps = set()
+        failures = sorted((run / trial).glob("failed_rep_*.json"))
+        for failure in failures:
+            try:
+                failure_status = json.loads(failure.read_text())
+                failed_reps.add(int(failure_status["repetition"]) + 1)
+                issues.append(f"{trial}/{failure.name}: {failure_status.get('stage')}: {failure_status.get('error')}")
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                issues.append(f"{trial}/{failure.name}: unreadable failure marker: {exc}")
         valid = []
         for (rep, epoch), row in sorted(rows.items()):
             if epoch > budget:
@@ -271,13 +281,15 @@ def collect(run):
                                           ("reg_neurons_coefficient", condition["reg_neurons"])):
                         if row.get(key) != expected:
                             issues.append(f"{trial} rep {rep} epoch {epoch}: {key} mismatch")
+            if failures:
+                row["repetition_failed"] = rep in failed_reps
             valid.append(row)
         all_rows.extend(valid)
         measured = [r["timing_epoch_seconds"] for r in valid if r.get("timing_source") == "measured_epoch" and r.get("timing_epoch_seconds") is not None]
         duration = median(measured[-5:]) if measured else (median(et[-5:]) if et else None)
         measured_batches = [r["timing_batch_median_seconds"] for r in valid if r.get("timing_batch_median_seconds") is not None]
         latest = valid[-1] if valid else {}
-        conditions.append({**condition, "status": state["status"], "gpu": state.get("device"),
+        conditions.append({**condition, "status": "FAILED" if failures else state["status"], "gpu": state.get("device"),
                            "completed_epochs": len(valid), "planned_epochs": budget*len(seeds),
                            "seed": latest.get("seed"), "latest_validation": latest.get("acc_validation"),
                            "latest_loss": latest.get("loss_train"),
@@ -325,6 +337,8 @@ def repetition_summary(rows, plan):
                       exact_full_budget=complete and all(r["source"] in {"journal", "npz"} and not r.get("exact_conflict") and r.get("acc_validation") is not None and r.get("metric_sources", {}).get("acc_validation", r["source"]) in {"journal", "npz"} for r in curve),
                       best_epoch=best["epoch"], best_validation=best["acc_validation"],
                       latest_validation=final.get("acc_validation"))
+        if any(r.get("repetition_failed") for r in curve):
+            record["repetition_failed"] = True
         for k in ("loss_validation_classification", "validation_margin_mean",
                   "validation_tie_fraction", "validation_output_silent_fraction",
                   "validation_hidden_spikes_mean", "validation_accuracy_expected_per_class",
@@ -339,7 +353,7 @@ def paired_comparisons(repetitions):
     """Within-LR L2 contrasts using only shared exact full-budget seeds."""
     groups = {}
     for row in repetitions:
-        if row["exact_full_budget"]:
+        if row["exact_full_budget"] and not row.get("repetition_failed"):
             groups.setdefault((row["learning_rate"], row.get("reg_spikes"), row["reg_neurons"]), {})[row["seed"]] = row
     contrasts = []
     for (lr, l1, l2), treated in sorted(groups.items(), key=lambda item: (item[0][0], -1 if item[0][1] is None else item[0][1], item[0][2])):
@@ -559,7 +573,7 @@ def export_research(run, output):
         repetitions.append({"repetition_id":rid,"trial_id":first["trial_id"],"repetition":first["repetition"],
                             "seed":first.get("seed"),"planned_epochs":budget,"observed_epochs":len(curve),
                             "full_budget":full,"exact_full_budget":exact,"condition_status":condition["status"],
-                            "repetition_status":"FINALIZED" if timing else ("ARTIFACT_PRESENT" if any(r["source"]=="npz" for r in curve) else "UNKNOWN"),
+                            "repetition_status":"FAILED" if any(r.get("repetition_failed") for r in curve) else ("FINALIZED" if timing else ("ARTIFACT_PRESENT" if any(r["source"]=="npz" for r in curve) else "UNKNOWN")),
                             "timing":timing, "completed_epochs":len(curve),
                             "measured_epoch_count":len(measured),
                             "measured_epoch_core_seconds":sum(measured) if len(measured)==len(curve) and measured else None,

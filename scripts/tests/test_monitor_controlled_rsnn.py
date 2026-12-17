@@ -281,3 +281,32 @@ def test_non_grid_log_folder_preserves_ordinary_and_custom_layout(tmp_path):
     group = tmp_path/"custom"/"group"
     trial = group/"trial_a"
     assert monitor.non_grid_log_folder(group, trial) == tmp_path/"logs"/"group"/"trial_a"
+
+
+@pytest.mark.parametrize("controlled_scope", [True, False])
+def test_failure_marker_dominates_complete_epoch_artifacts(tmp_path, controlled_scope):
+    import zipfile
+    run, folder = make_run(tmp_path)
+    (folder/"experiment_parameters.json").write_text(json.dumps({
+        "epochs": 3, "repetitions": 1, "repetition_seeds": [42]}))
+    np.savez(folder/"braille_reading_rsnn_12_rep_1.npz", repetition=1,
+             loss_train=[2., 1.8, 1.7], acc_validation=[1/3, .38, .45])
+    (folder/"failed_rep_0.json").write_text(json.dumps({
+        "repetition": 0, "stage": "evaluation", "error": "fixture"}))
+    source = run if controlled_scope else folder
+    output = tmp_path/"failed.zip"
+    monitor.export_research(source, output)
+    with zipfile.ZipFile(output) as z:
+        rows = [json.loads(line) for line in z.read("epochs.jsonl").splitlines()]
+        rep, = json.loads(z.read("repetitions.json"))
+        condition, = json.loads(z.read("conditions.json"))
+        issues = json.loads(z.read("issues.json"))
+    assert len(rows) == 3 and all(row["repetition_failed"] for row in rows)
+    # Exact coverage is not the same as successful finalization.
+    assert rep["full_budget"] and rep["exact_full_budget"]
+    assert rep["repetition_status"] == condition["status"] == "FAILED"
+    assert any("failed_rep_0.json" in issue for issue in issues)
+    if controlled_scope:
+        summaries = monitor.repetition_summary(rows, json.loads((run/"experiment_plan.json").read_text()))
+        assert summaries[0]["repetition_failed"]
+        assert monitor.paired_comparisons(summaries) == []

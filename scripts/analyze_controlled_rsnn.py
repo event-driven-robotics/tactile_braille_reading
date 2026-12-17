@@ -191,6 +191,9 @@ def analyze(path, allow_incomplete=False):
                  and all(r.get("source") in EXACT and not r.get("exact_conflict")
                          and number(exact_value(r,"acc_validation")) for r in curve))
         require(bool(declaration["exact_full_budget"]) == exact, f"Completeness flag mismatch: {rid}")
+        if declaration.get("repetition_status") == "FAILED" or any(r.get("repetition_failed") for r in curve):
+            exclusions.append({"repetition_id":rid,"reason":"failed repetition","epochs":len(curve)})
+            continue
         if not exact:
             exclusions.append({"repetition_id":rid,"reason":"incomplete or nonexact","epochs":len(curve)})
             continue

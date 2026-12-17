@@ -976,10 +976,10 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 classification_loss = loss_fn(class_log_probabilities, y_local)
                 spike_regularization_loss = params['reg_spikes'] * spike_count_l1
                 neuron_regularization_loss = params['reg_neurons'] * mean_neuron_spike_count_l2
-                reg_loss = spike_regularization_loss + neuron_regularization_loss
+                regularization_loss = spike_regularization_loss + neuron_regularization_loss
                 train_logger.debug("L1: %s; L2: %s", spike_regularization_loss,
                                    neuron_regularization_loss)
-                loss_val = classification_loss + reg_loss
+                loss_val = classification_loss + regularization_loss
                 # BPTT: standard backpropagation
                 loss_val.backward()
 
@@ -1128,7 +1128,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             # Free up memory by deleting large intermediate tensors
             # del readout_activity, recs, hidden_spike_history, m, am
             # if not params["eprop"]:
-            # del class_log_probabilities, reg_loss
+            # del class_log_probabilities, regularization_loss
         optimization_seconds = time.perf_counter() - optimization_started
         if epoch_samples == 0 or epoch_samples != len(dataset):
             raise RuntimeError('Incomplete training epoch')

@@ -240,3 +240,19 @@ Gradient-only [Health Check 50097655891](https://github.com/event-driven-robotic
 - [ ] Prepare consolidated, commit-pinned exact CPU/CUDA validation runner and prospective case table, archive and residual contract. Reuse accepted harness fixtures without modifying historical runner or evidence. No expensive timing/HPO/training runs.
 - [ ] Execute workstation validation after runner approval; verify returned checksums, identity, all exact fields, complete regressions and CI.
 - [ ] Review final PR #16 and explicit approval before merge. Outstanding historical consumer reviews and deferred packages remain separate.
+
+
+## Batch C source and validation preparation — 2026-12-17
+
+| Commit | Disposition |
+|---|---|
+| 54039a2f44d9ecf85a3fa6053f908e6406d84423 | Fix added NNI test f-string syntax; sample CI 50098761954 had one collection error, not scientific execution. |
+| 38edf45db248b28813e235a8f7897cc957abcdeb | Reconcile all five remaining live documentation paths with accepted main, historical source identities and producer v5 / archive v1 / companion v2. |
+| ad3ed2bddbf17fc56276b877bf927ad0175d8216 | Three new sample on/off fixtures had contradicted the existing D28 warm-start contract (raw arrays with realized preprocessing identity); retain production guard and exact checks, use matched seeded fresh initialization. Original NNI baseline cases stay disabled; add separate enabled cases. CI 50099490899 before fix: 1265 passed, 3 failed, 412 CUDA-unavailable skips. |
+| 7ac64094612bdbd091ec5e4d612079be90499e6a | New bounded acceptance runner and two isolated CPU harness smoke pairs, with [prospective protocol](rsnn_research_integration_validation.md). Reuse original accepted capture helpers unchanged. |
+
+Corrected implementation [Health Check 50100330490](https://github.com/event-driven-robotics/tactile_braille_reading/actions/runs/50100330490), job 154469941153, independently read: 1271 passed, 412 CUDA-unavailable skips, zero failures, 20 warnings (30.07 s), PyTorch 2.13.0+cu130, FP32/64 clamp gradient [0,1,1], ACCEPTED_GE. This is +107 CPU passes over CI01 main, not a workstation identity count. Runner CI 50101036652 was in progress at inspection. No workstation execution yet.
+
+All 67/67 research paths represented. Prospective matrix: 18 main/disabled cases per device (N1 fixture definitions plus expected selection and independent seven-example validation), 8 sample, 4 gradient, 2 combined per device. Reuse disabled captures for 64 matched exact pairs, 100 native short training executions, 300 optimizer updates, below prior 128-execution ceiling. Combined sample journals additionally compared to sample-only. No real data, timing study, HPO, stopping experiment or CI02. Protocol declares residual bound for component diagnostic arithmetic before execution; actual scientific trajectory comparison is exact. The new runner requires clean exact HEAD, CI01 main/research refs, accepted lock and torch, verifies exported blobs and bounded AST/critical call expressions, requires all 1935 main test IDs to be present in candidate collection, runs one candidate full suite after exact capture pass, and writes unique ZIP plus SHA256 sidecar even on failure. Historical internal eligibility arrays are not independently materialized; existing independent oracle regressions complement capture. No exhaustive dynamic-call-path or clean peak-memory acceptance claim.
+
+Remaining gates: review runner CPU smoke/CI; user-approved workstation execution at exact reviewed candidate; verify evidence archive checksums, source/AST, full test identities and CPU/CUDA exact pairs; review resource/lifetime scope and any unresolved compatibility; explicit PR #16 merge approval only after closure. Historical consumer reviews E04/E07, broader R03, I01/I02/I03 and deferred N experiments remain separate. No main modifications.

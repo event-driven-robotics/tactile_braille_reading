@@ -190,14 +190,14 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
     # - keep floating-point master parameters for optimizer updates
     # - use quantized proxy tensors only in the forward pass
     bits = params.get("quantize_weights")
-    rec_ff_weights = quantize_weight(rec_layer.ff_weights, bits)
+    input_math_weights = quantize_weight(rec_layer.ff_weights, bits)
     rec_rec_weights = quantize_weight(rec_layer.rec_weights, bits)
     out_ff_weights = quantize_weight(ff_layer.ff_weights, bits)
 
     expanded_inputs = expand_input_copies(
         inputs, params["nb_input_copies"])
     input_projection = torch.einsum(
-        "abc,cd->abd", expanded_inputs, rec_ff_weights.t())
+        "abc,cd->abd", expanded_inputs, input_math_weights.t())
 
     finite_tensors([('input projection', input_projection)], 'forward')
     if return_syn:
@@ -252,7 +252,7 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
     if _eprop_weight_sink is not None:
         # Keep the actual pre-mask mathematical recurrent matrix (including
         # its diagonal for autapses), not a newly quantized or cloned tensor.
-        _eprop_weight_sink.append((rec_ff_weights, rec_rec_weights, out_ff_weights))
+        _eprop_weight_sink.append((input_math_weights, rec_rec_weights, out_ff_weights))
     if _eprop_input_sink is not None:
         _eprop_input_sink.append(expanded_inputs)
     return readout_activity, other_recs

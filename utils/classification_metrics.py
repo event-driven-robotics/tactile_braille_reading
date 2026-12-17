@@ -81,10 +81,10 @@ class ClassificationMetrics:
         if self.num_classes is not None and c != self.num_classes:
             raise ValueError("Class count changed within an epoch.")
         self.num_classes = c
-        correct = scores.gather(1, targets[:, None]).squeeze(1)
-        incorrect_max = scores.scatter(1, targets[:, None], -torch.inf).amax(1)
-        incorrect_total = scores.sum(1) - correct
-        margin = correct - incorrect_max
+        true_class_score = scores.gather(1, targets[:, None]).squeeze(1)
+        max_other_class_score = scores.scatter(1, targets[:, None], -torch.inf).amax(1)
+        total_other_class_score = scores.sum(1) - true_class_score
+        margin = true_class_score - max_other_class_score
         tie = (scores == scores.amax(1, keepdim=True)).sum(1) > 1
         expected = expected_correctness(scores, targets)
         log_probs = F.log_softmax(scores, dim=1)
@@ -94,8 +94,8 @@ class ClassificationMetrics:
         hidden = temporal_sum(hidden_spikes.detach()).to(torch.float64).mean(1)
         silent = (scores == 0).all(1)
         self.batches.append(torch.stack([
-            correct, incorrect_max, margin, tie, expected, hidden, silent,
-            incorrect_total, entropy, nll, targets,
+            true_class_score, max_other_class_score, margin, tie, expected, hidden, silent,
+            total_other_class_score, entropy, nll, targets,
         ], dim=1).to(torch.float64))
         return expected
 
@@ -105,7 +105,7 @@ class ClassificationMetrics:
         a = torch.cat(self.batches).cpu().numpy()
         if not np.isfinite(a).all():
             raise FloatingPointError("Non-finite classification diagnostics.")
-        correct, competitor, margin, tie, expected, hidden, silent, incorrect, entropy, nll, target = a.T
+        true_class_score, max_other_class_score, margin, tie, expected, hidden, silent, total_other_class_score, entropy, nll, target = a.T
         c = self.num_classes
         counts = np.bincount(target.astype(int), minlength=c)
         per_class_accuracy = np.full(c, np.nan)
@@ -136,10 +136,10 @@ class ClassificationMetrics:
             "margin_positive_fraction": float((margin > 0).mean()),
             "margin_zero_fraction": float((margin == 0).mean()),
             "margin_negative_fraction": float((margin < 0).mean()),
-            "score_correct_mean": float(correct.mean()),
-            "score_incorrect_max_mean": float(competitor.mean()),
-            "score_incorrect_mean": float(incorrect.mean() / (c - 1)),
-            "score_incorrect_total_mean": float(incorrect.mean()),
+            "score_correct_mean": float(true_class_score.mean()),
+            "score_incorrect_max_mean": float(max_other_class_score.mean()),
+            "score_incorrect_mean": float(total_other_class_score.mean() / (c - 1)),
+            "score_incorrect_total_mean": float(total_other_class_score.mean()),
             "tie_fraction": float(tie.mean()),
             "output_silent_fraction": float("nan") if self.eprop else float(silent.mean()),
             "hidden_spikes_mean": float(hidden.mean()),

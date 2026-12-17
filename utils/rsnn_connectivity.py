@@ -14,19 +14,19 @@ def connectivity(layers, bits):
     masters = dict(zip(KEYS, (layers[0].ff_weights, layers[0].rec_weights, layers[1].ff_weights)))
     result = {}
     for key, tensor in masters.items():
-        w = tensor.detach()
-        if not bool(torch.isfinite(w).all()):
+        master_weights = tensor.detach()
+        if not bool(torch.isfinite(master_weights).all()):
             raise FloatingPointError(f"Nonfinite connectivity master: {key}")
-        q = quantize_weight(w, bits)
-        mask = torch.ones_like(w, dtype=torch.bool)
+        quantized_weights = quantize_weight(master_weights, bits)
+        mask = torch.ones_like(master_weights, dtype=torch.bool)
         if key == "rec_rec_weights":
-            if w.ndim != 2 or w.shape[0] != w.shape[1]:
+            if master_weights.ndim != 2 or master_weights.shape[0] != master_weights.shape[1]:
                 raise ValueError("Recurrent master must be square")
             if not getattr(layers[0], 'allow_autapses', False):
                 mask.fill_diagonal_(False)
-        result["master_"+key] = w.cpu().numpy().copy()
-        result["quantized_"+key] = q.detach().cpu().numpy().copy()
-        result["active_"+key] = (q * mask).detach().cpu().numpy().copy()
+        result["master_"+key] = master_weights.cpu().numpy().copy()
+        result["quantized_"+key] = quantized_weights.detach().cpu().numpy().copy()
+        result["active_"+key] = (quantized_weights * mask).detach().cpu().numpy().copy()
         result["mask_"+key] = mask.cpu().numpy().copy()
     return result
 

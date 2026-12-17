@@ -165,7 +165,7 @@ def make_case(device,dtype,mode,soft,lower,noisy,bits,K,monkeypatch,allow_autaps
     for a,b in zip(q,w): np.testing.assert_array_equal(a.detach().cpu().numpy(),b)
     args=dict(expanded_input_history=xx.permute(1,0,2),readout_probability_history=out.permute(1,0,2),one_hot_targets=xx.new_tensor(yt),nominal_threshold=1.,
               hidden_pre_reset_membrane_history=recs[0].permute(1,0,2),hidden_spike_history=recs[1].permute(1,0,2),
-              input_math_weights=q[0],w_rec=q[1],w_out=q[2],params=p,grad_targets=tuple(masters),
+              input_math_weights=q[0],recurrent_math_weights=q[1],w_out=q[2],params=p,grad_targets=tuple(masters),
               refractory_mask=layers[0].refractory_rec.permute(1,0,2),
               clamp_gate=None if lower is None else layers[0].clamp_rec.permute(1,0,2),
               realized_threshold=layers[0].threshold_rec)
@@ -223,7 +223,7 @@ def test_clamp_equality_and_gate_including_direct_input(mode):
     p=dict(eprop=True,eprop_mode=mode,soft_reset=True,lower_bound=1.,
            beta_mem_rec=.5,beta_mem=.5,gamma=.3,delayed_output=1)
     args=dict(expanded_input_history=x,readout_probability_history=yo,one_hot_targets=torch.zeros((1,1),dtype=x.dtype),nominal_threshold=1.,hidden_pre_reset_membrane_history=v,hidden_spike_history=z,
-              input_math_weights=mats[0],w_rec=mats[1],w_out=mats[2],params=p)
+              input_math_weights=mats[0],recurrent_math_weights=mats[1],w_out=mats[2],params=p)
     with pytest.raises(ValueError,match="pre-clamp gate"): training.grads_batch(**args)
     for first,expected in ((False,0.),(True,.3 if mode=="bellec" else .15)):
         for w in mats: w.grad=None
@@ -242,7 +242,7 @@ def test_late_supervision_keeps_all_three_early_histories(mode):
     p=dict(eprop=True,eprop_mode=mode,soft_reset=True,beta_mem_rec=.5,beta_mem=.5,
            gamma=.3,delayed_output=1)
     args=dict(expanded_input_history=x,readout_probability_history=yo,one_hot_targets=x.new_tensor([[1.,0.]]),nominal_threshold=1.,hidden_pre_reset_membrane_history=v,hidden_spike_history=z,
-              input_math_weights=w[0],w_rec=w[1],w_out=w[2],params=p)
+              input_math_weights=w[0],recurrent_math_weights=w[1],w_out=w[2],params=p)
     training.grads_batch(**args)
     first=[m.grad.clone() for m in w]
     assert all(torch.count_nonzero(g)>0 for g in first)

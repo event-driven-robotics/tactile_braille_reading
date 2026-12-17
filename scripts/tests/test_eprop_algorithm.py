@@ -80,7 +80,7 @@ def _run_single_synapse_gradient(
         hidden_pre_reset_membrane_history=v,
         hidden_spike_history=z,
         input_math_weights=w_in,
-        w_rec=w_rec,
+        recurrent_math_weights=w_rec,
         w_out=w_out,
         params=params,
         refractory_mask=refractory_mask,
@@ -183,7 +183,7 @@ def test_masked_recurrent_diagonal_gradient_is_zero(mode: str) -> None:
         hidden_pre_reset_membrane_history=torch.ones((2, 1, 1), dtype=torch.float64),
         hidden_spike_history=torch.tensor([[[1.0]], [[0.0]]], dtype=torch.float64),
         input_math_weights=w_in,
-        w_rec=w_rec,
+        recurrent_math_weights=w_rec,
         w_out=w_out,
         params=params,
     )
@@ -341,7 +341,7 @@ def test_replicated_inputs_produce_matching_gradient_columns(mode: str) -> None:
         hidden_pre_reset_membrane_history=torch.ones((1, 1, 1), dtype=torch.float64),
         hidden_spike_history=torch.zeros((1, 1, 1), dtype=torch.float64),
         input_math_weights=w_in,
-        w_rec=w_rec,
+        recurrent_math_weights=w_rec,
         w_out=w_out,
         params=params,
     )

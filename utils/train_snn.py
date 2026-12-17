@@ -945,7 +945,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                                 one_hot_targets=one_hot_encoded,
                                 thr=params["spike_threshold"],
                                 hidden_pre_reset_membrane_history=mem_rec_hidden.permute(1, 0, 2),
-                                z=spk_rec_hidden.permute(1, 0, 2),
+                                hidden_spike_history=spk_rec_hidden.permute(1, 0, 2),
                                 w_in=w_in_math,
                                 w_rec=w_rec_math,
                                 w_out=w_out_math,
@@ -1305,7 +1305,7 @@ def eprop_eligibility_variant(params):
 
 @torch.no_grad()
 def grads_batch(expanded_input_history: torch.Tensor, readout_probability_history: torch.Tensor, one_hot_targets: torch.Tensor, thr: float,
-                hidden_pre_reset_membrane_history: torch.Tensor, z: torch.Tensor, w_in: torch.Tensor,
+                hidden_pre_reset_membrane_history: torch.Tensor, hidden_spike_history: torch.Tensor, w_in: torch.Tensor,
                 w_rec: torch.Tensor, w_out: torch.Tensor, params: dict,
                 grad_targets: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None,
                 refractory_mask: torch.Tensor | None = None,
@@ -1326,20 +1326,20 @@ def grads_batch(expanded_input_history: torch.Tensor, readout_probability_histor
         raise ValueError("Manual e-prop supports exponential membrane decay without synapse dynamics")
     mode = _normalize_eprop_mode(params.get("eprop_mode", "frenkel"))
     T, B, I = expanded_input_history.shape
-    H = z.shape[-1]
+    H = hidden_spike_history.shape[-1]
     soft_reset = bool(params.get("soft_reset", False))
     beta = float(params["beta_mem_rec"])
     kappa = float(params["beta_mem"])
     nominal_threshold = float(thr)
     if not np.isfinite(nominal_threshold) or nominal_threshold <= 0:
         raise ValueError("Nominal e-prop threshold must be positive and finite")
-    if hidden_pre_reset_membrane_history.shape != z.shape or z.shape[:2] != (T,B) or readout_probability_history.shape[:2] != (T,B):
+    if hidden_pre_reset_membrane_history.shape != hidden_spike_history.shape or hidden_spike_history.shape[:2] != (T,B) or readout_probability_history.shape[:2] != (T,B):
         raise ValueError("Incompatible time/batch histories")
     if clamp_gate is None and params.get("lower_bound") is not None:
         raise ValueError("E-prop clamp requires the same-forward pre-clamp gate")
-    if clamp_gate is not None and (clamp_gate.shape != z.shape or clamp_gate.dtype != torch.bool):
+    if clamp_gate is not None and (clamp_gate.shape != hidden_spike_history.shape or clamp_gate.dtype != torch.bool):
         raise ValueError("clamp_gate must be boolean and match hidden history")
-    if refractory_mask is not None and refractory_mask.shape != z.shape:
+    if refractory_mask is not None and refractory_mask.shape != hidden_spike_history.shape:
         raise ValueError("refractory_mask must match hidden history")
     if realized_threshold is None and params.get("threshold_noise_std") not in (None,0):
         raise ValueError("Noisy e-prop requires same-forward realized thresholds")
@@ -1381,7 +1381,7 @@ def grads_batch(expanded_input_history: torch.Tensor, readout_probability_histor
     previous_hidden_spikes = expanded_input_history.new_zeros((B,H))
     one_hot_targets_cast = one_hot_targets.to(dtype)
     for t in range(T):
-        current_hidden_spikes = z[t]
+        current_hidden_spikes = hidden_spike_history[t]
         if trainable_families[2]:
             filtered_hidden_spikes = kappa * filtered_hidden_spikes + current_hidden_spikes
         if trainable_families[0] or trainable_families[1]:

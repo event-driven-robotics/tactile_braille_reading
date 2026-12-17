@@ -150,21 +150,21 @@ def _nested_rows(value, nchan):
 
 def _rasterize(streams, nchan, base, selected, layout, duration, dt, legacy_empty):
     num_steps = (duration + dt - 1) // dt
-    x = np.zeros((num_steps, 2 * len(selected)), dtype=np.bool_)
-    local = {taxel_id: selected_taxel_index for selected_taxel_index, taxel_id in enumerate(selected)}
+    raster = np.zeros((num_steps, 2 * len(selected)), dtype=np.bool_)
+    taxel_to_local_index = {taxel_id: selected_taxel_index for selected_taxel_index, taxel_id in enumerate(selected)}
     counts = Counter(raw_rows=0, excluded_taxel=0, late_rows=0, collisions=0,
                      occupied_bins=0)
     end = Decimal(duration)
     for s, value in enumerate(streams):
-        a = _rows(value, legacy_empty)
-        if not np.isfinite(a).all():
+        event_rows = _rows(value, legacy_empty)
+        if not np.isfinite(event_rows).all():
             raise ValueError("Nonfinite event time or taxel ID")
-        ids = a[:, 1]
+        ids = event_rows[:, 1]
         if np.any(ids != np.trunc(ids)) or np.any(ids < base) or np.any(ids >= nchan + base):
             raise ValueError("Noninteger or out-of-range event taxel ID")
-        if np.any(a[:, 0] < 0):
+        if np.any(event_rows[:, 0] < 0):
             raise ValueError("Negative trial-relative event time")
-        for t, source_taxel_id in a:
+        for t, source_taxel_id in event_rows:
             counts["raw_rows"] += 1
             taxel_id = int(source_taxel_id) - base
             # Decimal shortest round-trip representation of the stored value.
@@ -173,17 +173,17 @@ def _rasterize(streams, nchan, base, selected, layout, duration, dt, legacy_empt
             if ms >= end:
                 counts["late_rows"] += 1
                 continue
-            if taxel_id not in local:
+            if taxel_id not in taxel_to_local_index:
                 counts["excluded_taxel"] += 1
                 continue
             time_bin_index = int(ms // dt)
-            feature_index = local[taxel_id] + s * len(selected) if layout == "fa-sa-rows" else 2 * local[taxel_id] + s
-            if x[time_bin_index, feature_index]:
+            feature_index = taxel_to_local_index[taxel_id] + s * len(selected) if layout == "fa-sa-rows" else 2 * taxel_to_local_index[taxel_id] + s
+            if raster[time_bin_index, feature_index]:
                 counts["collisions"] += 1
             else:
-                x[time_bin_index, feature_index] = True
+                raster[time_bin_index, feature_index] = True
                 counts["occupied_bins"] += 1
-    return x, dict(counts)
+    return raster, dict(counts)
 
 
 def _feature_maps(layout, selected, copies):

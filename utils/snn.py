@@ -145,8 +145,8 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
             Emitted readout spikes (BPTT) or class probabilities (e-prop)
             [batch, time, output_neurons]
         - other_recs : list
-            [mem_rec_hidden, hidden_spike_history, readout_membrane_history] recordings from layers
-            - mem_rec_hidden : torch.Tensor [batch, time, hidden_neurons]
+            [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history] recordings from layers
+            - hidden_pre_reset_membrane_history : torch.Tensor [batch, time, hidden_neurons]
             - hidden_spike_history : torch.Tensor [batch, time, hidden_neurons]
             - readout_membrane_history : torch.Tensor [batch, time, output_neurons]
 
@@ -201,10 +201,10 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
 
     finite_tensors([('input projection', input_projection)], 'forward')
     if return_syn:
-        hidden_spike_history, mem_rec_hidden, syn_rec_hidden = rec_layer.compute_activity(
+        hidden_spike_history, hidden_pre_reset_membrane_history, syn_rec_hidden = rec_layer.compute_activity(
             input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
     else:
-        hidden_spike_history, mem_rec_hidden = rec_layer.compute_activity(
+        hidden_spike_history, hidden_pre_reset_membrane_history = rec_layer.compute_activity(
             input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
     
     # Readout layer
@@ -243,10 +243,10 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
                 readout_projection, params['data_steps'], params["lower_bound"], return_syn=return_syn)
 
     if return_syn:
-        other_recs = [mem_rec_hidden, hidden_spike_history, readout_membrane_history,
+        other_recs = [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history,
                       syn_rec_hidden, syn_rec_readout]
     else:
-        other_recs = [mem_rec_hidden, hidden_spike_history, readout_membrane_history]
+        other_recs = [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history]
 
     check_activity(readout_activity, other_recs, inputs, params, layers)
     if _eprop_weight_sink is not None:

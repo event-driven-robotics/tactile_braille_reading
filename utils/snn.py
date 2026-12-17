@@ -192,7 +192,7 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
     bits = params.get("quantize_weights")
     input_math_weights = quantize_weight(rec_layer.ff_weights, bits)
     recurrent_math_weights = quantize_weight(rec_layer.rec_weights, bits)
-    out_ff_weights = quantize_weight(ff_layer.ff_weights, bits)
+    readout_math_weights = quantize_weight(ff_layer.ff_weights, bits)
 
     expanded_inputs = expand_input_copies(
         inputs, params["nb_input_copies"])
@@ -208,14 +208,14 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
             input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
     
     # Readout layer
-    readout_projection = torch.einsum("abc,cd->abd", (spk_rec_hidden, out_ff_weights.t()))
+    readout_projection = torch.einsum("abc,cd->abd", (spk_rec_hidden, readout_math_weights.t()))
 
     finite_tensors([('readout projection', readout_projection)], 'forward')
     if forward_diagnostics is not None:
         if forward_diagnostics:
             raise ValueError('Forward diagnostics destination must be empty')
         forward_diagnostics['readout_projection'] = readout_projection.detach().clone()
-        forward_diagnostics['readout_weights'] = out_ff_weights.detach().clone()
+        forward_diagnostics['readout_weights'] = readout_math_weights.detach().clone()
     if params.get("eprop", False):
         beta_out = float(params.get("beta_mem", ff_layer.beta))
         readout_bias = float(params.get("readout_bias", 0.0))
@@ -252,7 +252,7 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
     if _eprop_weight_sink is not None:
         # Keep the actual pre-mask mathematical recurrent matrix (including
         # its diagonal for autapses), not a newly quantized or cloned tensor.
-        _eprop_weight_sink.append((input_math_weights, recurrent_math_weights, out_ff_weights))
+        _eprop_weight_sink.append((input_math_weights, recurrent_math_weights, readout_math_weights))
     if _eprop_input_sink is not None:
         _eprop_input_sink.append(expanded_inputs)
     return readout_activity, other_recs

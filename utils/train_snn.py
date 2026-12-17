@@ -1410,8 +1410,8 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                     if clamp_gate is not None:
                         state_derivative_traces[i] = state_derivative_traces[i] * clamp_gate[t].unsqueeze(-1)
                 if mode == "bellec":
-                    local = state_derivative_traces[i].unsqueeze(1) if factorized else state_derivative_traces[i]
-                    filtered_eligibility_traces[i] = kappa * filtered_eligibility_traces[i] + psi.unsqueeze(-1) * local
+                    local_state_derivative = state_derivative_traces[i].unsqueeze(1) if factorized else state_derivative_traces[i]
+                    filtered_eligibility_traces[i] = kappa * filtered_eligibility_traces[i] + psi.unsqueeze(-1) * local_state_derivative
         if t >= start:
             class_error = yo[t].to(dtype) - yt_float
             if active[0] or active[1]:

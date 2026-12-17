@@ -87,10 +87,10 @@ class ClassificationMetrics:
         margin = true_class_score - max_other_class_score
         tie = (scores == scores.amax(1, keepdim=True)).sum(1) > 1
         expected_correctness_per_sample = expected_correctness(scores, targets)
-        log_probs = F.log_softmax(scores, dim=1)
-        probabilities = log_probs.exp()
-        entropy = -(probabilities * log_probs).sum(1) / math.log(c)
-        nll = -log_probs.gather(1, targets[:, None]).squeeze(1)
+        score_log_probabilities = F.log_softmax(scores, dim=1)
+        score_probabilities = score_log_probabilities.exp()
+        entropy = -(score_probabilities * score_log_probabilities).sum(1) / math.log(c)
+        nll = -score_log_probabilities.gather(1, targets[:, None]).squeeze(1)
         mean_hidden_spike_count = temporal_sum(hidden_spikes.detach()).to(torch.float64).mean(1)
         zero_score_row = (scores == 0).all(1)
         self.batches.append(torch.stack([

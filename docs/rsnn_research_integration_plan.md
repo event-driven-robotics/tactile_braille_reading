@@ -1,0 +1,149 @@
+# RSNN research integration — living inventory (RI)
+
+2026-12-17. User approved main-first selective integration and efficient grouped batches; no approval to alter accepted scientific behavior or launch expensive studies. This is a documentation-only starting checkpoint, not an exhaustive audit closure or scientific acceptance.
+
+## Immutable identities and authority
+
+| Role | Commit |
+|---|---|
+| Integration base / main (PR #14 merge) | 80acfc536fa244bc55b7c9d8ea479c14c7073577 |
+| Research source (PR #13) | 19981c385272f195758cd03a7fcde4805242720d |
+| Common ancestor / L0 | 608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7 |
+| Frozen R1 | e49821cb75b5a862a5d229a7efc80fb40e5a36eb |
+| Accepted P5 | bf71ca9397a97c00e30552bf85658324b04344da |
+| Accepted N1 | 802c237bcb6ebb146d28eb0417038035d4bf228b |
+
+Verified GitHub compare in both directions: 141 research-only commits, 696 main-only commits; 67 research-changed paths, 166 main-changed paths, 11 shared. All three accepted reference commits are ancestors of main. N1 is four commits behind main; accepted 36 exact pairs and 1935 regression identities per closure; P5 72 exact pairs. No new tests executed. Read authority: AGENTS.md, README.md, docs/DEVELOPER_GUIDE.md, rsnn_code_naming_reference.md, rsnn_n1a_semantic_naming_audit.md, rsnn_n1_closure.md, rsnn_performance_p3_closure.md, rsnn_performance_p4_reference.md, rsnn_performance_p5_closure.md, rsnn_model_conventions.md, rsnn_post_p5_work_packages.md. Relevant sections retrieved; large outputs were targeted/truncated. PR #13 and its tracker/work groups, feature schemas and acceptance evidence reviewed. Original workstation archives not re-opened. All historical docs must retain execution identity.
+
+## Disposition register
+
+Status V = source divergence verified; P = further review required. All integration entries OPEN. Priorities P0 block scientific acceptance, P1 feature correctness, P2 offline scope. Evidence links below use immutable revisions. Per-entry source anchors refer to those revisions, not live line-number dependencies.
+
+| ID | Priority / status | Ancestor and independent evolution | Integration disposition and scientific risk | Required gate |
+|---|---|---|---|---|
+| RI-001 | P0 V | train_snn.grads_batch, hidden_spike_regularizers, _eprop_spike_derivative unchanged in research vs L0; main corrected and renamed. | Supersede legacy research core; never restore recurrences, reset/clamp/noise, autapses, quantization/STE or gradient scaling. | Protected AST, exact four-mode comparisons |
+| RI-002 | P1 V | L0 single total backward; research train lines 942–960 uses autograd.grad on weighted component losses and masters; main train 976–1005 retains accepted backward and integrity/optimizer checks. | Add sampled BPTT hook around existing training_loss.backward; preserve Adamax gradients, mandatory checks and tensor releases; no e-prop component-loss interpretation. Verify empty/frozen family and nonfinite diagnostic handling. | Analytic component oracle; exact on/off gradients, updates, RNG and selection |
+| RI-003 | P0 V | L0 collector; research adds score columns/callback but uses direct .sum(1); main ClassificationMetrics.update/summarize uses temporal_sum, FP32/64 policy and N1 names. expected_correctness algorithm appears equivalent in inspected versions. | Keep main reductions and dtype handling; capture scores separately if concatenation changes strides/reductions. Do not duplicate collector or replace main metric arithmetic. | Exact aggregate and per-sample reconstruction, ties, partial batches, absent classes |
+| RI-004 | P0 V | L0 evaluation; research adds sample callback; main _evaluate_classification uses evaluation_scope, independent loader/noise/tie RNG, resolve_supervision, finite checks, complete coverage. | Same-forward validation-only capture, no predictions or draws added, no extra run_snn, no weakening errors. | Exact four-mode on/off including noise, supervision, RNG and call counts |
+| RI-005 | P0 V | L0/research filtered-membership-v1; research adds validation_sample_ids filtered indices; main data_loader lines 296–339 ordered-source-membership-v2, data SHA, preprocessing ID, ordered source rows and mapping. | Do not transplant legacy IDs or infer base. Proposed new companion version with explicit ordered source-row identity and dataset/preprocessing/split binding, or preserve filtered IDs with explicit identity declaration after review. Historical v1 remains read-only. No change to dataset tensors, order, split or RNG. | Schema decision before W4; channel bounds, split/order and mismatched provenance rejection |
+| RI-006 | P1 V | Research writer validates order/shape and exclusive files; reader validate_record explicitly BPTT output_spike_count, producer also supports e-prop summed probabilities. | Preserve v1 legacy reader and BPTT analysis; new capture version and explicit e-prop capability boundaries. Never interpret probabilities as spikes. No test/train companion records. | Round-trip, incorrect pair/schema/IDs/order, nonfinite, full coverage |
+| RI-007 | P0 V | L0 monitor exact/rounded reconciliation; research adds gradient allowlist, joint grid, non_grid_log_folder and minute ETA; main adds v5 fields, corrected provenance and failed_rep status. | Adapt main collect/discover_non_grid/export, not whole-file replacement. Verify failure precedence for both controlled and ordinary scopes; preserve missingness and historical nested/direct alias correction. | Exact-over-rounded, conflicting snapshots, failed reps, no test leaks, alias identity |
+| RI-008 | P1 V | Both entrypoints independently changed: research optional validation writer/config checks; main corrected data manifest, RNG, persistence, autapses, connectivity, failure handling. | Port optional configuration/callbacks only, default off; no HPO search-space changes. | CLI/NNI focused tests, selection and checkpoints |
+| RI-009 | P1 V | Controlled runner same at L0/main for inspected grid paths; research adds reg_spikes_grid and opt-in flags. Both runner plans declare metrics_schema_version 4 while main producer history_metadata/epoch writer declares 5. | Keep fixed-L1 default and additive grid. Resolve plan declaration vs actual row schema explicitly, retain historical plan compatibility; do not blindly bump exporter v1. | Dry-run and worker argument tests, exact coefficient provenance |
+| RI-010 | P2 V | Research benchmark planner/runner new; legacy v3 pilot preflight, clean-checkout, fingerprints, matched arms. Main accepted P4/P5 harnesses distinct. | Keep historical benchmark preflight separate from corrected-main plans; no new launches; preserve existing accepted runners. | Synthetic preflight, mock execution and mismatch rejection |
+| RI-011 | P2 V/P | Offline campaign analysis/report/plot/cost/extended tools new; campaign pins original execution and score conventions. Main has corrected sample-weighted losses and explicit supervision. | Historical pins unchanged; generic analyzer must reject unsupported loss/score/window semantics; full-trial emitted spikes cannot be derived from e-prop probability sums or truncated window. | Synthetic oracle, checksums, schema v4/v5 separation |
+| RI-012 | P2 V | Historical sample difficulty source uses fixed GHIJKL and split/sample identity. Input defect was channels, not class mapping. | Preserve results and scope; no corrected-input transfer, no class remapping, no joining across identities. | Sample order, fractional confusion, hash verification |
+| RI-013 | P2 V | Offline replay uses ENGINE_REV c4b82cd83d6e68657a49bf0ee80b9b48b563fcc0; consumer pins READER_BLOB 32c1650d6eab8acfca5c13723e9c648d737639f9 and ADAPTER_BLOB 78ebdce81ef941a6715b6ad0c2ff255969836e60. | Preserve explicit external dependencies; verify object resolution locally, no live ES/pruning/PR #11 merge. | Pinned dependency checks and synthetic replay; E04/E07 acceptance separate |
+| RI-014 | P0 V/P | N1 E27/E28 breaking nine keyword changes; research observer monkeypatches grads_batch and old training names. | Use naming crosswalk; inspect every live caller, wrapper and signature; no aliases; historical names/serialized keys unchanged. | Token-aware/AST bindings and keyword/static signature audit |
+| RI-015 | P0 V/P | Main and research overlap training integration and NNI tests; research NNI asserts metrics schema 4. | Preserve main tests; adapt additions and old fixtures to current contract. Account for all 1935 baseline IDs plus new IDs. | Collect IDs at main and candidate; no unexpected skip/fail/error or lost tests |
+| RI-016 | P1 V | Both README/guide changed; research historical docs and main accepted scientific contracts. | Integrate live instructions from main plus features; keep immutable historical narrative and pins. | Doc/link/CLI/schema audit |
+| RI-017 | P0 V/P | Main P5 optimizes refractory, probabilities, Jacobian, histories, same-forward weights/expanded inputs; research predates P5. | Protect core files, operations, release order; avoid extra allocation/graph retention when off. | AST/byte comparison, call counts, bounded memory sanity; no timing campaign |
+
+Source trees: [L0](https://github.com/event-driven-robotics/tactile_braille_reading/tree/608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7), [main](https://github.com/event-driven-robotics/tactile_braille_reading/tree/80acfc536fa244bc55b7c9d8ea479c14c7073577), [research](https://github.com/event-driven-robotics/tactile_braille_reading/tree/19981c385272f195758cd03a7fcde4805242720d); [PR #13](https://github.com/event-driven-robotics/tactile_braille_reading/pull/13), [PR #14](https://github.com/event-driven-robotics/tactile_braille_reading/pull/14). Direct compare results and function/section inspection underpin V entries. This is not a completed full-source AST review.
+
+## Complete path-level routing inventory (67/67)
+
+Every research-changed path is assigned an initial disposition; this does not assert every implementation is audited or portable. Shared = changed independently on both sides, not necessarily textual conflict. No production changes in W0 checkpoint.
+
+| Path | Overlap | Package | RI | Disposition |
+|---|---|---|---|---|
+| `README.md` | Both | W5 | RI-016 | Reconcile from main; preserve accepted contracts |
+| `docs/DEVELOPER_GUIDE.md` | Both | W5 | RI-016 | Reconcile from main; preserve accepted contracts |
+| `docs/RSNN_METRICS.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/RSNN_RESEARCH_GUIDE.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/gradient_diagnostics.md` | Research only | W3 | RI-002 | Port with master-gradient and sampling gates |
+| `docs/research_export_schema.md` | Research only | W2 | RI-007/009/016 | Reconcile aggregate v1, producer v5 and historical variants |
+| `docs/rsnn_campaign_cost.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/rsnn_companion_reproducibility.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/rsnn_consumer_audit.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/rsnn_early_stopping_evidence_registry.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/rsnn_early_stopping_research_handover.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/rsnn_efficiency_research_plan.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/rsnn_hpo_scope_audit.md` | Research only | W2 | RI-007/013 | Historical alias audit; no HPO changes |
+| `docs/rsnn_research_followup_plan.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/rsnn_research_work_groups.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/rsnn_sample_difficulty.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/rsnn_snapshot_overlap_audit.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/rsnn_weekend_analysis.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/rsnn_weekend_extended_findings.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/rsnn_weekend_findings.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/rsnn_weekend_stopping_followup.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/rsnn_weekend_stopping_replay.md` | Research only | W1/W5 | RI-016 | Preserve historical records; reconcile live instructions separately |
+| `docs/validation_sample_schema.md` | Research only | W4 | RI-005/006 | Adapt identity/reader contract; preserve v1 history |
+| `scripts/analyze_controlled_rsnn.py` | Research only | W1/W2 | RI-011/007 | Port reader and inspect v5/full-window/failure semantics |
+| `scripts/analyze_rsnn_campaign.py` | Research only | W1 | RI-011 | Port offline capability with dependency and regression review |
+| `scripts/analyze_rsnn_campaign_cost.py` | Research only | W1 | RI-011 | Port offline capability with dependency and regression review |
+| `scripts/analyze_rsnn_campaign_extended.py` | Research only | W1 | RI-011 | Port offline capability with dependency and regression review |
+| `scripts/analyze_rsnn_campaign_stopping.py` | Research only | W1 | RI-013/006 | Preserve pinned offline dependencies; check schema coupling |
+| `scripts/analyze_rsnn_sample_difficulty.py` | Research only | W1 | RI-012 | Preserve historical input and split scope |
+| `scripts/analyze_rsnn_stopping_followup.py` | Research only | W1 | RI-013/006 | Preserve pinned offline dependencies; check schema coupling |
+| `scripts/analyze_validation_samples.py` | Research only | W4 | RI-005/006 | Adapt identity/reader contract; preserve v1 history |
+| `scripts/audit_rsnn_companion_reproducibility.py` | Research only | W1 | RI-013/006 | Preserve pinned offline dependencies; check schema coupling |
+| `scripts/audit_rsnn_consumer.py` | Research only | W1 | RI-013/006 | Preserve pinned offline dependencies; check schema coupling |
+| `scripts/audit_rsnn_hpo_scope.py` | Research only | W2 | RI-007/013 | Historical alias audit; no HPO changes |
+| `scripts/audit_rsnn_snapshot_overlap.py` | Research only | W1 | RI-013/006 | Preserve pinned offline dependencies; check schema coupling |
+| `scripts/braille_reading_rsnn.py` | Both | W3/W4 | RI-008 | Adapt opt-in options/callbacks only |
+| `scripts/monitor_controlled_rsnn.py` | Both | W2 | RI-007/009 | Reconcile monitor/runner; preserve status and provenance |
+| `scripts/plan_rsnn_benchmarks.py` | Research only | W2 | RI-010 | Port planner/orchestrator; preflight only |
+| `scripts/plot_rsnn_campaign.py` | Research only | W1 | RI-011 | Port offline capability with dependency and regression review |
+| `scripts/report_rsnn_campaign.py` | Research only | W1 | RI-011 | Port offline capability with dependency and regression review |
+| `scripts/run_controlled_rsnn_experiment.py` | Research only | W2 | RI-007/009 | Reconcile monitor/runner; preserve status and provenance |
+| `scripts/run_rsnn_benchmarks.py` | Research only | W2 | RI-010 | Port planner/orchestrator; preflight only |
+| `scripts/tests/test_analyze_controlled_rsnn.py` | Research only | W1/W2 | RI-011/007 | Port reader and inspect v5/full-window/failure semantics |
+| `scripts/tests/test_analyze_rsnn_campaign.py` | Research only | W1 | RI-011 | Port offline capability with dependency and regression review |
+| `scripts/tests/test_analyze_rsnn_campaign_cost.py` | Research only | W1 | RI-011 | Port offline capability with dependency and regression review |
+| `scripts/tests/test_analyze_rsnn_campaign_extended.py` | Research only | W1 | RI-011 | Port offline capability with dependency and regression review |
+| `scripts/tests/test_analyze_rsnn_campaign_stopping.py` | Research only | W1 | RI-013/006 | Preserve pinned offline dependencies; check schema coupling |
+| `scripts/tests/test_analyze_rsnn_sample_difficulty.py` | Research only | W1 | RI-012 | Preserve historical input and split scope |
+| `scripts/tests/test_analyze_rsnn_stopping_followup.py` | Research only | W1 | RI-013/006 | Preserve pinned offline dependencies; check schema coupling |
+| `scripts/tests/test_audit_rsnn_companion_reproducibility.py` | Research only | W1 | RI-013/006 | Preserve pinned offline dependencies; check schema coupling |
+| `scripts/tests/test_audit_rsnn_consumer.py` | Research only | W1 | RI-013/006 | Preserve pinned offline dependencies; check schema coupling |
+| `scripts/tests/test_audit_rsnn_hpo_scope.py` | Research only | W2 | RI-007/013 | Historical alias audit; no HPO changes |
+| `scripts/tests/test_audit_rsnn_snapshot_overlap.py` | Research only | W1 | RI-013/006 | Preserve pinned offline dependencies; check schema coupling |
+| `scripts/tests/test_controlled_rsnn_experiment.py` | Research only | W2 | RI-007/009 | Reconcile monitor/runner; preserve status and provenance |
+| `scripts/tests/test_gradient_telemetry.py` | Research only | W3 | RI-002 | Port with master-gradient and sampling gates |
+| `scripts/tests/test_monitor_controlled_rsnn.py` | Research only | W2 | RI-007/009 | Reconcile monitor/runner; preserve status and provenance |
+| `scripts/tests/test_nni_training_hpo.py` | Both | W3/W4 | RI-014/015 | Append research cases to main; migrate fixtures |
+| `scripts/tests/test_run_rsnn_benchmarks.py` | Research only | W2 | RI-010 | Port planner/orchestrator; preflight only |
+| `scripts/tests/test_training_integration.py` | Both | W3/W4 | RI-014/015 | Append research cases to main; migrate fixtures |
+| `scripts/tests/test_validation_samples.py` | Research only | W4 | RI-005/006 | Adapt identity/reader contract; preserve v1 history |
+| `utils/classification_metrics.py` | Both | W4 | RI-003/004/005/017 | Adapt onto main; preserve reductions, RNG and split |
+| `utils/data_loader.py` | Both | W4 | RI-003/004/005/017 | Adapt onto main; preserve reductions, RNG and split |
+| `utils/gradient_telemetry.py` | Research only | W3 | RI-002 | Port with master-gradient and sampling gates |
+| `utils/nni_braille_reading_rsnn.py` | Both | W3/W4 | RI-008 | Adapt opt-in options/callbacks only |
+| `utils/train_snn.py` | Both | W3/W4 | RI-001/002/004/014/017 | Adapt hooks only; protect mathematical core |
+| `utils/validate_snn.py` | Both | W4 | RI-003/004/005/017 | Adapt onto main; preserve reductions, RNG and split |
+| `utils/validation_samples.py` | Research only | W4 | RI-005/006 | Adapt identity/reader contract; preserve v1 history |
+
+## Dependencies and efficient order
+
+W0: finish static review for the next scoped batch, baseline collection manifest and tracker. W1: offline analysis/reporting with focused synthetic tests; analyzer/companion dependencies may be staged together or held until W2/W4; do not publish a half-working dependency chain. W2: monitor/export/log lookup, controlled runner and benchmark planner. W3: gradient telemetry and entrypoint integration. W4: sample collector/callback, identity/schema, companion tools. W5: docs, exact cumulative acceptance, full suite and draft PR. Use independent commits, source pins and RI IDs. No broad cherry-picks of training/data/evaluation files. Stop on any unexpected protected-source or scientific difference.
+
+Offline dependency graph verified by imports: analyze_controlled_rsnn -> analyze_rsnn_campaign -> campaign report/plot/cost/extended/stopping/sample difficulty; campaign sample_analysis imports analyze_validation_samples; stopping loads the pinned engine; snapshot audit imports pinned consumer verification, companion reproducibility and HPO scope audit depend on those helpers and monitor. Group linked files, tests and docs together or defer dependent entrypoints until prerequisites exist. Offline scripts with legacy schema constraints must remain explicit historical tools, not generic corrected-input claims.
+
+Protected files: utils/snn.py, neuron_models.py, rsnn_rng.py, rsnn_integrity.py, rsnn_checkpoint.py, rsnn_connectivity.py, rsnn_trace.py, encoding_provenance.py. In train_snn protect grads_batch, hidden_spike_regularizers, surrogate, optimizer/update checks and same-forward sinks/lifetimes; data loader preprocessing and split operations protected. Existing public keys, CLI defaults, reference probes and evidence unchanged. No source-line-based instrumentation; no backward keyword aliases.
+
+## Prospective exact-first budget (ceiling, not executed)
+
+- G0 static: all paths routed, source pins verified, per-batch semantic audit complete before edits. Capture baseline pytest collection IDs at the exact main pin; preserve 1935 accepted test identities with explicit mapping if fixture migration is needed. Inspect AST and tokenize naming-only changes, detect obsolete kwargs/callers including monkeypatches and inspect.signature use. No tests removed or tolerances relaxed.
+- G1 focused unit/regression suites per batch; no training except small synthetic fixtures. Verify both CLI and NNI programmatic paths, fail-closed behavior and historical archive compatibility.
+- G2 16 main-vs-integrated disabled pairs (CPU/CUDA x four modes x FP32/FP64) + 20 extended pairs using existing N1 fixture definitions covering clamp, noise, reset, autapses, quantization, frozen families, delayed supervision, partial batches and expanded inputs; no change to historical harness or evidence.
+- G3 16 sample on/off pairs (CPU/CUDA x four modes x FP32/FP64); 8 BPTT gradient on/off pairs (CPU/CUDA x both BPTT modes x precision/quantization variants); 4 combined BPTT pairs (two devices x two modes). Maximum 64 pairs/128 short executions before reuse, with exact comparisons within same device/dtype. Specify complete case table and expected field set before launching. Reuse identical captures where valid. No cross-device bitwise claim.
+- G4 archive/schema/provenance checks, focused memory/lifetime sanity (not a timing study), complete cumulative regression, GitHub CI, review. Compare master/mathematical/active weights, input/history tensors, actual gradients, optimizer/RNG, metrics and loss aggregation, selection, split/maps, checkpoint/trace contracts; timing/unique IDs/provenance semantic comparison. New diagnostic residual contract defined prospectively. No retrospective tolerance changes.
+- Zero budget for expensive timing, HPO, early stopping experiments, or real-data training. Workstation runner and unique evidence archive with source SHA, dirty status, environment, case table, JUnit, comparisons, checksums and failures to be prepared; original historical artifacts unchanged.
+
+## Remaining work / decision log
+
+- [x] Verify Git identities and reference ancestry, PR #14 merged.
+- [x] Choose selective main-based integration; original research branch preserved.
+- [x] Route all 67 research paths, identify eleven overlapping files, record 17 semantic risks.
+- [ ] Complete targeted function/class/caller/AST review and collect baseline test IDs. W0 remains open: connector supports remote source reads and writes but no local checkout/tests have been run.
+- [ ] Resolve new sample ID/schema design explicitly before W4 (proposal above; no schema change approved yet).
+- [ ] Port W1 in dependency-complete batches, verify focused tests.
+- [ ] W2 monitor/runner/export; verify version, status and provenance.
+- [ ] W3 gradient telemetry; W4 sample diagnostics; exact gates.
+- [ ] Prepare local runner and agree detailed case table before execution.
+- [ ] W5 full regression and CI; review new draft PR; explicit final approval before merge.
+- [ ] Carry forward E04/E07 explicit consumer review, R03 broader NNI/status/provenance, I01/I02 historical mapping/identity and I03 checkpoint compatibility. N01–N06 new experiments remain approval-gated. PR #11 and joint LR/hidden-neuron HPO separate.
+
+Evidence log: 2026-12-17 initial GitHub read-only assessment and user-approved fresh branch. Documentation-only tracker; no tests/experiments, no production edits, no main merge, no force push, no change to source PR. Update each entry with commit, actual validation and archive checksum as work proceeds.

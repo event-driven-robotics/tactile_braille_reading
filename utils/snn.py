@@ -208,39 +208,39 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
             input_projection, params['data_steps'], params["lower_bound"], rec_weights=rec_rec_weights, return_syn=return_syn)
     
     # Readout layer
-    h2 = torch.einsum("abc,cd->abd", (spk_rec_hidden, out_ff_weights.t()))
+    readout_projection = torch.einsum("abc,cd->abd", (spk_rec_hidden, out_ff_weights.t()))
 
-    finite_tensors([('readout projection', h2)], 'forward')
+    finite_tensors([('readout projection', readout_projection)], 'forward')
     if forward_diagnostics is not None:
         if forward_diagnostics:
             raise ValueError('Forward diagnostics destination must be empty')
-        forward_diagnostics['readout_projection'] = h2.detach().clone()
+        forward_diagnostics['readout_projection'] = readout_projection.detach().clone()
         forward_diagnostics['readout_weights'] = out_ff_weights.detach().clone()
     if params.get("eprop", False):
         beta_out = float(params.get("beta_mem", ff_layer.beta))
         readout_bias = float(params.get("readout_bias", 0.0))
 
         mem = torch.zeros(
-            (h2.shape[0], h2.shape[2]),
-            device=h2.device,
-            dtype=h2.dtype,
+            (readout_projection.shape[0], readout_projection.shape[2]),
+            device=readout_projection.device,
+            dtype=readout_projection.dtype,
         )
         mem_rec = []
         for t in range(params['data_steps']):
-            mem = beta_out * mem + h2[:, t, :] + readout_bias
+            mem = beta_out * mem + readout_projection[:, t, :] + readout_bias
             mem_rec.append(mem)
 
         readout_membrane_history = torch.stack(mem_rec, dim=1)
         # E-prop readout activity is class probabilities, not emitted spikes.
         readout_activity = probability_softmax(readout_membrane_history)
-        syn_rec_readout = h2
+        syn_rec_readout = readout_projection
     else:
         if return_syn:
             readout_activity, readout_membrane_history, syn_rec_readout = ff_layer.compute_activity(
-                h2, params['data_steps'], params["lower_bound"], return_syn=return_syn)
+                readout_projection, params['data_steps'], params["lower_bound"], return_syn=return_syn)
         else:
             readout_activity, readout_membrane_history = ff_layer.compute_activity(
-                h2, params['data_steps'], params["lower_bound"], return_syn=return_syn)
+                readout_projection, params['data_steps'], params["lower_bound"], return_syn=return_syn)
 
     if return_syn:
         other_recs = [mem_rec_hidden, spk_rec_hidden, readout_membrane_history,

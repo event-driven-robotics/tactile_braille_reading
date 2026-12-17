@@ -23,7 +23,13 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-          python -m pip install pytest
+          python -m pip install -r requirements.txt "torch==2.13.0" pytest
+          python -m pip check
+      - name: Record resolved dependencies
+        run: |
+          python --version
+          python -m pip freeze
+      - name: Verify accepted clamp-boundary gradient
+        run: python .github/scripts/check_clamp_boundary.py --version 2.13.0 --require-accepted
       - name: Run full test suite
         run: python -m pytest scripts/tests

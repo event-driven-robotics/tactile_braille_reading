@@ -1345,8 +1345,8 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
         raise ValueError("Noisy e-prop requires same-forward realized thresholds")
     if realized_threshold is not None and realized_threshold.shape != (T,):
         raise ValueError("Expected one realized scalar threshold per timestep")
-    K = resolve_supervision(params, T)
-    start = 0 if K is None else T-K
+    supervision_steps = resolve_supervision(params, T)
+    start = 0 if supervision_steps is None else T-supervision_steps
     gradient_targets = (w_in,w_rec,w_out) if grad_targets is None else grad_targets
     trainable_families = tuple(w.requires_grad for w in gradient_targets)
     for w, enabled in zip(gradient_targets,trainable_families):

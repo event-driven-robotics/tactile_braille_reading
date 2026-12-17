@@ -912,7 +912,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     one_hot_targets = torch.nn.functional.one_hot(
                         y_local, num_classes=len(params['letters']))
                     # E-prop: manual gradient computation via eligibility traces
-                    mem_rec_hidden, spk_rec_hidden, _readout_membrane_history = recs[:3]
+                    hidden_pre_reset_membrane_history, spk_rec_hidden, _readout_membrane_history = recs[:3]
                     # For classification, use time-resolved class probabilities
                     # already computed and checked by the same forward pass.
                     readout_probabilities = readout_activity
@@ -944,7 +944,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                                 readout_probability_history=readout_probabilities.permute(1, 0, 2),
                                 one_hot_targets=one_hot_targets,
                                 nominal_threshold=params["spike_threshold"],
-                                hidden_pre_reset_membrane_history=mem_rec_hidden.permute(1, 0, 2),
+                                hidden_pre_reset_membrane_history=hidden_pre_reset_membrane_history.permute(1, 0, 2),
                                 hidden_spike_history=spk_rec_hidden.permute(1, 0, 2),
                                 input_math_weights=input_math_weights,
                                 recurrent_math_weights=recurrent_math_weights,

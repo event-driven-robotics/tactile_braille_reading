@@ -233,24 +233,24 @@ def _validate_eprop_decay_mode(params: dict, *, log_success: bool = False) -> No
 
 def _eprop_spike_derivative(
     voltage: torch.Tensor,
-    threshold: float,
+    nominal_threshold: float,
     params: dict,
     mode: str,
     refractory_mask: torch.Tensor | None = None,
     realized_threshold: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Return the mode-specific spike surrogate, masked during refractoriness."""
-    if not np.isfinite(threshold) or threshold <= 0.0:
-        raise ValueError(f"spike_threshold must be > 0 for e-prop, got {threshold}")
+    if not np.isfinite(nominal_threshold) or nominal_threshold <= 0.0:
+        raise ValueError(f"spike_threshold must be > 0 for e-prop, got {nominal_threshold}")
 
     triangular_support = torch.clamp(
-        1.0 - torch.abs((voltage - (threshold if realized_threshold is None else realized_threshold)) / threshold),
+        1.0 - torch.abs((voltage - (nominal_threshold if realized_threshold is None else realized_threshold)) / nominal_threshold),
         min=0.0,
     )
     if mode == 'bellec':
         derivative = (
             BELLEC_PSEUDO_DERIVATIVE_DAMPENING
-            / threshold
+            / nominal_threshold
             * triangular_support
         )
     else:

@@ -196,16 +196,16 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
 
     expanded_inputs = expand_input_copies(
         inputs, params["nb_input_copies"])
-    h1 = torch.einsum(
+    input_projection = torch.einsum(
         "abc,cd->abd", expanded_inputs, rec_ff_weights.t())
 
-    finite_tensors([('input projection', h1)], 'forward')
+    finite_tensors([('input projection', input_projection)], 'forward')
     if return_syn:
         spk_rec_hidden, mem_rec_hidden, syn_rec_hidden = rec_layer.compute_activity(
-            h1, params['data_steps'], params["lower_bound"], rec_weights=rec_rec_weights, return_syn=return_syn)
+            input_projection, params['data_steps'], params["lower_bound"], rec_weights=rec_rec_weights, return_syn=return_syn)
     else:
         spk_rec_hidden, mem_rec_hidden = rec_layer.compute_activity(
-            h1, params['data_steps'], params["lower_bound"], rec_weights=rec_rec_weights, return_syn=return_syn)
+            input_projection, params['data_steps'], params["lower_bound"], rec_weights=rec_rec_weights, return_syn=return_syn)
     
     # Readout layer
     h2 = torch.einsum("abc,cd->abd", (spk_rec_hidden, out_ff_weights.t()))

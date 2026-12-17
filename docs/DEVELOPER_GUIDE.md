@@ -247,3 +247,31 @@ See the [fixed cumulative protocol](rsnn_performance_p5_cumulative_protocol.md).
 ## Formal cumulative P5 closure — 2026-12-17
 
 User accepted the cumulative assessment with all documented caveats. [Evidence register](rsnn_performance_p5_closure.md) and [post-P5 review](rsnn_post_p5_work_packages.md). 144 executions, 264 updates, 72 exact matched pairs, 1935 verified regression records; scoped CUDA BPTT and two-copy CUDA e-prop memory improvements. No additional experiments or P6 implementation; R1 and P5 pins unchanged. Historical status descriptions above are retained as chronological records.
+
+
+## Research follow-up instrumentation (PR #16, integration pending acceptance)
+
+The [integration tracker](rsnn_research_integration_plan.md) governs scope,
+source pins, exact acceptance and CI. The [metrics reference](RSNN_METRICS.md),
+[research guide](RSNN_RESEARCH_GUIDE.md), [gradient contract](gradient_diagnostics.md),
+[sample schema v2](validation_sample_schema.md) and [aggregate export v1](research_export_schema.md)
+describe the additive interfaces. Preserve main's accepted numerical checks,
+N1 terminology, same-forward tensor reuse and RNG purpose isolation.
+
+- BPTT gradient sampling observes weighted component gradients on actual
+  trainable masters around the unchanged backward, then releases the detached
+  components before the optimizer. Frozen families are missing, disconnected
+  terms zero, undefined cosines missing. Disabled by default.
+- Validation sample capture carries actual encoded row IDs with the existing
+  validation batches; no input changes, extra forward, test exposure or tie
+  draws. Keep aggregate matrix strides/reductions unchanged. Strict v2 identity
+  is dataset + preprocessing + split + encoded row. Never reinterpret v1.
+- Epoch producer v5 records sample-weighted actual batch-objective means;
+  archive v1 is a separate format. Historical v4 aggregation is not silently
+  converted. Exact coverage is not successful finalization; failed markers
+  dominate. BPTT full-window scores alone support total emitted spike estimates.
+- CI01 pins PyTorch 2.13.0 and requires the accepted clamp derivative at
+  equality. No CI02 change, upgrade, new HPO search or live stopping policy.
+- Focused tests: test_gradient_telemetry.py, test_validation_samples.py,
+  test_training_integration.py, test_nni_training_hpo.py, monitor/controlled
+  runner/benchmark and offline analyzer suites. CPU CI is not CUDA acceptance.

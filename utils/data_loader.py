@@ -151,7 +151,7 @@ def _nested_rows(value, nchan):
 def _rasterize(streams, nchan, base, selected, layout, duration, dt, legacy_empty):
     num_steps = (duration + dt - 1) // dt
     x = np.zeros((num_steps, 2 * len(selected)), dtype=np.bool_)
-    local = {ch: i for i, ch in enumerate(selected)}
+    local = {taxel_id: selected_taxel_index for selected_taxel_index, taxel_id in enumerate(selected)}
     counts = Counter(raw_rows=0, excluded_taxel=0, late_rows=0, collisions=0,
                      occupied_bins=0)
     end = Decimal(duration)
@@ -164,24 +164,24 @@ def _rasterize(streams, nchan, base, selected, layout, duration, dt, legacy_empt
             raise ValueError("Noninteger or out-of-range event taxel ID")
         if np.any(a[:, 0] < 0):
             raise ValueError("Negative trial-relative event time")
-        for t, raw_id in a:
+        for t, source_taxel_id in a:
             counts["raw_rows"] += 1
-            ch = int(raw_id) - base
+            taxel_id = int(source_taxel_id) - base
             # Decimal shortest round-trip representation of the stored value.
             # No rounding to nearest bin, epsilon snapping or origin shift.
             ms = Decimal(str(float(t))) * 1000
             if ms >= end:
                 counts["late_rows"] += 1
                 continue
-            if ch not in local:
+            if taxel_id not in local:
                 counts["excluded_taxel"] += 1
                 continue
-            k = int(ms // dt)
-            i = local[ch] + s * len(selected) if layout == "fa-sa-rows" else 2 * local[ch] + s
-            if x[k, i]:
+            time_bin_index = int(ms // dt)
+            feature_index = local[taxel_id] + s * len(selected) if layout == "fa-sa-rows" else 2 * local[taxel_id] + s
+            if x[time_bin_index, feature_index]:
                 counts["collisions"] += 1
             else:
-                x[k, i] = True
+                x[time_bin_index, feature_index] = True
                 counts["occupied_bins"] += 1
     return x, dict(counts)
 

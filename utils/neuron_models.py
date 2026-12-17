@@ -601,20 +601,20 @@ class feedforward_layer:
                 refractory_mask = torch.zeros_like(spikes, dtype=torch.bool)
             spikes = spikes.masked_fill(refractory_mask, 0.0)
 
-            rst = spikes.detach()
+            detached_reset_spikes = spikes.detach()
 
             # Refractoriness suppresses spike emission but does not discard
             # synaptic input or freeze the membrane.  Biophysically, the
             # absolute refractory period reflects transient ion-channel
             # availability rather than a disconnection of the neuron.
             if self.ref_per is not None and self.ref_per > 0:
-                self.update_refractory_perdiod_counter(rst)
+                self.update_refractory_perdiod_counter(detached_reset_spikes)
 
             if self.soft_reset:
                 # D04: use the same threshold that produced the emitted spike.
-                next_post_reset_membrane = membrane_drive - rst * realized_threshold
+                next_post_reset_membrane = membrane_drive - detached_reset_spikes * realized_threshold
             else:
-                next_post_reset_membrane = membrane_drive * (1.0-rst)
+                next_post_reset_membrane = membrane_drive * (1.0-detached_reset_spikes)
 
             with torch.no_grad():
                 integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
@@ -1012,16 +1012,16 @@ class recurrent_layer:
                 refractory_mask = torch.zeros_like(spikes, dtype=torch.bool)
             spikes = spikes.masked_fill(refractory_mask, 0.0)
 
-            rst = spikes.detach()  # We do not want to backprop through the reset
+            detached_reset_spikes = spikes.detach()  # We do not want to backprop through the reset
 
             if self.ref_per is not None and self.ref_per > 0:
-                self.update_refractory_perdiod_counter(rst)
+                self.update_refractory_perdiod_counter(detached_reset_spikes)
 
             if self.soft_reset:
                 # D04: use the same threshold that produced the emitted spike.
-                next_post_reset_membrane = membrane_drive - rst * realized_threshold
+                next_post_reset_membrane = membrane_drive - detached_reset_spikes * realized_threshold
             else:
-                next_post_reset_membrane = membrane_drive * (1.0-rst)
+                next_post_reset_membrane = membrane_drive * (1.0-detached_reset_spikes)
 
             with torch.no_grad():
                 integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in

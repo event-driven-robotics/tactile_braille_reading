@@ -233,10 +233,10 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
         readout_membrane_history = torch.stack(readout_membrane_steps, dim=1)
         # E-prop readout activity is class probabilities, not emitted spikes.
         readout_activity = probability_softmax(readout_membrane_history)
-        syn_rec_readout = readout_projection
+        readout_drive_history = readout_projection
     else:
         if return_syn:
-            readout_activity, readout_membrane_history, syn_rec_readout = ff_layer.compute_activity(
+            readout_activity, readout_membrane_history, readout_drive_history = ff_layer.compute_activity(
                 readout_projection, params['data_steps'], params["lower_bound"], return_syn=return_syn)
         else:
             readout_activity, readout_membrane_history = ff_layer.compute_activity(
@@ -244,7 +244,7 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
 
     if return_syn:
         auxiliary_histories = [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history,
-                      hidden_synaptic_history, syn_rec_readout]
+                      hidden_synaptic_history, readout_drive_history]
     else:
         auxiliary_histories = [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history]
 

@@ -23,10 +23,11 @@ When executed as an NNI trial, the script:
 from __future__ import annotations
 
 import math
+import os
 import pickle as pkl
 import sys
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -45,6 +46,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+
+from utils.data_loader import event_schema
+from utils.encoding_provenance import json_value, trial_record, trusted_raw_source
 
 from utils.neuron_models import (
     AdExLIF_neuron,
@@ -244,7 +248,8 @@ def load_trials(
     input_data_path: str | Path,
     input_files: Sequence[str],
     show_progress: bool = True,
-) -> list[tuple[str, np.ndarray, np.ndarray]]:
+    *, include_provenance: bool = False,
+) -> list[tuple]:
     """Load all trials from all requested pickle files."""
 
     data_directory = Path(input_data_path)
@@ -259,8 +264,7 @@ def load_trials(
     for filename in file_iterator:
         input_path = data_directory / filename
 
-        with input_path.open("rb") as file:
-            data = pkl.load(file)
+        data, checksum = trusted_raw_source(input_path)
 
         required_keys = {
             "letter",
@@ -280,11 +284,11 @@ def load_trials(
         taxels_list = data["taxel_data"].values
         timestamps_list = data["timestamp"].values
 
-        for letter, taxels, timestamps in zip(
+        for row, (letter, taxels, timestamps) in enumerate(zip(
             letter_list,
             taxels_list,
             timestamps_list,
-        ):
+        )):
             taxels_array = np.asarray(taxels)
             timestamps_array = np.asarray(
                 timestamps,
@@ -309,13 +313,10 @@ def load_trials(
             if timestamps_array.size == 0:
                 continue
 
-            trials.append(
-                (
-                    str(letter),
-                    taxels_array,
-                    timestamps_array,
-                )
-            )
+            trial = (str(letter), taxels_array, timestamps_array)
+            if include_provenance:
+                trial += (trial_record(data, input_path, checksum, row),)
+            trials.append(trial)
 
     return trials
 
@@ -342,7 +343,8 @@ def filter_sorted_trials(
 
     per_letter_counts: dict[str, int] = {}
 
-    for letter, taxels, timestamps in trials:
+    for trial in trials:
+        letter = trial[0]
         normalized_letter = str(letter).upper()
 
         if (
@@ -364,13 +366,7 @@ def filter_sorted_trials(
                 current_count + 1
             )
 
-        filtered.append(
-            (
-                letter,
-                taxels,
-                timestamps,
-            )
-        )
+        filtered.append(trial)
 
     return filtered
 
@@ -381,6 +377,7 @@ def iterate_trials(
     letters: Sequence[str] | None = None,
     nb_trials: int | None = None,
     show_progress: bool = True,
+    *, include_provenance: bool = False,
 ):
     """
     Yield sorted and optionally filtered trials.
@@ -393,6 +390,7 @@ def iterate_trials(
         input_data_path=input_data_path,
         input_files=input_files,
         show_progress=show_progress,
+        include_provenance=include_provenance,
     )
 
     trials.sort(key=lambda item: item[0])
@@ -518,7 +516,8 @@ def save_encoded_output(
                 protocol=pkl.HIGHEST_PROTOCOL,
             )
 
-        temporary_path.replace(destination)
+        # Publish atomically without replacing an existing historical dataset.
+        os.link(temporary_path, destination)
 
     finally:
         if temporary_path.exists():
@@ -735,6 +734,9 @@ def encode_mechanoreceptor(
         "letter": [],
         "taxel_data": [],
         "timestamps": [],
+        "trial_provenance": [],
+        "encoding_schema": event_schema("fa-sa-rows"),
+        "encoder_config": json_value(asdict(config)),
         "fa_spikes": [],
         "sa_spikes": [],
     }
@@ -742,12 +744,13 @@ def encode_mechanoreceptor(
     longest_trial = -math.inf
     shortest_trial = math.inf
 
-    for letter, taxels, timestamps in iterate_trials(
+    for letter, taxels, timestamps, provenance in iterate_trials(
         input_data_path=config.data_path,
         input_files=config.data_files,
         letters=letters,
         nb_trials=config.nb_trials,
         show_progress=show_progress,
+        include_provenance=True,
     ):
         longest_trial, shortest_trial = (
             update_trial_duration_bounds(
@@ -812,19 +815,20 @@ def encode_mechanoreceptor(
         output["letter"].append(letter)
         output["taxel_data"].append(taxels)
         output["timestamps"].append(timestamps)
+        output["trial_provenance"].append(provenance)
 
         output["fa_spikes"].append(
             np.asarray(
                 fa_spikes,
                 dtype=float,
-            )
+            ).reshape(-1, 2)
         )
 
         output["sa_spikes"].append(
             np.asarray(
                 sa_spikes,
                 dtype=float,
-            )
+            ).reshape(-1, 2)
         )
 
     return (
@@ -847,6 +851,9 @@ def encode_sigma_delta(
         "letter": [],
         "taxel_data": [],
         "timestamps": [],
+        "trial_provenance": [],
+        "encoding_schema": event_schema("on-off-rows"),
+        "encoder_config": json_value(asdict(config)),
         "ON_spikes": [],
         "OFF_spikes": [],
     }
@@ -854,12 +861,13 @@ def encode_sigma_delta(
     longest_trial = -math.inf
     shortest_trial = math.inf
 
-    for letter, taxels, timestamps in iterate_trials(
+    for letter, taxels, timestamps, provenance in iterate_trials(
         input_data_path=config.data_path,
         input_files=config.data_files,
         letters=letters,
         nb_trials=config.nb_trials,
         show_progress=show_progress,
+        include_provenance=True,
     ):
         longest_trial, shortest_trial = (
             update_trial_duration_bounds(
@@ -953,19 +961,20 @@ def encode_sigma_delta(
         output["letter"].append(letter)
         output["taxel_data"].append(taxels)
         output["timestamps"].append(timestamps)
+        output["trial_provenance"].append(provenance)
 
         output["ON_spikes"].append(
             np.asarray(
                 on_spikes,
                 dtype=float,
-            )
+            ).reshape(-1, 2)
         )
 
         output["OFF_spikes"].append(
             np.asarray(
                 off_spikes,
                 dtype=float,
-            )
+            ).reshape(-1, 2)
         )
 
     return (
@@ -991,18 +1000,21 @@ def encode_neuron_model(
         "letter": [],
         "taxel_data": [],
         "timestamps": [],
+        "trial_provenance": [],
+        "encoder_config": json_value(asdict(config)),
         "spikes": [],
     }
 
     longest_trial = -math.inf
     shortest_trial = math.inf
 
-    for letter, taxels, timestamps in iterate_trials(
+    for letter, taxels, timestamps, provenance in iterate_trials(
         input_data_path=config.data_path,
         input_files=config.data_files,
         letters=letters,
         nb_trials=config.nb_trials,
         show_progress=show_progress,
+        include_provenance=True,
     ):
         # Construct a new model for every trial. This resets
         # stateful neuron variables between tactile trials.
@@ -1098,6 +1110,7 @@ def encode_neuron_model(
             normalized_taxels
         )
         output["timestamps"].append(timestamps)
+        output["trial_provenance"].append(provenance)
         output["spikes"].append(
             np.asarray(
                 spikes,
@@ -1126,7 +1139,7 @@ def make_default_output_path(
 
     if config.encoding_type == "mechanoreceptor":
         filename = (
-            "mechanoreceptor"
+            "mechanoreceptor_v1"
             f"_thr-{config.mechanoreceptor_threshold:g}"
             f"_freq-{config.mechanoreceptor_max_frequency:g}"
             f"_ref-{config.mechanoreceptor_refractory_period:g}"
@@ -1135,7 +1148,7 @@ def make_default_output_path(
 
     elif config.encoding_type == "sigma_delta":
         filename = (
-            "sigma_delta"
+            "sigma_delta_v1"
             f"_thr-{config.sigma_delta_threshold:g}"
             f"_ref-{config.sigma_delta_refractory_period:g}"
             ".pkl"

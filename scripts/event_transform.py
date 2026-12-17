@@ -26,6 +26,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from utils.data_loader import event_schema
+from utils.encoding_provenance import json_value, trial_record, trusted_raw_source
+
 from utils.neuron_models import RA_I_mechanoreceptor, SA_II_mechanoreceptor, AdExLIF_neuron, CuBaLIF_neuron, IZ_neuron, LIF_neuron, MN_neuron
 
 ENCODING_CHOICES = ["mechanoreceptor", "sigma_delta", "neuron_model"]
@@ -430,24 +433,27 @@ def sort_output_dict_by_letter(out_dict: dict, letter_key: str = "letter") -> di
 def save_encoded_output(out_dict: dict, output_path: str) -> None:
     """Save encoded output dictionary to pickle with a consistent log message."""
     print("Saving encoded data...")
-    with open(output_path, "wb") as f:
+    with open(output_path, "xb") as f:
         pkl.dump(out_dict, f)
     print("Done.")
 
 
-def load_trials(input_data_path: str, input_files: list[str]) -> list[tuple[str, np.ndarray, np.ndarray]]:
+def load_trials(input_data_path: str, input_files: list[str], *, include_provenance=False) -> list[tuple]:
     """Load all trials across files and return them as a flat list."""
     trials = []
     for file in tqdm(input_files, desc="Loading files"):
-        with open(f"{input_data_path}/{file}", "rb") as f:
-            data = pkl.load(f)
+        source = Path(input_data_path) / file
+        data, checksum = trusted_raw_source(source)
 
         letter_list = data["letter"].values
         taxels_list = data["taxel_data"].values
         timestamps_list = data["timestamp"].values
 
-        for letter, taxels, timestamps in zip(letter_list, taxels_list, timestamps_list):
-            trials.append((str(letter), taxels, timestamps))
+        for row, (letter, taxels, timestamps) in enumerate(zip(letter_list, taxels_list, timestamps_list)):
+            trial = (str(letter), taxels, timestamps)
+            if include_provenance:
+                trial += (trial_record(data, source, checksum, row),)
+            trials.append(trial)
     return trials
 
 
@@ -464,7 +470,8 @@ def filter_sorted_trials(
     filtered = []
     per_letter_counts = {}
 
-    for letter, taxels, timestamps in trials:
+    for trial in trials:
+        letter = trial[0]
         normalized_trial_letter = str(letter).upper()
         if selected_letters and normalized_trial_letter not in selected_letters:
             continue
@@ -475,7 +482,7 @@ def filter_sorted_trials(
                 continue
             per_letter_counts[normalized_trial_letter] = count + 1
 
-        filtered.append((letter, taxels, timestamps))
+        filtered.append(trial)
 
     return filtered
 
@@ -485,9 +492,10 @@ def iterate_trials(
     input_files: list[str],
     letters: list[str] | None = None,
     nb_trials: int | None = None,
+    *, include_provenance=False,
 ):
     """Yield sorted and optionally filtered (letter, taxels, timestamps) trials."""
-    trials = load_trials(input_data_path, input_files)
+    trials = load_trials(input_data_path, input_files, include_provenance=include_provenance)
     trials.sort(key=lambda x: x[0])
 
     filtered_trials = filter_sorted_trials(
@@ -503,8 +511,7 @@ def iterate_trials(
             f"(letters={letters or 'all'}, nb_trials={nb_trials if nb_trials is not None else 'all'})."
         )
 
-    for letter, taxels, timestamps in tqdm(filtered_trials, desc="Encoding letters"):
-        yield letter, taxels, timestamps
+    yield from tqdm(filtered_trials, desc="Encoding letters")
 
 
 def add_subset_suffix(output_path: str, letters: list[str] | None, nb_trials: int | None) -> str:
@@ -611,14 +618,17 @@ def main() -> None:
         out_dict = {"letter": [],
                     "taxel_data": [],
                     "timestamps": [],
+                    "trial_provenance": [],
+                    "encoding_schema": event_schema("fa-sa-rows"),
                     "fa_spikes": [],
                     "sa_spikes": []}
 
-        for letter, taxels, timestamps in iterate_trials(
+        for letter, taxels, timestamps, provenance in iterate_trials(
             data_path,
             data_files,
             letters=SELECTED_LETTERS,
             nb_trials=NB_TRIALS,
+            include_provenance=True,
         ):
             longest_trial, shortest_trial = update_trial_duration_bounds(
                 timestamps, longest_trial, shortest_trial
@@ -655,10 +665,11 @@ def main() -> None:
             out_dict["letter"].append(letter)
             out_dict["taxel_data"].append(taxels)
             out_dict["timestamps"].append(timestamps)
-            out_dict["fa_spikes"].append(np.array(fa_spikes, dtype=float))
-            out_dict["sa_spikes"].append(np.array(sa_spikes, dtype=float))
+            out_dict["trial_provenance"].append(provenance)
+            out_dict["fa_spikes"].append(np.array(fa_spikes, dtype=float).reshape(-1, 2))
+            out_dict["sa_spikes"].append(np.array(sa_spikes, dtype=float).reshape(-1, 2))
 
-        out_path = f"{data_path}/mechanoreceptor_encoded.pkl"
+        out_path = f"{data_path}/mechanoreceptor_encoded_v1.pkl"
 
     elif ENCODING_TYPE == "sigma_delta":
         print("Sigma-delta encoding is used.")
@@ -666,14 +677,17 @@ def main() -> None:
         out_dict = {"letter": [],
                     "taxel_data": [],
                     "timestamps": [],
+                    "trial_provenance": [],
+                    "encoding_schema": event_schema("on-off-rows"),
                     "ON_spikes": [],
                     "OFF_spikes": []}
 
-        for letter, taxels, timestamps in iterate_trials(
+        for letter, taxels, timestamps, provenance in iterate_trials(
             data_path,
             data_files,
             letters=SELECTED_LETTERS,
             nb_trials=NB_TRIALS,
+            include_provenance=True,
         ):
             longest_trial, shortest_trial = update_trial_duration_bounds(
                 timestamps, longest_trial, shortest_trial
@@ -720,23 +734,26 @@ def main() -> None:
             out_dict["letter"].append(letter)
             out_dict["taxel_data"].append(taxels)
             out_dict["timestamps"].append(timestamps)
-            out_dict["ON_spikes"].append(np.array(ON_spikes, dtype=float))
-            out_dict["OFF_spikes"].append(np.array(OFF_spikes, dtype=float))
+            out_dict["trial_provenance"].append(provenance)
+            out_dict["ON_spikes"].append(np.array(ON_spikes, dtype=float).reshape(-1, 2))
+            out_dict["OFF_spikes"].append(np.array(OFF_spikes, dtype=float).reshape(-1, 2))
 
-        out_path = f"{data_path}/sigma_delta_encoded.pkl"
+        out_path = f"{data_path}/sigma_delta_encoded_v1.pkl"
 
     elif ENCODING_TYPE == "neuron_model":
 
         out_dict = {"letter": [],
                     "taxel_data": [],
                     "timestamps": [],
+                    "trial_provenance": [],
                     "spikes": []}
 
-        for letter, taxels, timestamps in iterate_trials(
+        for letter, taxels, timestamps, provenance in iterate_trials(
             data_path,
             data_files,
             letters=SELECTED_LETTERS,
             nb_trials=NB_TRIALS,
+            include_provenance=True,
         ):
             longest_trial, shortest_trial = update_trial_duration_bounds(
                 timestamps, longest_trial, shortest_trial
@@ -775,7 +792,8 @@ def main() -> None:
             out_dict["letter"].append(letter)
             out_dict["taxel_data"].append(taxels)
             out_dict["timestamps"].append(timestamps)
-            out_dict["spikes"].append(np.array(spikes, dtype=float))
+            out_dict["trial_provenance"].append(provenance)
+            out_dict["spikes"].append(np.array(spikes, dtype=float).reshape(-1, 2))
         out_path = f"{data_path}/{NEURON_MODEL}_encoded.pkl"
 
     else:
@@ -788,6 +806,15 @@ def main() -> None:
     print(f"Longest trial duration: {longest_trial} seconds")
     print(f"Shortest trial duration: {shortest_trial} seconds")
 
+    out_dict["encoder_config"] = json_value(dict(
+        encoding_type=ENCODING_TYPE, neuron_model=NEURON_MODEL,
+        neuron_params=NEURON_MODEL_PARAMS, upsample_strategy=UPSAMPLE_STRATEGY,
+        upsample_dt_s=UPSAMPLE_DT_S, mechanoreceptor_threshold=MECHANORECEPTOR_THRESHOLD,
+        mechanoreceptor_max_frequency=MECHANORECEPTOR_MAX_FREQUENCY,
+        mechanoreceptor_refractory_period=MECHANORECEPTOR_REFRACTORY_PERIOD,
+        sigma_delta_threshold=SIGMA_DELTA_THRESHOLD,
+        sigma_delta_refractory_period=SIGMA_DELTA_REFRACTORY_PERIOD,
+        letters=SELECTED_LETTERS, nb_trials=NB_TRIALS))
     out_dict = sort_output_dict_by_letter(out_dict)
     output_path = OUTPUT_PATH_OVERRIDE or add_subset_suffix(
         out_path,

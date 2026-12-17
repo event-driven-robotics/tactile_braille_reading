@@ -34,12 +34,15 @@ from sklearn.metrics import confusion_matrix
 from torch.utils.data import DataLoader, TensorDataset
 
 from .snn import compute_winning_neuron, run_snn
-from .classification_metrics import ClassificationMetrics, classification_window, expected_correctness
+from .rsnn_integrity import (check_masters, check_batch, check_activity, finite_tensors,
+                             temporal_sum, probability_softmax, require_accuracy)
+from .rsnn_rng import current_generator, evaluation_scope, evaluation_streams, derive_seed
+from .classification_metrics import ClassificationMetrics, classification_window, expected_correctness, resolve_supervision
 
 
 def compute_classification_accuracy(dataset: TensorDataset, layers: list, params: dict,
                                     *, diagnostics: dict | None = None,
-                                    return_predictions: bool = True) -> tuple:
+                                    return_predictions: bool = True, capture: dict | None = None) -> tuple:
     """Evaluate once, optionally collecting detached multiclass diagnostics.
 
     Legacy accuracy is discrete prediction accuracy; expected accuracy is the
@@ -51,25 +54,30 @@ def compute_classification_accuracy(dataset: TensorDataset, layers: list, params
     mode = params.get("evaluation_metric", "legacy_accuracy")
     if mode not in ("legacy_accuracy", "expected_accuracy"):
         raise ValueError(f"Unknown evaluation metric: {mode}")
-    # Isolate evaluation RNG (including DataLoader initialization and any
-    # stochastic neuron dynamics) only in the explicitly selected new mode.
-    if mode == "expected_accuracy":
-        device = torch.device(params["device"])
-        devices = [device.index if device.index is not None else torch.cuda.current_device()] if device.type == "cuda" else []
-        with torch.random.fork_rng(devices=devices):
-            return _evaluate_classification(dataset, layers, params, diagnostics,
-                                            return_predictions, mode)
-    return _evaluate_classification(dataset, layers, params, diagnostics,
-                                    return_predictions, mode)
+    # Configuration errors must not be swallowed by legacy per-batch error handling.
+    if "data_steps" in params:
+        params = dict(params, delayed_output=resolve_supervision(params, params["data_steps"]))
+    # Both metric modes use a fixed, purpose-specific evaluation replay.
+    # Noise and tie streams are independent of training and of each other.
+    if capture is not None:
+        if capture or not return_predictions:
+            raise ValueError("Capture requires an empty destination and predictions")
+        params = dict(params, return_extended_recs=True)
+    with evaluation_scope(params, "classification"):
+        return _evaluate_classification(dataset, layers, params, diagnostics,
+                                        return_predictions, mode, capture)
 
 
 @torch.no_grad()
 def _evaluate_classification(dataset, layers, params, diagnostics,
-                             return_predictions, mode):
+                             return_predictions, mode, capture=None):
     logger = logging.getLogger('braille_training')
     generator = DataLoader(dataset=dataset, batch_size=params["batch_size"], pin_memory=True,
-                           shuffle=False, num_workers=4)
-    strict = params.get("strict_training", False) or diagnostics is not None or mode == "expected_accuracy"
+                           shuffle=False, num_workers=4, generator=current_generator("loader"))
+    if len(dataset) == 0:
+        raise ValueError("Empty evaluation dataset")
+    if layers:
+        check_masters(layers, params, training=False)
     collector = ClassificationMetrics(eprop=params["eprop"]) if diagnostics is not None else None
     trues, preds, pending_scores, expected_batches = [], [], [], []
     seen = correct = 0
@@ -78,14 +86,18 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
             if x_local.numel() == 0 or y_local.numel() == 0:
                 raise ValueError("Empty evaluation batch.")
             x_local, y_local = x_local.to(params["device"]), y_local.to(params["device"])
+            check_batch(x_local, y_local, params, layers, training=False)
             readout_activity, recs = run_snn(inputs=x_local, layers=layers, params=params)
-            if strict and (not torch.isfinite(readout_activity).all()
-                           or any(not torch.isfinite(trace).all() for trace in recs)):
-                raise FloatingPointError("Non-finite network activity during evaluation.")
-            activity = torch.softmax(recs[2], dim=2) if params["eprop"] else readout_activity
-            activity = classification_window(activity, params.get("delayed_output"))
+            check_activity(readout_activity, recs, x_local, params, layers)
+            if bool((y_local >= readout_activity.shape[-1]).any()):
+                raise ValueError("Target class ID out of range")
+            classification_activity = probability_softmax(recs[2]) if params["eprop"] else readout_activity
+            classification_activity = classification_window(classification_activity, resolve_supervision(params, classification_activity.shape[1]))
             if mode == "legacy_accuracy":
-                scores, predictions = compute_winning_neuron(activity, params=params)
+                scores, predictions = compute_winning_neuron(classification_activity, params=params)
+                finite_tensors([("scores",scores)], "evaluation")
+                if predictions.dtype != torch.long or bool(((predictions < 0) | (predictions >= scores.shape[1])).any()):
+                    raise ValueError("Invalid predicted class ID")
                 if y_local.shape != predictions.shape:
                     raise RuntimeError("Prediction and label shape mismatch during evaluation.")
                 correct += int((y_local == predictions).sum().item())
@@ -93,7 +105,8 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
                     trues.append(y_local.detach().cpu().numpy())
                     preds.append(predictions.detach().cpu().numpy())
             else:
-                scores = activity.sum(dim=1)
+                scores = temporal_sum(classification_activity)
+                finite_tensors([("scores",scores)], "evaluation")
                 if collector is None:
                     expected_batches.append(expected_correctness(scores, y_local))
                 if return_predictions:
@@ -103,15 +116,14 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
                     trues.append(y_local.detach().cpu().numpy())
             if collector is not None:
                 collector.update(scores, y_local, recs[1])
+            if capture is not None:
+                _capture_batch(capture, x_local, y_local, readout_activity, recs, scores, layers, params)
             seen += len(y_local)
         except Exception as exc:
             logger.error("Exception during evaluation in batch %d: %s", batch_count, exc)
-            if strict:
-                raise
-    if strict and (seen == 0 or seen != len(dataset)):
+            raise
+    if seen == 0 or seen != len(dataset):
         raise RuntimeError("Missing samples during evaluation.")
-    if seen == 0:
-        return 0.0, trues, preds
     if mode == "expected_accuracy" and return_predictions:
         for scores, targets in zip(pending_scores, trues):
             _, predictions = compute_winning_neuron(scores.unsqueeze(1), params=params)
@@ -129,7 +141,71 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
             raise FloatingPointError("Non-finite expected accuracy.")
     else:
         accuracy = correct / seen
+    require_accuracy(accuracy, "evaluation")
+    if return_predictions and (sum(map(len,trues)) != seen or sum(map(len,preds)) != seen):
+        raise RuntimeError("Incomplete evaluation predictions")
     return float(accuracy), trues, preds
+
+
+def _capture_batch(destination, inputs, targets, readout, recs, scores, layers, params):
+    """Copy the exact realization used for classification before next forward."""
+    if len(recs) != 5:
+        raise ValueError("Extended trace histories required")
+    eprop = params["eprop"]
+    arrays = {
+        "network_input": inputs, "network_input_labels": targets,
+        "spk_rec_hidden": recs[1], "mem_rec_hidden": recs[0],
+        "mem_rec_readout": recs[2], "syn_rec_hidden": recs[3],
+        "syn_rec_readout": recs[4], "scores": scores,
+        "prob_rec_readout" if eprop else "spk_rec_readout":
+            probability_softmax(recs[2]) if eprop else readout,
+    }
+    for name, layer in zip(("hidden", "readout"), layers):
+        if name == "readout" and eprop:
+            continue
+        thresholds = getattr(layer, "threshold_rec", None)
+        if thresholds is None or thresholds.shape != (inputs.shape[1],):
+            raise ValueError(f"Missing realized {name} thresholds")
+        arrays["threshold_rec_"+name] = thresholds.unsqueeze(0).expand(inputs.shape[0], -1)
+        if layer.ref_per is not None and layer.ref_per > 0:
+            refractory = getattr(layer, "refractory_rec", None)
+            expected = (inputs.shape[0], inputs.shape[1], layer.nb_neurons)
+            if refractory is None or tuple(refractory.shape) != expected or refractory.dtype != torch.bool:
+                raise ValueError(f"Missing realized {name} refractory mask")
+            arrays["refractory_rec_"+name] = refractory
+    finite_tensors(list(arrays.items()), "trace capture")
+    for name, tensor in arrays.items():
+        destination.setdefault(name, []).append(tensor.detach().cpu().numpy().copy())
+
+
+def capture_classification(dataset, layers, params):
+    """One full forward per batch, with aligned scores, predictions and histories.
+
+    Use a purpose distinct from summary evaluation when exporting an independent
+    diagnostic realization. The caller must pass the selected repetition params.
+    """
+    import uuid
+    batches, metrics = {}, {}
+    accuracy, labels, preds = compute_classification_accuracy(
+        dataset, layers, params, diagnostics=metrics, capture=batches)
+    batches["trues"] = labels
+    batches["preds"] = preds
+    if not np.array_equal(np.concatenate(labels), np.concatenate(batches["network_input_labels"])):
+        raise RuntimeError("Captured inputs/labels do not align with predictions")
+    streams, enabled = evaluation_streams(params, "classification")
+    metadata = dict(
+        schema="rsnn-trace-v2", realization_id=uuid.uuid4().hex,
+        purpose=params.get("rng_evaluation_purpose", "classification"),
+        role_seeds={role: derive_seed(streams.master, role) for role in ("noise", "tie", "loader")},
+        noise_enabled=enabled, evaluation_metric=params.get("evaluation_metric", "legacy_accuracy"),
+        random_tie_breaking=bool(params.get("random_tie_breaking", False)),
+        accuracy=float(accuracy), accuracy_discrete=float(metrics["accuracy_discrete"]),
+        accuracy_expected=float(metrics["accuracy_expected"]),
+        batch_sizes=[len(x) for x in labels],
+        classification_window_steps=int(resolve_supervision(params, params["data_steps"]) or 0),
+        readout_kind="probability" if params["eprop"] else "spikes",
+    )
+    return batches, metadata
 
 
 def plot_training_performance(
@@ -477,135 +553,93 @@ def plot_confusion_matrix(path: str, trues: list, preds: list, labels: list) -> 
 
 
 def get_network_activity(dataset: TensorDataset, layers: list, params: dict) -> tuple:
-    """
-    Record network activity (spike trains) for all samples in a dataset.
+    """Historical tuple API: independent replay, not aligned classification capture.
 
-    Runs the trained network in inference mode on all samples and collects spike recordings
-    from both hidden and output layers for subsequent analysis or visualization. Always uses
-    all timesteps for recording (ignores delayed_output setting for complete activity capture).
+    First return is readout activity (probabilities for e-prop, emitted spikes
+    for BPTT). New persistent diagnostic traces use capture_classification.
+    """
+    with evaluation_scope(params, "trace"):
+        return _get_network_activity(dataset, layers, params)
+
+
+def _get_network_activity(dataset: TensorDataset, layers: list, params: dict) -> tuple:
+    """
+    Record full-trial network activity as six lists of NumPy batch arrays.
+
+    This independent trace replay does not perform classification or compute
+    accuracy. It ignores delayed_output and requests extended forward histories.
+    For aligned classification diagnostics, use capture_classification.
 
     Parameters
     ----------
     dataset : TensorDataset
-        Dataset containing (input_data, labels) pairs for evaluation
-        Input shape: [n_samples, time_steps, n_channels]
-        Labels shape: [n_samples] with integer class indices
-
+        Inputs [sample, time, feature] and integer class labels [sample].
     layers : list
-        List containing [recurrent_layer, feedforward_layer] trained layer objects
-        Weights should be in evaluation mode
-
+        Trained recurrent and feedforward layer objects.
     params : dict
-        Dictionary containing experimental parameters:
-        - 'batch_size' : int
-            Number of samples per batch for inference
-        - 'device' : str
-            Device for computation ("cuda:0", "cpu", etc.)
-        - 'random_tie_breaking' : bool
-            Passed to compute_winning_neuron for prediction
-        - Other parameters passed to run_snn for forward pass
+        Forward configuration, including batch_size and device.
 
     Returns
     -------
     tuple
-        (spk_rec_readout_list, spk_rec_hidden_list, mem_rec_hidden_list,
-         mem_rec_readout_list, syn_rec_hidden_list, syn_rec_readout_list) where:
-
-        - spk_rec_readout_list : list of numpy.ndarray
-            Output layer spike trains, one array per batch
-            Each array shape: [batch_size, time_steps, n_output_neurons]
-            Binary values (0 or 1) indicating spike events
-        - spk_rec_hidden_list : list of numpy.ndarray
-            Hidden layer spike trains, one array per batch
-            Each array shape: [batch_size, time_steps, n_hidden_neurons]
-            Binary values (0 or 1) indicating spike events
+        Six lists, in fixed order:
+        1. Readout activity [B,T,C]: emitted spikes for BPTT, class probabilities
+           for e-prop.
+        2. Hidden emitted spikes [B,T,H].
+        3. Hidden pre-reset membrane history [B,T,H].
+        4. Readout membrane history [B,T,C].
+        5. Hidden synaptic drive history [B,T,H].
+        6. Readout drive history [B,T,C]: BPTT synaptic drive or e-prop
+           unfiltered readout projection.
 
     Notes
     -----
-    **Recording Mode:**
-    - Always uses all timesteps for complete activity recording
-    - Ignores params["delayed_output"] to capture full temporal dynamics
-    - All computations performed with torch.no_grad() for memory efficiency
-    - No gradient computation or weight updates occur
-
-    **Data Format:**
-    - Returns data as numpy arrays (moved from GPU to CPU)
-    - Each list element corresponds to one batch from the dataset
-    - Spike trains are binary: 1 indicates spike occurred in that timestep
-    - Time dimension preserved for temporal analysis
-
-    **Prediction for Accuracy:**
-    - Uses compute_winning_neuron() for consistent winner-take-all selection
-    - Always uses all timesteps for prediction (not just delayed_output)
-    - Accuracy computed per batch for diagnostic purposes
-
-    **Memory Considerations:**
-    - Spike recordings can be large (batch * time * neurons per layer)
-    - For long simulations or large batches, consider processing in smaller chunks
-    - All recordings stored in memory before returning
-
-    **Use Cases:**
-    - Creating raster plots (see plot_network_activity)
-    - Analyzing temporal spike patterns
-    - Computing spike rate statistics
-    - Investigating network dynamics per class
-    - Debugging network behavior
-
-    Examples
-    --------
-    >>> # Record activity on test set
-    >>> output_spikes, hidden_spikes = get_network_activity(
-    ...     dataset=test_dataset, layers=trained_layers, params=params)
-    >>> print(f"Output spikes shape (first batch): {output_spikes[0].shape}")
-    >>> print(f"Hidden spikes shape (first batch): {hidden_spikes[0].shape}")
-
-    >>> # Analyze first sample from first batch
-    >>> sample_idx = 0
-    >>> sample_output = output_spikes[0][sample_idx]  # shape: [time, n_output]
-    >>> total_spikes = np.sum(sample_output)
-    >>> print(f"Total output spikes for sample {sample_idx}: {total_spikes}")
-
-    See Also
-    --------
-    plot_network_activity : Visualization function that uses this data
-    compute_winning_neuron : Prediction function for accuracy
-    run_snn : Forward pass function for spike generation
+    All arrays retain the time dimension and are accumulated in host memory,
+    one array per batch. No gradient computation or weight updates occur.
+    Binary spike rasters apply to emitted spikes, not e-prop probabilities.
+    The public tuple ordering is unchanged.
     """
     generator = DataLoader(dataset=dataset, batch_size=params["batch_size"], pin_memory=True,
-                           shuffle=False, num_workers=4)
+                           shuffle=False, num_workers=4, generator=current_generator("loader"))
 
-    spk_rec_readout_list = []
+    readout_activity_batches = []
     spk_rec_hidden_list = []
     mem_rec_hidden_list = []
     mem_rec_readout_list = []
     syn_rec_hidden_list = []
     syn_rec_readout_list = []
+    if len(dataset) == 0:
+        raise ValueError("Empty trace dataset")
+    if layers:
+        check_masters(layers, params, training=False)
+    seen = 0
     for x_local, y_local in generator:
         x_local, y_local = x_local.to(
             params['device']), y_local.to(params['device'])
+        check_batch(x_local, y_local, params, layers, training=False)
         activity_params = dict(params)
         activity_params['return_extended_recs'] = True
         with torch.no_grad():
-            spk_rec_readout, recs = run_snn(
+            readout_activity, recs = run_snn(
                 inputs=x_local, layers=layers, params=activity_params)
 
-        if len(recs) == 5:
-            mem_rec_hidden, spk_rec_hidden, mem_rec_readout, syn_rec_hidden, syn_rec_readout = recs
-        else:
-            logging.warning("run_snn did not return synaptic recordings. Filling with zeros.")
-            mem_rec_hidden, spk_rec_hidden, mem_rec_readout = recs
-            syn_rec_hidden = torch.zeros_like(mem_rec_hidden)
-            syn_rec_readout = torch.zeros_like(mem_rec_readout)
+        check_activity(readout_activity, recs, x_local, params, layers)
+        if len(recs) != 5:
+            raise RuntimeError("Incomplete extended activity recordings")
+        mem_rec_hidden, spk_rec_hidden, mem_rec_readout, syn_rec_hidden, syn_rec_readout = recs
+        seen += len(y_local)
 
-        spk_rec_readout_list.append(spk_rec_readout.detach().cpu().numpy())
+        readout_activity_batches.append(readout_activity.detach().cpu().numpy())
         spk_rec_hidden_list.append(spk_rec_hidden.detach().cpu().numpy())
         mem_rec_hidden_list.append(mem_rec_hidden.detach().cpu().numpy())
         mem_rec_readout_list.append(mem_rec_readout.detach().cpu().numpy())
         syn_rec_hidden_list.append(syn_rec_hidden.detach().cpu().numpy())
         syn_rec_readout_list.append(syn_rec_readout.detach().cpu().numpy())
 
+    if seen != len(dataset) or seen == 0:
+        raise RuntimeError("Incomplete trace dataset")
     return (
-        spk_rec_readout_list,
+        readout_activity_batches,
         spk_rec_hidden_list,
         mem_rec_hidden_list,
         mem_rec_readout_list,
@@ -698,12 +732,14 @@ def plot_network_activity(spr_recs: list, layer_names: list, params: dict, figna
     fig = plt.figure()
     for counter, name in enumerate(layer_names):
         spk_per_layer = spr_recs[counter]
+        if not np.isin(spk_per_layer, (0, 1)).all():
+            raise ValueError("Raster plot requires binary emitted spikes")
         num_neurons = spk_per_layer.shape[1]
         ax = fig.add_subplot(nb_layers, 1, counter+1)
 
         # Find all spike times and corresponding neuron IDs
         spike_times, neuron_ids = np.where(spk_per_layer == 1)
-        neuron_ids += 1  # Shift neuron IDs to start from 1
+        # Physical diagnostic indices remain zero-based.
 
         # Convert spike times from timesteps to seconds
         spike_times_sec = spike_times * 0.001 * int(params['time_bin_size'])

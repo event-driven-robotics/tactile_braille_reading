@@ -36,6 +36,10 @@ results_file_name = "best_model_traces_5_neurons_A_B_rep_1.npz"
 header_name = "Tactile Braille Reading"
 header_data = date.today().isoformat()
 DEBUG = True
+EXPORT_LAYERS = ("output_layer", "hidden_layer")
+EXPORT_WEIGHTS = True  # Explicitly disable for spike-only historical export
+# Set only from verified historical run provenance; never infer from values.
+LEGACY_READOUT_KIND = None
 debug_npwhere_samples = 2
 
 results_file = Path(f"./results/{experiment_id}/{results_file_name}")
@@ -44,43 +48,71 @@ output_dir = Path(f"./results/{experiment_id}/circuit_level_spk")
 model_dir = Path(f"./models/{experiment_id}")
 
 
-def load_spike_records(npz_path: Path) -> list[tuple[str, np.ndarray]]:
-    """Load required spike recordings from a results `.npz` file.
+def _binary_spikes(array):
+    if (array.ndim != 3 or min(array.shape) <= 0
+            or not np.isfinite(array).all() or not np.isin(array, (0, 1)).all()):
+        raise ValueError("Circuit export requires finite binary emitted spike histories")
+    return array
 
-    Parameters
-    ----------
-    npz_path : Path
-        Path to a results archive that must contain `spk_rec_readout_test` and
-        `spk_rec_hidden_test` arrays.
 
-    Returns
-    -------
-    list[tuple[str, np.ndarray]]
-        Ordered list of named spike tensors in output->hidden order:
-        `[('output_layer', readout), ('hidden_layer', hidden)]`.
-        Each array has shape `[samples, time, neurons]`.
+def load_spike_records(npz_path: Path, *, layers=("output_layer", "hidden_layer"),
+                       legacy_readout_kind=None) -> list[tuple[str, np.ndarray]]:
+    """Read emitted spikes only; legacy semantics require a verified declaration."""
+    if not layers or len(set(layers)) != len(layers) or not set(layers) <= {"output_layer","hidden_layer"}:
+        raise ValueError("Invalid circuit layer selection")
+    if any(Path(npz_path).parent.glob("failed_rep_*.json")):
+        raise ValueError("Source run has failure markers")
+    with np.load(npz_path, allow_pickle=False) as data:
+        if "trace_schema_version" in data.files:
+            if data["trace_schema_version"].item() != 2:
+                raise ValueError("Unknown trace schema")
+            meta = json.loads(data["metadata_json"].item())
+            kind = meta["readout_kind"]
+            if meta.get("schema") != "rsnn-trace-v2" or data["readout_kind"].item() != kind:
+                raise ValueError("Contradictory trace semantics")
+            if ("spk_rec_readout_test" in data.files) != (kind == "spikes"):
+                raise ValueError("Contradictory readout fields")
+            if ("prob_rec_readout_test" in data.files) != (kind == "probability"):
+                raise ValueError("Contradictory probability fields")
+        elif "legacy_trace_schema_version" in data.files:
+            if data["legacy_trace_schema_version"].item()!=1 or data["legacy_same_forward_verified"].item():
+                raise ValueError("Invalid legacy trace migration metadata")
+            kind = data["legacy_readout_kind"].item()
+            if legacy_readout_kind is not None and legacy_readout_kind != kind:
+                raise ValueError("Contradictory legacy readout declaration")
+        else:
+            kind = legacy_readout_kind
+        if "eprop" in data.files and kind is not None and bool(data["eprop"].item()) != (kind=="probability"):
+            raise ValueError("Readout declaration contradicts source metadata")
+        if kind not in ("spikes", "probability"):
+            raise ValueError("Unknown legacy readout semantics: explicit verified declaration required")
+        if "output_layer" in layers and kind != "spikes":
+            raise ValueError("Nonspiking probability readout cannot be exported as circuit spikes")
+        result = []
+        for name,key in (("output_layer","spk_rec_readout_test"),("hidden_layer","spk_rec_hidden_test")):
+            if name in layers:
+                result.append((name,_binary_spikes(np.asarray(data[key]))))
+        if len({a.shape[:2] for _,a in result}) != 1:
+            raise ValueError("Spike histories must share sample/time axes")
+        return result
 
-    Raises
-    ------
-    KeyError
-        If one or more required arrays are missing in the archive.
-    ValueError
-        If any loaded spike array is not 3D.
-    """
-    with np.load(npz_path, allow_pickle=True) as data:
-        required = ["spk_rec_readout_test", "spk_rec_hidden_test"]
-        for key in required:
-            if key not in data.files:
-                raise KeyError(f"Missing '{key}' in {npz_path}")
 
-        readout = np.asarray(data["spk_rec_readout_test"])
-        hidden = np.asarray(data["spk_rec_hidden_test"])
-
-    if readout.ndim != 3 or hidden.ndim != 3:
-        raise ValueError(
-            "Spike arrays must be 3D with shape [samples, time, neurons].")
-
-    return [("output_layer", readout), ("hidden_layer", hidden)]
+def trace_address_maps(npz_path, selected, *, legacy_readout_kind=None):
+    """Keep the original output block offset even for hidden-only export."""
+    with np.load(npz_path, allow_pickle=False) as data:
+        if "trace_schema_version" in data.files:
+            meta = json.loads(data["metadata_json"].item())
+            output_size = len(meta["preprocessing"]["class_map"])
+        elif "legacy_trace_schema_version" in data.files:
+            key = "prob_rec_readout_test" if data["legacy_readout_kind"].item()=="probability" else "spk_rec_readout_test"
+            output_size = data[key].shape[2]
+        else:
+            if legacy_readout_kind not in ("spikes","probability"):
+                raise ValueError("Legacy readout semantics must be declared")
+            output_size = data["spk_rec_readout_test"].shape[2]
+        hidden_size = data["spk_rec_hidden_test"].shape[2]
+    all_maps = dict(zip(("output_layer","hidden_layer"),neuron_id_map([output_size,hidden_size])))
+    return [all_maps[name] for name,_ in selected]
 
 
 def neuron_id_map(layer_sizes: list[int]) -> list[dict[int, int]]:
@@ -231,6 +263,7 @@ def write_circuit_spike_file(
         raise IndexError(
             f"sample_idx={sample_idx} out of range [0, {n_samples - 1}]")
 
+    _binary_spikes(layer_spk[sample_idx:sample_idx+1])
     tab2 = "\t\t"
     lines = [
         f"NAME{tab2}{name_value}",
@@ -298,6 +331,7 @@ def write_npwhere_debug_file(
         raise IndexError(
             f"sample_idx={sample_idx} out of range [0, {n_samples - 1}]")
 
+    _binary_spikes(layer_spk[sample_idx:sample_idx+1])
     spk = layer_spk[sample_idx]
     time_indices, channel_indices = np.where(spk > 0)
 
@@ -347,44 +381,27 @@ def infer_weights_suffix_from_results_name(npz_name: str) -> str:
     return stem[len(prefix):]
 
 
-def load_selected_final_weights(model_path: Path, suffix: str) -> tuple[Path, dict[str, np.ndarray]]:
-    """Load selected exported weight matrices with compatibility fallback.
+def load_selected_deployment(model_path: Path, suffix: str, *, trace_path=None):
+    """Use only the validated active deployment representation (no legacy Q fallback)."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from utils.rsnn_connectivity import load_active_connectivity
+    selected_path = model_path / f"best_model_connectivity_{suffix}.npz"
+    active, masks, metadata = load_active_connectivity(selected_path)
+    if trace_path is not None:
+        with np.load(trace_path, allow_pickle=False) as archive:
+            trace = json.loads(archive["metadata_json"].item())
+        if type(trace.get("allow_autapses", False)) is not bool or trace.get("allow_autapses", False) != metadata.get("allow_autapses", False):
+            raise ValueError("Trace/connectivity topology mismatch")
+        for key in ("repetition", "dataset_identifier", "preprocessing_identifier", "split_fingerprint", "master_sha256"):
+            if trace[key] != metadata[key]:
+                raise ValueError(f"Trace/connectivity identity mismatch: {key}")
+    return selected_path, active, masks, metadata
 
-    Parameters
-    ----------
-    model_path : Path
-        Directory that stores experiment model artifacts.
-    suffix : str
-        Filename suffix used to identify matching weight files.
 
-    Returns
-    -------
-    tuple[Path, dict[str, np.ndarray]]
-        `(selected_path, weights_dict)` where `selected_path` is the file that was
-        actually loaded and `weights_dict` maps matrix names to numpy arrays.
-
-    Raises
-    ------
-    FileNotFoundError
-        If neither best-model nor legacy final-weights file exists.
-    """
-    best_weights_path = model_path / f"best_model_weights_{suffix}.npz"
-    legacy_final_weights_path = model_path / f"final_weights_{suffix}.npz"
-
-    if best_weights_path.exists():
-        selected_path = best_weights_path
-    elif legacy_final_weights_path.exists():
-        selected_path = legacy_final_weights_path
-    else:
-        raise FileNotFoundError(
-            "Neither best_model_weights nor legacy final_weights file found in model path. "
-            f"Tried: {best_weights_path} and {legacy_final_weights_path}"
-        )
-
-    with np.load(selected_path, allow_pickle=True) as data:
-        weights = {key: np.asarray(data[key]) for key in data.files}
-
-    return selected_path, weights
+def load_selected_final_weights(model_path: Path, suffix: str, *, trace_path=None):
+    path, active, _, _ = load_selected_deployment(model_path, suffix, trace_path=trace_path)
+    return path, active
 
 
 def write_weights_debug_table(weights: dict[str, np.ndarray], selected_weights_path: Path, file_path: Path) -> None:
@@ -430,14 +447,20 @@ def write_weights_debug_table(weights: dict[str, np.ndarray], selected_weights_p
 
 
 if __name__ == "__main__":
-    layers_spikes = load_spike_records(results_file)
+    layers_spikes = load_spike_records(results_file, layers=EXPORT_LAYERS,
+                                      legacy_readout_kind=LEGACY_READOUT_KIND)
 
     params = load_experiment_parameters(params_file)
+    with np.load(results_file, allow_pickle=False) as archive:
+        if "trace_schema_version" in archive.files:
+            meta = json.loads(archive["metadata_json"].item())
+            for key in ("time_step","tau_mem","tau_mem_rec","ref_per_timesteps"):
+                params[key] = meta[key]
     n_steps = layers_spikes[0][1].shape[1]
     header_timing = infer_timing_header_values(params=params, n_steps=n_steps)
 
-    layer_sizes = [layer.shape[2] for _, layer in layers_spikes]
-    address_maps = neuron_id_map(layer_sizes)
+    address_maps = trace_address_maps(results_file, layers_spikes,
+                                      legacy_readout_kind=LEGACY_READOUT_KIND)
 
     n_trials = layers_spikes[0][1].shape[0]
     for _, layer in layers_spikes[1:]:
@@ -445,7 +468,26 @@ if __name__ == "__main__":
             raise ValueError(
                 "All layer spike arrays must have the same number of trials.")
 
+    selected_weights_path = None
+    if EXPORT_WEIGHTS:
+        suffix = infer_weights_suffix_from_results_name(results_file_name)
+        selected_weights_path, final_weights, masks, deployment_meta = load_selected_deployment(
+            model_dir, suffix, trace_path=results_file)
     output_dir.mkdir(parents=True, exist_ok=True)
+    if EXPORT_WEIGHTS:
+        from utils.rsnn_checkpoint import _atomic_publish
+        payload = {"active_"+k: v for k,v in final_weights.items()}
+        payload.update({"mask_"+k: v for k,v in masks.items()})
+        payload["metadata_json"] = np.array(json.dumps(deployment_meta,sort_keys=True,allow_nan=False))
+        _atomic_publish(output_dir/"active_connectivity.npz",lambda f: np.savez_compressed(f,**payload))
+    address_metadata = {
+        "clock_address": 7,
+        "clock_address_overlap_unresolved": True,
+        "layers": {name: {"local_to_address": mapping,
+                         "address_to_local": {addr: idx for idx, addr in mapping.items()}}
+                   for (name, _), mapping in zip(layers_spikes, address_maps)},
+    }
+    (output_dir/"address_map.json").write_text(json.dumps(address_metadata, indent=2)+"\n")
     created_count = 0
     debug_count = 0
     for trial_idx in range(n_trials):
@@ -476,14 +518,7 @@ if __name__ == "__main__":
                 debug_count += 1
 
     weights_debug_file = output_dir / "selected_final_weights_debug_table.txt"
-    selected_weights_path: Path | None = None
-    if DEBUG:
-        weights_suffix = infer_weights_suffix_from_results_name(
-            results_file_name)
-        selected_weights_path, final_weights = load_selected_final_weights(
-            model_path=model_dir,
-            suffix=weights_suffix,
-        )
+    if DEBUG and EXPORT_WEIGHTS:
         write_weights_debug_table(
             weights=final_weights,
             selected_weights_path=selected_weights_path,
@@ -497,4 +532,4 @@ if __name__ == "__main__":
         )
         if selected_weights_path is not None:
             print(f"Created debug weights table from: {selected_weights_path}")
-        print(f"Weights debug table: {weights_debug_file}")
+            print(f"Weights debug table: {weights_debug_file}")

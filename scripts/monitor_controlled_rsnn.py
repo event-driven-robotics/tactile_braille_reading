@@ -38,6 +38,11 @@ TIMING_FIELDS = {
 METRICS = {
     "loss_train", "acc_train", "acc_validation", "loss_validation_classification",
     "loss_train_classification", "loss_train_reg_spikes", "loss_train_reg_neurons",
+    "loss_train_legacy_mean_of_batch_means", "loss_train_classification_legacy_batch_mean",
+    "loss_train_reg_spikes_legacy_batch_mean", "loss_train_reg_neurons_legacy_batch_mean",
+    "weight_recurrent_active_eligible_entries", "weight_recurrent_active_master_relative_l2_change",
+    "weight_recurrent_active_master_mean_abs_change", "weight_recurrent_active_effective_changed_fraction",
+    "weight_recurrent_active_effective_mean_abs_change",
     "reg_train_spikes_raw", "reg_train_neurons_raw", "train_epoch_accuracy",
     "train_epoch_evaluated", *TIMING_FIELDS,
 } | {prefix + field for prefix in ("train_online_", "train_epoch_", "validation_")
@@ -45,13 +50,15 @@ METRICS = {
      for field in ("master_relative_l2_change","master_mean_abs_change","effective_changed_fraction","effective_mean_abs_change")}
 PROVENANCE_FIELDS = {
     "metrics_schema_version", "loss_objective_version", "score_type", "evaluation_metric",
-    "class_labels", "classification_window_steps", "training_accuracy_aggregation",
+    "class_labels", "classification_window_steps", "effective_supervision_steps", "eligibility_variant", "training_accuracy_aggregation",
     "training_loss_aggregation", "validation_loss_aggregation", "train_eval_interval",
+    "classification_loss_aggregation", "regularizer_aggregation", "weight_telemetry_version", "allow_autapses",
     "reg_spikes_coefficient", "reg_neurons_coefficient", "eprop", "eprop_mode",
     "nb_hidden", "batch_size", "learning_rate", "nb_epochs", "random_tie_breaking",
     "quantize_weights", "split_seed", "repository_commit", "repository_dirty", "gpu_model",
-    "split_fingerprint", "dataset_identifier", "linear_decay", "lower_bound",
-    "repetition_seed", "epochs", "run_id", "data_steps", "weight_telemetry",
+    "split_fingerprint", "dataset_identifier", "preprocessing_identifier", "data_manifest_file", "linear_decay", "lower_bound",
+    "repetition_seed", "rng_run_seed", "rng_master_seed", "rng_policy", "rng_manifest_file",
+    "numerical_integrity_policy", "realized_dtype", "evaluation_noise", "evaluation_seed", "epochs", "run_id", "data_steps", "weight_telemetry",
 }
 
 
@@ -341,7 +348,10 @@ PARAM_FIELDS = {
     "train_eval_interval", "learning_rate", "seed", "split_seed", "repetitions",
     "encoding_type", "delayed_output", "data_steps", "time_step", "dtype", "device",
     "repository_commit", "repository_dirty", "gpu_model", "split_fingerprint",
-    "dataset_identifier", "run_id", "timestamp", "repetition_seeds", "weight_telemetry",
+    "dataset_identifier", "preprocessing_identifier", "data_manifest_file",
+    "preprocessing", "split_source_rows", "encoding_import", "event_counts", "record_provenance",
+    "rng_run_seed", "rng_master_seed", "rng_policy", "rng_manifest_file",
+    "evaluation_noise", "evaluation_seed", "eprop_delayed_output", "delayed_output", "eligibility_variant", "run_id", "timestamp", "repetition_seeds", "weight_telemetry",
 }
 
 
@@ -401,11 +411,18 @@ def discover_non_grid(run):
                             records[key] = merge_epoch(records.get(key, {}), record, issues, f"{trial}/{key[0]}/{key[1]}")
                     except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as exc:
                         issues.append(f"{trial}/{p.name}: {exc}")
+            failures = sorted(folder.glob("failed_rep_*.json"))
+            failed_reps = set()
+            for failure in failures:
+                status = json.loads(failure.read_text())
+                failed_reps.add(int(status["repetition"]) + 1)
+                issues.append(f"{trial}/{failure.name}: {status.get('stage')}: {status.get('error')}")
             budget = params.get("epochs")
             for row in records.values():
+                row["repetition_failed"] = row.get("repetition") in failed_reps
                 row.update(trial_id=trial, gpu=None, learning_rate=params.get("learning_rate"), reg_neurons=params.get("reg_neurons"))
             rows.extend(records.values())
-            conditions.append({"trial_id":trial, "status":"FINAL_SUMMARY_PRESENT" if summary else "UNKNOWN", "planned_epochs":budget*len(seeds) if budget is not None and seeds else None,
+            conditions.append({"trial_id":trial, "status":"FAILED" if failures else ("FINAL_SUMMARY_PRESENT" if summary else "UNKNOWN"), "planned_epochs":budget*len(seeds) if budget is not None and seeds else None,
                                "completed_epochs":len(records), "seeds":seeds, "parameters":params,
                                "split_seed":summary.get("split_seed",params.get("split_seed"))})
         except (OSError, ValueError, KeyError, TypeError) as exc:

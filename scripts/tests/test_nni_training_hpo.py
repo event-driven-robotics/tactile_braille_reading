@@ -121,7 +121,7 @@ def test_strict_evaluation_does_not_hide_nonfinite_outputs(monkeypatch):
 
     monkeypatch.setattr(validation, "DataLoader", loader)
     monkeypatch.setattr(validation, "run_snn", lambda **kwargs: (
-        torch.full((2, 1, 2), float("nan")), []))
+        torch.full((2, 1, 2), float("nan")), [torch.zeros((2, 1, 2)) for _ in range(3)]))
     dataset = TensorDataset(torch.ones((2, 1, 2)), torch.tensor([0, 1]))
     params = {"device": torch.device("cpu"), "batch_size": 2,
               "eprop": False, "strict_training": True}
@@ -213,6 +213,8 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                     learning_rate=lr, encoded_data=data, repo_root=tmp_path,
                     group="actual", trial_id=trial, seeds=(42, 43), split_seed=42,
                     overrides={"epochs": 2, "max_time": 8, "selected_channels": [0],
+                               "source_channel_base": 1,
+                               "source_schema_provenance": "synthetic historical one-based fixture",
                                "batch_size": 5, "cuda": False, "letters": ["G", "H", "I"],
                                "evaluation_metric": evaluation_metric,
                                "train_eval_interval": 0 if eprop_mode == "bellec" else (1 if evaluation_metric == "legacy_accuracy" else 5),
@@ -231,7 +233,10 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                 assert len(result_files) == 2
                 for file, repetition in zip(result_files, summary["repetitions"]):
                     with np.load(file, allow_pickle=False) as metrics:
-                        assert metrics["metrics_schema_version"] == 4
+                        assert metrics["metrics_schema_version"] == 5
+                        assert metrics["training_loss_aggregation"] == "sample_weighted_batch_objective_mean"
+                        assert metrics["classification_loss_aggregation"] == "sample_mean"
+                        assert metrics["regularizer_aggregation"] == "sample_weighted_mean_of_batch_regularizers_not_dataset_objective"
                         assert metrics["training_accuracy_aggregation"] == "online_sample_mean_expected_accuracy"
                         assert metrics["train_epoch_accuracy_expected"].shape == (2,)
                         assert metrics["train_epoch_class_sample_count"].shape == (2, 3)

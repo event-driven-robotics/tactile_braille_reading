@@ -25,15 +25,59 @@ Date: January 12, 2026
 
 from collections import namedtuple
 import logging
+import math
 from typing import cast
 
 import numpy as np
 import torch
 import torch.nn as nn
 
+from .rsnn_rng import current_generator, noise_enabled
+from .rsnn_integrity import finite_tensors
+
 logger = logging.getLogger(__name__)
 
 # NOTE: one can use device=self.device, dtype=input.dtype to infer the device and dtype from the input tensor
+
+
+def _saturating_linear_leak(mem: torch.Tensor, decrement: float) -> torch.Tensor:
+    """Signed linear leak that stops at zero (D09).
+
+    ReLU selects a zero derivative at the dead-zone boundary; the
+    derivative with respect to mem is one strictly outside the zone.
+    The input is integrated separately, after this state transition.
+    """
+    return torch.sign(mem) * torch.relu(torch.abs(mem) - decrement)
+
+
+def _threshold_noise_std(nominal, percent):
+    """D01: constructor noise argument is a percentage, stored as absolute std."""
+    if percent is None:
+        return None
+    percent = float(percent)
+    if not math.isfinite(percent) or percent < 0:
+        raise ValueError("Threshold noise percentage must be finite and nonnegative.")
+    std = float(nominal) * percent / 100
+    if not math.isfinite(std) or std < 0:
+        raise ValueError("Threshold noise standard deviation must be finite and nonnegative.")
+    return std
+
+
+def _realized_spike_threshold(nominal, std):
+    """D02/D03: one shared scalar per spiking layer and timestep.
+
+    Preserve the existing CPU/default-dtype Gaussian sampling convention.
+    None and zero use the nominal threshold without consuming RNG. Positive
+    noise is untruncated, including possible nonpositive realized thresholds.
+    Training/evaluation scope selects a private CPU generator. Direct low-level
+    calls outside a scope retain the explicit caller's global RNG convention.
+    """
+    if std is None or std == 0 or not noise_enabled():
+        return nominal
+    generator = current_generator("noise")
+    kwargs = {} if generator is None else {"generator": generator}
+    return torch.normal(mean=torch.tensor(float(nominal), device="cpu"),
+                        std=torch.tensor(float(std), device="cpu"), **kwargs)
 
 
 def normalize_quantization_bits(value) -> int | None:
@@ -137,25 +181,13 @@ def quantize_weight(weight: torch.Tensor, bits: int | None) -> torch.Tensor:
 
 class SurrGradSpike(torch.autograd.Function):
     """
-    Spiking nonlinearity with surrogate gradient for differentiable spike generation.
+    Binary threshold operation with a fast-sigmoid surrogate gradient.
 
-    Implements a step function in the forward pass (binary spike output) with a
-    surrogate gradient in the backward pass for gradient-based learning. Uses the
-    normalized negative part of a fast sigmoid as surrogate gradient, following
-    Zenke & Ganguli (2018).
-
-    The scale parameter controls the steepness of the surrogate gradient:
-    - Higher scale: steeper gradient (sharper spike threshold)
-    - Lower scale: smoother gradient (more gradual changes)
-
-    Class Attributes
-    ----------------
-    scale : float
-        Surrogate gradient scale factor (default: 15.0). Controls the steepness
-        of the surrogate gradient in the backward pass.
-    threshold : float
-        Spike threshold (default: 0). Membrane potential above this value triggers
-        a spike (output = 1.0).
+    The forward output is one where input > threshold, zero otherwise.
+    Backward uses 1 / (scale * abs(input) + 1)^2, centered at input zero.
+    The RSNN dynamics pass membrane minus realized threshold and threshold=0.
+    Direct callers must supply numeric scale and threshold; spike_fn provides
+    defaults (15.0 and 1.0). There are no class-level parameter defaults.
     """
 
     @staticmethod
@@ -170,14 +202,12 @@ class SurrGradSpike(torch.autograd.Function):
         Parameters
         ----------
         input : torch.Tensor
-            Membrane potential tensor (any shape).
-        scale : float, optional
-            Surrogate gradient scale factor. If provided, overrides the class
-            attribute for this forward-backward pair. If None, uses the class
-            attribute value.
-        threshold : float, optional
-            Spike threshold. If provided, overrides the class attribute.
-            If None, uses the class attribute value.
+            Tensor to threshold; RSNN callers supply threshold-relative membrane.
+        scale : float
+            Numeric surrogate gradient scale, saved for backward.
+        threshold : float
+            Numeric forward comparison threshold in the coordinates of input.
+            The surrogate gradient remains centered at input zero.
 
         Returns
         -------
@@ -185,10 +215,10 @@ class SurrGradSpike(torch.autograd.Function):
             Binary spike output (1.0 where input > threshold, 0.0 elsewhere),
             same shape as input.
         """
-        # Store scale for backward pass if provided
+        # Store the supplied scale for backward.
         ctx.scale = scale
 
-        # Use provided threshold or class default
+        # Use the supplied comparison threshold (no class fallback).
         thr = threshold
 
         ctx.save_for_backward(input)
@@ -201,7 +231,7 @@ class SurrGradSpike(torch.autograd.Function):
         """
         Backward pass: compute surrogate gradient.
 
-        Uses the normalized negative part of a fast sigmoid as surrogate gradient:
+        Uses the fast-sigmoid surrogate derivative centered at input zero:
             grad = grad_output / (scale * |input| + 1)^2
 
         This allows gradient flow through the non-differentiable spike function,
@@ -216,9 +246,8 @@ class SurrGradSpike(torch.autograd.Function):
         Returns
         -------
         tuple
-            (grad_input, grad_scale) where:
-            - grad_input : gradient w.r.t. input (same shape as input)
-            - grad_scale : None (scale parameter is not differentiable)
+            (grad_input, None, None): gradient with respect to input and no
+            gradients for scale or threshold.
         """
         grad_output = grad_outputs[0]
         input, = ctx.saved_tensors
@@ -234,11 +263,12 @@ def spike_fn(input, scale=15.0, threshold=1.0):
     Parameters
     ----------
     input : torch.Tensor
-        Membrane potential tensor.
+        Tensor in the comparison coordinates; RSNN uses threshold-relative membrane.
     scale : float, optional
-        Surrogate gradient scale factor. If None, uses default class attribute.
+        Surrogate gradient scale (default 15.0); must be numeric for backward.
     threshold : float, optional
-        Spike threshold. If None, uses default class attribute.
+        Forward comparison threshold (default 1.0); RSNN passes 0.0.
+        Backward is centered at input zero regardless of this argument.
 
     Returns
     -------
@@ -275,7 +305,8 @@ class feedforward_layer:
     alpha : float
         Synaptic current decay factor (0 for no synapse, or exp(-dt/tau_syn))
     beta : float
-        Membrane potential decay factor (exp(-dt/tau_mem) or linear decay rate)
+        Exponential carry factor exp(-dt/tau_mem), or nonnegative per-step
+        decrement for saturating linear decay.
     eprop : bool
         Whether to use e-prop (True) or BPTT (False)
     linear_decay : bool
@@ -285,11 +316,15 @@ class feedforward_layer:
     dtype : torch.dtype
         Data type for tensors
     ref_per : int or None
-        Refractory period duration in timesteps (None to disable)
+        Refractory duration in simulation steps; None or zero disables it.
     ff_weights : torch.Tensor
         Feedforward weight matrix [nb_neurons, nb_inputs]
     ref_per_tensor : torch.Tensor
-        Tracks remaining refractory period timesteps per neuron [batch_size, nb_neurons]
+        Live integer countdown [batch_size, nb_neurons], allocated only when
+        the refractory duration is positive.
+    weight_variance : float or None
+        Stored absolute threshold-noise standard deviation, not variance.
+        The constructor accepts a percentage of the nominal threshold.
 
     Notes
     -----
@@ -298,7 +333,7 @@ class feedforward_layer:
     - Refractory period prevents neurons from spiking during cooldown
     """
 
-    def __init__(self, nb_inputs, nb_neurons, batch_size, fwd_weight_scale, alpha, beta, weight_variance=None, eprop=False, linear_decay=False, device=torch.device("cuda:0"), dtype=torch.float64, ref_per=None, gamma=None, spike_threshold=1.0, soft_reset=False):
+    def __init__(self, nb_inputs, nb_neurons, batch_size, fwd_weight_scale, alpha, beta, weight_variance=None, eprop=False, linear_decay=False, device=torch.device("cuda:0"), dtype=torch.float32, ref_per=None, gamma=None, spike_threshold=1.0, soft_reset=False):
         """
         Initialize feedforward spiking layer.
         # DEBUG: Log device and dtype
@@ -326,7 +361,7 @@ class feedforward_layer:
         alpha : float
             Synaptic current decay factor (0.0 to disable synaptic dynamics)
         beta : float
-            Membrane potential decay factor (exp(-dt/tau_mem) for exponential decay)
+            Membrane decay factor exp(-dt/tau_mem), or nonnegative decrement dt/tau_mem for saturating linear decay
         eprop : bool, optional
             Whether to use e-prop (True) or BPTT (False) (default: False)
         linear_decay : bool, optional
@@ -334,11 +369,15 @@ class feedforward_layer:
         device : str, optional
             Device for tensor allocation (default: "cuda:0")
         dtype : torch.dtype, optional
-            Data type for tensors (default: torch.float64)
+            Data type for tensors (default: torch.float32)
         ref_per : int or None, optional
             Refractory period duration in timesteps (default: None, disabled)
         gamma : float, optional
-            Surrogate gradient scale factor for spike function (default: None, uses class default)
+            Surrogate gradient scale passed to spike_fn; supply a numeric
+            value for BPTT. None is not replaced by a class default.
+        weight_variance : float or None, optional
+            Threshold-noise standard deviation as a percentage of the nominal
+            threshold; stored as an absolute standard deviation.
         """
         # Network dimensions
         self.nb_inputs = nb_inputs
@@ -356,6 +395,8 @@ class feedforward_layer:
         # Learning and simulation flags
         self.eprop = eprop
         self.linear_decay = linear_decay
+        if self.linear_decay and (not math.isfinite(self.beta) or self.beta < 0):
+            raise ValueError("Linear membrane decrement must be finite and nonnegative.")
 
         # Surrogate gradient parameter
         self.gamma = gamma  # Scale factor for surrogate gradient
@@ -363,14 +404,14 @@ class feedforward_layer:
         # If True: subtract threshold on spike; else hard reset to 0
         self.soft_reset = soft_reset
 
-        self.weight_variance = self.spike_threshold*weight_variance / \
-            100 if weight_variance is not None else None
+        # Historical argument name: constructor percentage becomes absolute std.
+        self.weight_variance = _threshold_noise_std(self.spike_threshold, weight_variance)
 
         # Device and dtype
         self.device = device
         self.dtype = dtype
 
-        # Optional features
+        # Refractory duration in steps (distinct from the live counter tensor).
         self.ref_per = ref_per
         if ref_per is not None and ref_per > 0:
             self.ref_per_tensor = torch.zeros(
@@ -419,10 +460,14 @@ class feedforward_layer:
         # Only operate on the current batch slice
         batch_slice = self.ref_per_tensor[:current_batch_size,
                                           :current_neurons]
-        batch_slice[batch_slice > 0.0] -= 1
-        batch_slice[spk > 0.0] = ref_per_value
-        self.ref_per_tensor[:current_batch_size,
-                            :current_neurons] = batch_slice
+        # P5a: fixed-shape operations avoid materializing dynamic index lists.
+        # Subtract only from positive counters (including preserving negative
+        # values), then reset emitted-spike entries. The slice aliases the
+        # original tensor; rows/columns outside it remain untouched.
+        batch_slice.sub_((batch_slice > 0.0).to(batch_slice.dtype))
+        if spk.shape != batch_slice.shape:
+            raise IndexError("Spike mask must match the refractory counter slice")
+        batch_slice.masked_fill_(spk > 0.0, ref_per_value)
 
     def create_layer(self):
         """
@@ -443,7 +488,8 @@ class feedforward_layer:
             dtype=self.dtype,
         )
         torch.nn.init.normal_(self.ff_weights, mean=0.0,
-                              std=self.fwd_weight_scale / (self.nb_inputs ** 0.5))
+                              std=self.fwd_weight_scale / (self.nb_inputs ** 0.5),
+                              generator=current_generator("initialization"))
 
     def compute_activity(self, input_activity, nb_steps, lower_bound=None, return_syn=False):
         """
@@ -461,45 +507,54 @@ class feedforward_layer:
             Number of simulation timesteps
         lower_bound : float or None, optional
             Minimum membrane potential (clamping threshold, default: None)
+        return_syn : bool, optional
+            Include the synaptic-drive history in the returned tuple.
 
         Returns
         -------
         tuple
-            (spk_rec, mem_rec) where:
-            - spk_rec : torch.Tensor
+            (spike_history, pre_reset_membrane_history) where:
+            - spike_history : torch.Tensor
                 Spike recordings [batch, timesteps, nb_neurons]
-            - mem_rec : torch.Tensor
-                Membrane potential recordings [batch, timesteps, nb_neurons]
+            - pre_reset_membrane_history : torch.Tensor
+                Pre-reset, optionally clamped membrane [batch, timesteps, nb_neurons].
+            If return_syn is True, a third tensor contains the synaptic drive
+            history (filtered when enabled), with the same shape.
 
         Notes
         -----
-        - Spike threshold: 1.0
+        - Configured nominal threshold; optional scalar Gaussian noise, shared
+          across the batch and neurons, sampled separately each timestep/layer.
+          None and zero-percent noise consume no random numbers.
                 - Reset mechanism:
                     - Hard reset (default): multiplicative (voltage * (1 - spike))
-                    - Soft reset (optional): subtract threshold on spike (voltage - spike * threshold)
+                    - Soft reset (optional): subtract the realized threshold on emitted spike
         - For e-prop: uses hard threshold (no gradient through spikes)
         - For BPTT: uses surrogate gradient function for differentiability
         - Synaptic dynamics: syn = alpha * syn + input (if alpha > 0)
         - Membrane dynamics: mem = beta * mem + syn (exponential decay)
-          or mem = mem - sign(mem)*beta + syn (linear decay)
+          or mem = sign(mem)*max(abs(mem)-beta, 0) + syn (linear decay)
         - Refractory period suppresses spike emission while membrane and
           synaptic-current integration continue
         - The current input is integrated into the membrane recorded at the
           same timestep before spike thresholding
         """
-        syn = torch.zeros((input_activity.shape[0], self.nb_neurons),
+        synaptic_state = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
-        mem = torch.zeros((input_activity.shape[0], self.nb_neurons),
+        post_reset_membrane = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
 
         # always reset the refractory period counter at the beginning of a new forward pass
         if self.ref_per is not None and self.ref_per > 0:
             self.reset_refractory_perdiod_counter()
 
-        mem_rec = []
-        spk_rec = []
-        syn_rec = []
+        pre_reset_membrane_history = []
+        spike_history = []
+        synaptic_history = [] if return_syn else None
+        synaptic_finite_flags = [] if not return_syn and self.use_synapse else None
+        integrity_flags = []
         refractory_rec = [] if self.ref_per is not None and self.ref_per > 0 else None
+        threshold_rec = [] if return_syn else None
 
         # Compute feedforward layer activity
         for t in range(nb_steps):
@@ -508,75 +563,102 @@ class feedforward_layer:
             # makes v[t] depend on x[t] (and, in the recurrent layer below,
             # z[t-1]) and aligns the forward graph with the e-prop traces.
             if self.use_synapse:
-                syn = self.alpha * syn + input_activity[:, t]
-                syn_drive = syn
+                synaptic_state = self.alpha * synaptic_state + input_activity[:, t]
+                synaptic_drive = synaptic_state
             else:
-                syn_drive = input_activity[:, t]
+                synaptic_drive = input_activity[:, t]
 
             if self.linear_decay:
-                membrane_drive = (mem-torch.sign(mem)*self.beta) + syn_drive
+                membrane_drive = _saturating_linear_leak(post_reset_membrane, self.beta) + synaptic_drive
             else:
-                membrane_drive = self.beta*mem + syn_drive
+                membrane_drive = self.beta*post_reset_membrane + synaptic_drive
 
+            unclamped_membrane_drive = membrane_drive
             if lower_bound is not None:
                 membrane_drive = torch.clamp_min(
                     membrane_drive, float(lower_bound))
 
-            if self.weight_variance is not None:
-                noisy_spike_threshold = torch.normal(mean=torch.tensor(
-                    self.spike_threshold), std=torch.tensor(self.weight_variance))
-                mthr = membrane_drive - noisy_spike_threshold
-            else:
-                mthr = membrane_drive - self.spike_threshold
+            realized_threshold = _realized_spike_threshold(
+                self.spike_threshold, self.weight_variance)
+            threshold_relative_membrane = membrane_drive - realized_threshold
+            if threshold_rec is not None:
+                threshold_rec.append(torch.as_tensor(realized_threshold, dtype=threshold_relative_membrane.dtype,
+                                                     device="cpu").detach())
             # Use surrogate gradient for BPTT compatibility
             if self.eprop:
                 # For e-prop, use hard threshold (no gradient needed through spikes)
-                out = torch.zeros_like(mthr)
-                out[mthr > 0] = 1
+                spikes = torch.zeros_like(threshold_relative_membrane)
+                spikes[threshold_relative_membrane > 0] = 1
             else:
                 # For BPTT, use surrogate gradient with gamma parameter
-                out = cast(torch.Tensor, spike_fn(
-                    mthr, scale=self.gamma, threshold=0.0))
+                spikes = cast(torch.Tensor, spike_fn(
+                    threshold_relative_membrane, scale=self.gamma, threshold=0.0))
             if self.ref_per is not None and self.ref_per > 0:
-                refractory_mask = self.ref_per_tensor[:out.shape[0],
-                                                      :out.shape[1]] > 0
+                refractory_mask = self.ref_per_tensor[:spikes.shape[0],
+                                                      :spikes.shape[1]] > 0
             else:
-                refractory_mask = torch.zeros_like(out, dtype=torch.bool)
-            out = out.masked_fill(refractory_mask, 0.0)
+                refractory_mask = torch.zeros_like(spikes, dtype=torch.bool)
+            spikes = spikes.masked_fill(refractory_mask, 0.0)
 
-            rst = out.detach()
+            detached_reset_spikes = spikes.detach()
 
             # Refractoriness suppresses spike emission but does not discard
             # synaptic input or freeze the membrane.  Biophysically, the
             # absolute refractory period reflects transient ion-channel
             # availability rather than a disconnection of the neuron.
             if self.ref_per is not None and self.ref_per > 0:
-                self.update_refractory_perdiod_counter(rst)
+                self.update_refractory_perdiod_counter(detached_reset_spikes)
 
             if self.soft_reset:
-                new_mem = membrane_drive - rst * self.spike_threshold
+                # D04: use the same threshold that produced the emitted spike.
+                next_post_reset_membrane = membrane_drive - detached_reset_spikes * realized_threshold
             else:
-                new_mem = membrane_drive * (1.0-rst)
+                next_post_reset_membrane = membrane_drive * (1.0-detached_reset_spikes)
 
-            mem_rec.append(membrane_drive)
-            spk_rec.append(out)
-            syn_rec.append(syn_drive)
+            with torch.no_grad():
+                integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
+                                                    (unclamped_membrane_drive, threshold_relative_membrane, next_post_reset_membrane)]).all())
+            pre_reset_membrane_history.append(membrane_drive)
+            spike_history.append(spikes)
+            if synaptic_history is not None:
+                synaptic_history.append(synaptic_drive)
+            elif synaptic_finite_flags is not None:
+                # Preserve the synaptic-history integrity check without
+                # retaining the full tensor or synchronizing on every step.
+                with torch.no_grad():
+                    synaptic_finite_flags.append(torch.isfinite(synaptic_drive).all())
             if refractory_rec is not None:
                 refractory_rec.append(refractory_mask)
 
-            mem = new_mem
+            post_reset_membrane = next_post_reset_membrane
 
         # Now we merge the recorded membrane potentials into a single tensor
-        mem_rec = torch.stack(mem_rec, dim=1)
-        spk_rec = torch.stack(spk_rec, dim=1)
-        syn_rec = torch.stack(syn_rec, dim=1)
+        pre_reset_membrane_history = torch.stack(pre_reset_membrane_history, dim=1)
+        spike_history = torch.stack(spike_history, dim=1)
+        if synaptic_history is not None:
+            synaptic_history = torch.stack(synaptic_history, dim=1)
+        if not bool(torch.stack(integrity_flags).all()):
+            raise FloatingPointError('Non-finite pre-clamp, threshold difference or reset state')
+        if synaptic_history is not None:
+            finite_tensors([('synaptic history', synaptic_history)], 'neuron dynamics')
+        elif synaptic_finite_flags is None:
+            # Unfiltered feedforward synaptic drive is exactly the used
+            # input prefix; no history copy or per-step reduction is needed.
+            finite_tensors([('synaptic history', input_activity[:, :nb_steps])], 'neuron dynamics')
+        elif not bool(torch.stack(synaptic_finite_flags).all()):
+            raise FloatingPointError('neuron dynamics: non-finite synaptic history')
+        # Boolean suppression mask [B,T,N] when refractoriness is enabled;
+        # otherwise None. Threshold history below is one scalar per step [T].
         self.refractory_rec = (
             torch.stack(refractory_rec, dim=1)
             if refractory_rec is not None else None
         )
+        # Feedforward threshold history is available for extended recordings.
+        self.threshold_rec = (torch.stack(threshold_rec).to(pre_reset_membrane_history.device)
+                              if threshold_rec is not None else None)
         if return_syn:
-            return spk_rec, mem_rec, syn_rec
-        return spk_rec, mem_rec
+            return spike_history, pre_reset_membrane_history, synaptic_history
+        return spike_history, pre_reset_membrane_history
 
 
 class recurrent_layer:
@@ -603,7 +685,8 @@ class recurrent_layer:
     alpha : float
         Synaptic current decay factor (0 for no synapse, or exp(-dt/tau_syn))
     beta : float
-        Membrane potential decay factor (exp(-dt/tau_mem) or linear decay rate)
+        Exponential carry factor exp(-dt/tau_mem), or nonnegative per-step
+        decrement for saturating linear decay.
     eprop : bool
         Whether to use e-prop (True) or BPTT (False)
     linear_decay : bool
@@ -613,13 +696,17 @@ class recurrent_layer:
     dtype : torch.dtype
         Data type for tensors
     ref_per : int or None
-        Refractory period duration in timesteps (None to disable)
+        Refractory duration in simulation steps; None or zero disables it.
     ff_weights : torch.Tensor
         Feedforward weight matrix [nb_neurons, nb_inputs]
     rec_weights : torch.Tensor
         Recurrent weight matrix [nb_neurons, nb_neurons]
     ref_per_tensor : torch.Tensor
-        Tracks remaining refractory period timesteps per neuron [batch_size, nb_neurons]
+        Live integer countdown [batch_size, nb_neurons], allocated only when
+        the refractory duration is positive.
+    weight_variance : float or None
+        Stored absolute threshold-noise standard deviation, not variance.
+        The constructor accepts a percentage of the nominal threshold.
 
     Notes
     -----
@@ -629,7 +716,7 @@ class recurrent_layer:
     - Refractory period prevents neurons from spiking during cooldown
     """
 
-    def __init__(self, nb_inputs, nb_neurons, batch_size, fwd_weight_scale, rec_weight_scale, alpha, beta, weight_variance=None, eprop=False, linear_decay=False, device=torch.device("cuda:0"), dtype=torch.float64, ref_per=None, gamma=None, spike_threshold=1.0, soft_reset=False):
+    def __init__(self, nb_inputs, nb_neurons, batch_size, fwd_weight_scale, rec_weight_scale, alpha, beta, weight_variance=None, eprop=False, linear_decay=False, device=torch.device("cuda:0"), dtype=torch.float32, ref_per=None, gamma=None, spike_threshold=1.0, soft_reset=False, allow_autapses=False):
         """
         Initialize recurrent spiking layer.
         # DEBUG: Log device and dtype
@@ -661,7 +748,7 @@ class recurrent_layer:
         alpha : float
             Synaptic current decay factor (0.0 to disable synaptic dynamics)
         beta : float
-            Membrane potential decay factor (exp(-dt/tau_mem) for exponential decay)
+            Membrane decay factor exp(-dt/tau_mem), or nonnegative decrement dt/tau_mem for saturating linear decay
         eprop : bool, optional
             Whether to use e-prop (True) or BPTT (False) (default: False)
         linear_decay : bool, optional
@@ -669,11 +756,15 @@ class recurrent_layer:
         device : str, optional
             Device for tensor allocation (default: "cuda:0")
         dtype : torch.dtype, optional
-            Data type for tensors (default: torch.float64)
+            Data type for tensors (default: torch.float32)
         ref_per : int or None, optional
             Refractory period duration in timesteps (default: None, disabled)
         gamma : float, optional
-            Surrogate gradient scale factor for spike function (default: None, uses class default)
+            Surrogate gradient scale passed to spike_fn; supply a numeric
+            value for BPTT. None is not replaced by a class default.
+        weight_variance : float or None, optional
+            Threshold-noise standard deviation as a percentage of the nominal
+            threshold; stored as an absolute standard deviation.
         """
         # Network dimensions
         self.nb_inputs = nb_inputs
@@ -683,6 +774,9 @@ class recurrent_layer:
         # Weight initialization
         self.fwd_weight_scale = fwd_weight_scale
         self.rec_weight_scale = rec_weight_scale
+        if type(allow_autapses) is not bool:
+            raise ValueError('allow_autapses must be a boolean')
+        self.allow_autapses = allow_autapses
 
         # Neuron dynamics parameters
         self.alpha = alpha  # Synaptic current decay
@@ -692,6 +786,8 @@ class recurrent_layer:
         # Learning and simulation flags
         self.eprop = eprop
         self.linear_decay = linear_decay
+        if self.linear_decay and (not math.isfinite(self.beta) or self.beta < 0):
+            raise ValueError("Linear membrane decrement must be finite and nonnegative.")
 
         # Surrogate gradient parameter
         self.gamma = gamma  # Scale factor for surrogate gradient
@@ -699,14 +795,14 @@ class recurrent_layer:
         # If True: subtract threshold on spike; else hard reset to 0
         self.soft_reset = soft_reset
 
-        self.weight_variance = self.spike_threshold*weight_variance / \
-            100 if weight_variance is not None else None
+        # Historical argument name: constructor percentage becomes absolute std.
+        self.weight_variance = _threshold_noise_std(self.spike_threshold, weight_variance)
 
         # Device and dtype
         self.device = device
         self.dtype = dtype
 
-        # Optional features
+        # Refractory duration in steps (distinct from the live counter tensor).
         self.ref_per = ref_per
         if ref_per is not None and ref_per > 0:
             self.ref_per_tensor = torch.zeros(
@@ -761,10 +857,14 @@ class recurrent_layer:
         # Only operate on the current batch slice
         batch_slice = self.ref_per_tensor[:current_batch_size,
                                           :current_neurons]
-        batch_slice[batch_slice > 0.0] -= 1
-        batch_slice[spk > 0.0] = ref_per_value
-        self.ref_per_tensor[:current_batch_size,
-                            :current_neurons] = batch_slice
+        # P5a: fixed-shape operations avoid materializing dynamic index lists.
+        # Subtract only from positive counters (including preserving negative
+        # values), then reset emitted-spike entries. The slice aliases the
+        # original tensor; rows/columns outside it remain untouched.
+        batch_slice.sub_((batch_slice > 0.0).to(batch_slice.dtype))
+        if spk.shape != batch_slice.shape:
+            raise IndexError("Spike mask must match the refractory counter slice")
+        batch_slice.masked_fill_(spk > 0.0, ref_per_value)
 
     def create_layer(self):
         """
@@ -787,14 +887,16 @@ class recurrent_layer:
             dtype=self.dtype,
         )
         torch.nn.init.normal_(self.ff_weights, mean=0.0,
-                              std=self.fwd_weight_scale / (self.nb_inputs ** 0.5))
+                              std=self.fwd_weight_scale / (self.nb_inputs ** 0.5),
+                              generator=current_generator("initialization"))
         self.rec_weights = torch.empty(
             (self.nb_neurons, self.nb_neurons),
             device=self.device,
             dtype=self.dtype,
         )
         torch.nn.init.normal_(self.rec_weights, mean=0.0,
-                              std=self.rec_weight_scale / (self.nb_neurons ** 0.5))
+                              std=self.rec_weight_scale / (self.nb_neurons ** 0.5),
+                              generator=current_generator("initialization"))
 
     def compute_activity(self, input_activity, nb_steps, lower_bound=None, rec_weights=None, return_syn=False):
         """
@@ -813,6 +915,8 @@ class recurrent_layer:
             Number of simulation timesteps
         lower_bound : float or None, optional
             Minimum membrane potential (clamping threshold, default: None)
+        return_syn : bool, optional
+            Include the synaptic-drive history in the returned tuple.
         rec_weights : torch.Tensor or None, optional
             Optional recurrent weight matrix override used only for this
             forward pass. If None, uses self.rec_weights.
@@ -820,125 +924,165 @@ class recurrent_layer:
         Returns
         -------
         tuple
-            (spk_rec, mem_rec) where:
-            - spk_rec : torch.Tensor
+            (spike_history, pre_reset_membrane_history) where:
+            - spike_history : torch.Tensor
                 Spike recordings [batch, timesteps, nb_neurons]
-            - mem_rec : torch.Tensor
-                Membrane potential recordings [batch, timesteps, nb_neurons]
+            - pre_reset_membrane_history : torch.Tensor
+                Pre-reset, optionally clamped membrane [batch, timesteps, nb_neurons].
+            If return_syn is True, a third tensor contains the synaptic drive
+            history (filtered when enabled), with the same shape.
 
         Notes
         -----
-        - Spike threshold: 1.0
+        - Configured nominal threshold; optional scalar Gaussian noise, shared
+          across the batch and neurons, sampled separately each timestep/layer.
+          None and zero-percent noise consume no random numbers.
                 - Reset mechanism:
                     - Hard reset (default): multiplicative (voltage * (1 - spike))
-                    - Soft reset (optional): subtract threshold on spike (voltage - spike * threshold)
+                    - Soft reset (optional): subtract the realized threshold on emitted spike
         - For e-prop: uses hard threshold (no gradient through spikes)
         - For BPTT: uses surrogate gradient function for differentiability
         - Total input: feedforward input + recurrent input (previous spikes)
         - Synaptic dynamics: syn = alpha * syn + total_input (if alpha > 0)
         - Membrane dynamics: mem = beta * mem + syn (exponential decay)
-          or mem = mem - sign(mem)*beta + syn (linear decay)
+          or mem = sign(mem)*max(abs(mem)-beta, 0) + syn (linear decay)
         - Refractory period suppresses spike emission while membrane and
           synaptic-current integration continue
         - Current input and the previous recurrent spike are integrated into
           the membrane recorded at the same timestep before thresholding
         """
-        syn = torch.zeros((input_activity.shape[0], self.nb_neurons),
+        synaptic_state = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
-        mem = torch.zeros((input_activity.shape[0], self.nb_neurons),
+        post_reset_membrane = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
-        out = torch.zeros((input_activity.shape[0], self.nb_neurons),
+        spikes = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
 
         # always reset the refractory period counter at the beginning of a new forward pass
         if self.ref_per is not None and self.ref_per > 0:
             self.reset_refractory_perdiod_counter()
 
-        mem_rec = []
-        spk_rec = []
-        syn_rec = []
+        pre_reset_membrane_history = []
+        spike_history = []
+        synaptic_history = [] if return_syn else None
+        synaptic_finite_flags = [] if not return_syn else None
+        integrity_flags = []
         refractory_rec = [] if self.ref_per is not None and self.ref_per > 0 else None
+        # Same-forward histories for manual local eligibility. No BPTT graph changes.
+        clamp_rec = [] if self.eprop and lower_bound is not None else None
+        threshold_rec = [] if self.eprop or return_syn else None
 
+        # Start with the unmasked mathematical matrix; below, use the active
+        # connectivity matrix when autapses are disabled.
         recurrent_weights = self.rec_weights if rec_weights is None else rec_weights
-        rec_mask = 1.0 - torch.eye(
-            self.nb_neurons,
-            device=recurrent_weights.device,
-            dtype=recurrent_weights.dtype,
-        )
-        recurrent_weights = recurrent_weights * rec_mask
+        if not getattr(self, "allow_autapses", False):
+            recurrent_connectivity_mask = 1.0 - torch.eye(
+                self.nb_neurons,
+                device=recurrent_weights.device,
+                dtype=recurrent_weights.dtype,
+            )
+            recurrent_weights = recurrent_weights * recurrent_connectivity_mask
 
         # Compute recurrent layer activity
         for t in range(nb_steps):
             # Integrate x[t] and the previously emitted z[t-1] into the
             # membrane recorded as v[t], then threshold v[t] to obtain z[t].
-            h1 = input_activity[:, t] + \
-                torch.einsum("ab,bc->ac", (out, recurrent_weights.t()))
+            total_input_projection = input_activity[:, t] + \
+                torch.einsum("ab,bc->ac", (spikes, recurrent_weights.t()))
             if self.use_synapse:
-                syn = self.alpha*syn + h1
-                syn_drive = syn
+                synaptic_state = self.alpha*synaptic_state + total_input_projection
+                synaptic_drive = synaptic_state
             else:
-                syn_drive = h1
+                synaptic_drive = total_input_projection
 
             if self.linear_decay:
-                membrane_drive = (mem-torch.sign(mem)*self.beta) + syn_drive
+                membrane_drive = _saturating_linear_leak(post_reset_membrane, self.beta) + synaptic_drive
             else:
-                membrane_drive = self.beta*mem + syn_drive
+                membrane_drive = self.beta*post_reset_membrane + synaptic_drive
 
+            if clamp_rec is not None:
+                clamp_rec.append((membrane_drive >= float(lower_bound)).detach())
+            unclamped_membrane_drive = membrane_drive
             if lower_bound is not None:
                 membrane_drive = torch.clamp_min(
                     membrane_drive, float(lower_bound))
 
-            if self.weight_variance is not None:
-                noisy_spike_threshold = torch.normal(mean=torch.tensor(
-                    self.spike_threshold), std=torch.tensor(self.weight_variance))
-                mthr = membrane_drive - noisy_spike_threshold
-            else:
-                mthr = membrane_drive - self.spike_threshold
+            realized_threshold = _realized_spike_threshold(
+                self.spike_threshold, self.weight_variance)
+            threshold_relative_membrane = membrane_drive - realized_threshold
+            if threshold_rec is not None:
+                threshold_rec.append(torch.as_tensor(realized_threshold, dtype=threshold_relative_membrane.dtype,
+                                                     device="cpu").detach())
             # Use surrogate gradient for BPTT compatibility
             if self.eprop:
                 # For e-prop, use hard threshold (no gradient needed through spikes)
-                out = torch.zeros_like(mthr)
-                out[mthr > 0] = 1
+                spikes = torch.zeros_like(threshold_relative_membrane)
+                spikes[threshold_relative_membrane > 0] = 1
             else:
                 # For BPTT, use surrogate gradient with gamma parameter
-                out = cast(torch.Tensor, spike_fn(
-                    mthr, scale=self.gamma, threshold=0.0))
+                spikes = cast(torch.Tensor, spike_fn(
+                    threshold_relative_membrane, scale=self.gamma, threshold=0.0))
             if self.ref_per is not None and self.ref_per > 0:
-                refractory_mask = self.ref_per_tensor[:out.shape[0],
-                                                      :out.shape[1]] > 0
+                refractory_mask = self.ref_per_tensor[:spikes.shape[0],
+                                                      :spikes.shape[1]] > 0
             else:
-                refractory_mask = torch.zeros_like(out, dtype=torch.bool)
-            out = out.masked_fill(refractory_mask, 0.0)
+                refractory_mask = torch.zeros_like(spikes, dtype=torch.bool)
+            spikes = spikes.masked_fill(refractory_mask, 0.0)
 
-            rst = out.detach()  # We do not want to backprop through the reset
+            detached_reset_spikes = spikes.detach()  # We do not want to backprop through the reset
 
             if self.ref_per is not None and self.ref_per > 0:
-                self.update_refractory_perdiod_counter(rst)
+                self.update_refractory_perdiod_counter(detached_reset_spikes)
 
             if self.soft_reset:
-                new_mem = membrane_drive - rst * self.spike_threshold
+                # D04: use the same threshold that produced the emitted spike.
+                next_post_reset_membrane = membrane_drive - detached_reset_spikes * realized_threshold
             else:
-                new_mem = membrane_drive * (1.0-rst)
+                next_post_reset_membrane = membrane_drive * (1.0-detached_reset_spikes)
 
-            mem_rec.append(membrane_drive)
-            spk_rec.append(out)
-            syn_rec.append(syn_drive)
+            with torch.no_grad():
+                integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
+                                                    (unclamped_membrane_drive, threshold_relative_membrane, next_post_reset_membrane)]).all())
+            pre_reset_membrane_history.append(membrane_drive)
+            spike_history.append(spikes)
+            if synaptic_history is not None:
+                synaptic_history.append(synaptic_drive)
+            elif synaptic_finite_flags is not None:
+                # Preserve the synaptic-history integrity check without
+                # retaining the full tensor or synchronizing on every step.
+                with torch.no_grad():
+                    synaptic_finite_flags.append(torch.isfinite(synaptic_drive).all())
             if refractory_rec is not None:
                 refractory_rec.append(refractory_mask)
 
-            mem = new_mem
+            post_reset_membrane = next_post_reset_membrane
 
         # Now we merge the recorded membrane potentials into a single tensor
-        mem_rec = torch.stack(mem_rec, dim=1)
-        spk_rec = torch.stack(spk_rec, dim=1)
-        syn_rec = torch.stack(syn_rec, dim=1)
+        pre_reset_membrane_history = torch.stack(pre_reset_membrane_history, dim=1)
+        spike_history = torch.stack(spike_history, dim=1)
+        if synaptic_history is not None:
+            synaptic_history = torch.stack(synaptic_history, dim=1)
+        if not bool(torch.stack(integrity_flags).all()):
+            raise FloatingPointError('Non-finite pre-clamp, threshold difference or reset state')
+        if synaptic_history is not None:
+            finite_tensors([('synaptic history', synaptic_history)], 'neuron dynamics')
+        elif not bool(torch.stack(synaptic_finite_flags).all()):
+            raise FloatingPointError('neuron dynamics: non-finite synaptic history')
+        # Boolean suppression mask [B,T,N] when refractoriness is enabled;
+        # otherwise None. Threshold history below is one scalar per step [T].
         self.refractory_rec = (
             torch.stack(refractory_rec, dim=1)
             if refractory_rec is not None else None
         )
+        # Manual e-prop only, with a lower bound: [B,T,N] boolean mask of
+        # the unclamped drive >= lower_bound; otherwise None.
+        self.clamp_rec = torch.stack(clamp_rec, dim=1) if clamp_rec is not None else None
+        # Threshold history is available for e-prop or extended recordings.
+        self.threshold_rec = (torch.stack(threshold_rec).to(pre_reset_membrane_history.device)
+                              if threshold_rec is not None else None)
         if return_syn:
-            return spk_rec, mem_rec, syn_rec
-        return spk_rec, mem_rec
+            return spike_history, pre_reset_membrane_history, synaptic_history
+        return spike_history, pre_reset_membrane_history
 
 
 class RA_I_mechanoreceptor():

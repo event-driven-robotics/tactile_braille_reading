@@ -13,11 +13,20 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 '''
 import os
 import pickle
+import hashlib
+import sys
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.interpolate import interp1d
 from scipy.signal import argrelextrema
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+from utils.data_loader import event_schema
+from utils.encoding_provenance import json_value
 
 DEBUG = False
 DirOut = "../plots/"
@@ -156,29 +165,33 @@ def extract_data_icub_raw_integers(file_name):
 
 
 def main():
-    ''' Convert time-based data into event-based data '''
-    Spk_threshold = 1  # 1, 2, 5, 10 (default)
-    Events_filename_out = '../data/data_braille_letters_th{}'.format(
-        str(Spk_threshold))
-    f = 40  # Hz
-    data_raw, labels_raw = extract_data_icub_raw_integers(
-        '../data/data_braille_letters_raw')
-    samples = list()
+    """Regenerate the historical nested encoding without overwriting its source."""
+    Spk_threshold = 1
+    Events_filename_out = '../data/data_braille_letters_th{}_v1.pkl'.format(Spk_threshold)
+    f = 40  # Hz; preserve the historical interpolation algorithm
+    source = Path('../data/data_braille_letters_raw')
+    with source.open('rb') as raw:
+        digest = hashlib.sha256()
+        for block in iter(lambda: raw.read(1024 * 1024), b''):
+            digest.update(block)
+        raw.seek(0)
+        data = pickle.load(raw)
+    samples = dict(letter=[], events=[], encoding_schema=event_schema("on-off-nested"),
+                   encoder_config=dict(frequency_hz=f, threshold=Spk_threshold,
+                                       producer="legacy sample_to_changes"),
+                   trial_provenance=[])
     if save_fig:
-        isExist = os.path.exists(DirOut)
-        if not isExist:
-            os.makedirs(DirOut)
-    # Each sequence sample is parsed to events
-    for sample_raw, label in zip(data_raw, labels_raw):
-        data_dict_events = {}
-        events_per_samples = sample_to_changes(
-            sample_raw, f, Spk_threshold, save=save_fig)
-        # Dict of the sample
-        data_dict_events['letter'] = label
-        data_dict_events['events'] = events_per_samples
-        samples.append(data_dict_events)
+        os.makedirs(DirOut, exist_ok=True)
+    for row, item in enumerate(data):
+        sample_raw = np.abs(255 - item['taxel_data'][:])
+        samples['letter'].append(item['letter'])
+        samples['events'].append(sample_to_changes(sample_raw, f, Spk_threshold, save=save_fig))
+        record = dict(source_file=source.name, source_sha256=digest.hexdigest(), source_row_id=row)
+        for key in ("experiment_name", "repetition", "perturbation"):
+            record[key] = json_value(item.get(key))
+        samples['trial_provenance'].append(record)
     print('Finished conversion')
-    with open(Events_filename_out, 'wb') as outf:
+    with open(Events_filename_out, 'xb') as outf:
         pickle.dump(samples, outf)
 
 

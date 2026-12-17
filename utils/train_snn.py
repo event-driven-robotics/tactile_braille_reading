@@ -1381,9 +1381,9 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
     previous_hidden_spikes = x.new_zeros((B,H))
     one_hot_targets = yt.to(dtype)
     for t in range(T):
-        z_t = z[t]
+        current_hidden_spikes = z[t]
         if trainable_families[2]:
-            filtered_hidden_spikes = kappa * filtered_hidden_spikes + z_t
+            filtered_hidden_spikes = kappa * filtered_hidden_spikes + current_hidden_spikes
         if trainable_families[0] or trainable_families[1]:
             theta = None if realized_threshold is None else realized_threshold[t]
             ref = None if refractory_mask is None else refractory_mask[t]
@@ -1433,7 +1433,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                 gradient_targets[2].grad += lr_out * torch.einsum("bo,br->or",class_error,filtered_hidden_spikes)
         if allow_autapses and (trainable_families[0] or trainable_families[1]):
             psi_prev = psi
-        previous_hidden_spikes = z_t
+        previous_hidden_spikes = current_hidden_spikes
     if trainable_families[1] and not allow_autapses:
         gradient_targets[1].grad.fill_diagonal_(0.)
 

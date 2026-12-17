@@ -542,7 +542,7 @@ class feedforward_layer:
         """
         syn = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
-        mem = torch.zeros((input_activity.shape[0], self.nb_neurons),
+        post_reset_membrane = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
 
         # always reset the refractory period counter at the beginning of a new forward pass
@@ -570,9 +570,9 @@ class feedforward_layer:
                 syn_drive = input_activity[:, t]
 
             if self.linear_decay:
-                membrane_drive = _saturating_linear_leak(mem, self.beta) + syn_drive
+                membrane_drive = _saturating_linear_leak(post_reset_membrane, self.beta) + syn_drive
             else:
-                membrane_drive = self.beta*mem + syn_drive
+                membrane_drive = self.beta*post_reset_membrane + syn_drive
 
             raw_drive = membrane_drive
             if lower_bound is not None:
@@ -631,7 +631,7 @@ class feedforward_layer:
             if refractory_rec is not None:
                 refractory_rec.append(refractory_mask)
 
-            mem = new_mem
+            post_reset_membrane = new_mem
 
         # Now we merge the recorded membrane potentials into a single tensor
         mem_rec = torch.stack(mem_rec, dim=1)
@@ -938,7 +938,7 @@ class recurrent_layer:
         """
         syn = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
-        mem = torch.zeros((input_activity.shape[0], self.nb_neurons),
+        post_reset_membrane = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
         out = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
@@ -979,9 +979,9 @@ class recurrent_layer:
                 syn_drive = h1
 
             if self.linear_decay:
-                membrane_drive = _saturating_linear_leak(mem, self.beta) + syn_drive
+                membrane_drive = _saturating_linear_leak(post_reset_membrane, self.beta) + syn_drive
             else:
-                membrane_drive = self.beta*mem + syn_drive
+                membrane_drive = self.beta*post_reset_membrane + syn_drive
 
             if clamp_rec is not None:
                 clamp_rec.append((membrane_drive >= float(lower_bound)).detach())
@@ -1038,7 +1038,7 @@ class recurrent_layer:
             if refractory_rec is not None:
                 refractory_rec.append(refractory_mask)
 
-            mem = new_mem
+            post_reset_membrane = new_mem
 
         # Now we merge the recorded membrane potentials into a single tensor
         mem_rec = torch.stack(mem_rec, dim=1)

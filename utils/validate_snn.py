@@ -91,10 +91,10 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
             check_activity(readout_activity, recs, x_local, params, layers)
             if bool((y_local >= readout_activity.shape[-1]).any()):
                 raise ValueError("Target class ID out of range")
-            activity = probability_softmax(recs[2]) if params["eprop"] else readout_activity
-            activity = classification_window(activity, resolve_supervision(params, activity.shape[1]))
+            classification_activity = probability_softmax(recs[2]) if params["eprop"] else readout_activity
+            classification_activity = classification_window(classification_activity, resolve_supervision(params, classification_activity.shape[1]))
             if mode == "legacy_accuracy":
-                scores, predictions = compute_winning_neuron(activity, params=params)
+                scores, predictions = compute_winning_neuron(classification_activity, params=params)
                 finite_tensors([("scores",scores)], "evaluation")
                 if predictions.dtype != torch.long or bool(((predictions < 0) | (predictions >= scores.shape[1])).any()):
                     raise ValueError("Invalid predicted class ID")
@@ -105,7 +105,7 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
                     trues.append(y_local.detach().cpu().numpy())
                     preds.append(predictions.detach().cpu().numpy())
             else:
-                scores = temporal_sum(activity)
+                scores = temporal_sum(classification_activity)
                 finite_tensors([("scores",scores)], "evaluation")
                 if collector is None:
                     expected_batches.append(expected_correctness(scores, y_local))

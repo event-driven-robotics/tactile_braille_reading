@@ -564,98 +564,40 @@ def get_network_activity(dataset: TensorDataset, layers: list, params: dict) -> 
 
 def _get_network_activity(dataset: TensorDataset, layers: list, params: dict) -> tuple:
     """
-    Record network activity (spike trains) for all samples in a dataset.
+    Record full-trial network activity as six lists of NumPy batch arrays.
 
-    Runs the trained network in inference mode on all samples and collects spike recordings
-    from both hidden and output layers for subsequent analysis or visualization. Always uses
-    all timesteps for recording (ignores delayed_output setting for complete activity capture).
+    This independent trace replay does not perform classification or compute
+    accuracy. It ignores delayed_output and requests extended forward histories.
+    For aligned classification diagnostics, use capture_classification.
 
     Parameters
     ----------
     dataset : TensorDataset
-        Dataset containing (input_data, labels) pairs for evaluation
-        Input shape: [n_samples, time_steps, n_channels]
-        Labels shape: [n_samples] with integer class indices
-
+        Inputs [sample, time, feature] and integer class labels [sample].
     layers : list
-        List containing [recurrent_layer, feedforward_layer] trained layer objects
-        Weights should be in evaluation mode
-
+        Trained recurrent and feedforward layer objects.
     params : dict
-        Dictionary containing experimental parameters:
-        - 'batch_size' : int
-            Number of samples per batch for inference
-        - 'device' : str
-            Device for computation ("cuda:0", "cpu", etc.)
-        - 'random_tie_breaking' : bool
-            Passed to compute_winning_neuron for prediction
-        - Other parameters passed to run_snn for forward pass
+        Forward configuration, including batch_size and device.
 
     Returns
     -------
     tuple
-        (readout_activity_batches, spk_rec_hidden_list, mem_rec_hidden_list,
-         mem_rec_readout_list, syn_rec_hidden_list, syn_rec_readout_list) where:
-
-        - readout_activity_batches : list of numpy.ndarray
-            Output layer spike trains, one array per batch
-            Each array shape: [batch_size, time_steps, n_output_neurons]
-            Binary values (0 or 1) indicating spike events
-        - spk_rec_hidden_list : list of numpy.ndarray
-            Hidden layer spike trains, one array per batch
-            Each array shape: [batch_size, time_steps, n_hidden_neurons]
-            Binary values (0 or 1) indicating spike events
+        Six lists, in fixed order:
+        1. Readout activity [B,T,C]: emitted spikes for BPTT, class probabilities
+           for e-prop.
+        2. Hidden emitted spikes [B,T,H].
+        3. Hidden pre-reset membrane history [B,T,H].
+        4. Readout membrane history [B,T,C].
+        5. Hidden synaptic drive history [B,T,H].
+        6. Readout drive history [B,T,C]: BPTT synaptic drive or e-prop
+           unfiltered readout projection.
 
     Notes
     -----
-    **Recording Mode:**
-    - Always uses all timesteps for complete activity recording
-    - Ignores params["delayed_output"] to capture full temporal dynamics
-    - All computations performed with torch.no_grad() for memory efficiency
-    - No gradient computation or weight updates occur
-
-    **Data Format:**
-    - Returns data as numpy arrays (moved from GPU to CPU)
-    - Each list element corresponds to one batch from the dataset
-    - Spike trains are binary: 1 indicates spike occurred in that timestep
-    - Time dimension preserved for temporal analysis
-
-    **Prediction for Accuracy:**
-    - Uses compute_winning_neuron() for consistent winner-take-all selection
-    - Always uses all timesteps for prediction (not just delayed_output)
-    - Accuracy computed per batch for diagnostic purposes
-
-    **Memory Considerations:**
-    - Spike recordings can be large (batch * time * neurons per layer)
-    - For long simulations or large batches, consider processing in smaller chunks
-    - All recordings stored in memory before returning
-
-    **Use Cases:**
-    - Creating raster plots (see plot_network_activity)
-    - Analyzing temporal spike patterns
-    - Computing spike rate statistics
-    - Investigating network dynamics per class
-    - Debugging network behavior
-
-    Examples
-    --------
-    >>> # Record activity on test set
-    >>> output_spikes, hidden_spikes = get_network_activity(
-    ...     dataset=test_dataset, layers=trained_layers, params=params)
-    >>> print(f"Output spikes shape (first batch): {output_spikes[0].shape}")
-    >>> print(f"Hidden spikes shape (first batch): {hidden_spikes[0].shape}")
-
-    >>> # Analyze first sample from first batch
-    >>> sample_idx = 0
-    >>> sample_output = output_spikes[0][sample_idx]  # shape: [time, n_output]
-    >>> total_spikes = np.sum(sample_output)
-    >>> print(f"Total output spikes for sample {sample_idx}: {total_spikes}")
-
-    See Also
-    --------
-    plot_network_activity : Visualization function that uses this data
-    compute_winning_neuron : Prediction function for accuracy
-    run_snn : Forward pass function for spike generation
+    All arrays retain the time dimension and are accumulated in host memory,
+    one array per batch. No gradient computation or weight updates occur.
+    Binary spike rasters apply to emitted spikes, not e-prop probabilities.
+    The public tuple ordering is unchanged.
     """
     generator = DataLoader(dataset=dataset, batch_size=params["batch_size"], pin_memory=True,
                            shuffle=False, num_workers=4, generator=current_generator("loader"))

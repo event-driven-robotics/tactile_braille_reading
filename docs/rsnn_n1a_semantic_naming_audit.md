@@ -6,6 +6,20 @@
 
 Static inspection of the pinned neuron_models, snn, train_snn, validate_snn, classification_metrics, data_loader, rsnn_connectivity, rsnn_checkpoint, rsnn_trace, rsnn_rng, rsnn_integrity and weight_telemetry modules. Cross-checked standalone and NNI entrypoints, controlled runner and HPO backbone, checkpoint migration, circuit export, representative e-prop/neuron/P5/checkpoint/monitoring/data/metric tests and historical probes at closure 5578d7e. Source line anchors below are to the P5 production pin, not the moving branch. This is a prioritized semantic and compatibility inventory, not proof of exhaustive repository-wide lexical references (dynamic callers, external users, untracked configs, notebooks and historical data were not enumerated). Before each implementation, search all tracked callers and introspection patterns for that specific identifier; no broad substitution. Keep original P5 evidence and historical harnesses intact.
 
+## Living inventory and decision register
+
+This document is the working source of truth for N1. The inventory below is editable: add newly identified bindings, refine proposed names and definitions, consolidate duplicates, or mark entries KEEP / DEFER / REJECT when deeper analysis warrants. Keep stable IDs and retain a short decision trail rather than silently deleting a reviewed entry. A listed name is a candidate, not an instruction to rename it. Conventional mathematical symbols (especially psi, beta, kappa, t, B, T, I, H, C) should be kept when their mathematical meaning is clearly defined; only change them if a specific ambiguity justifies it. The user confirmed the overall audit direction and this selective approach on 2026-12-17.
+
+Status defaults to PROPOSED for actionable entries below, KEEP for explicit keep decisions, and DEFER for protected public/config/schema changes. Implementation is one approved binding at a time; stop for review before the next. Static-verified is not runtime-validated. Record accepted/rejected/changed decisions here without modifying historical P5 evidence.
+
+| ID | Binding | Decision / status | Evidence / next action |
+|---|---|---|---|
+| E01 | pre -> state_derivative_traces | APPROVED, IMPLEMENTED, STATIC-VERIFIED; runtime validation pending | 971ab851610804e90489ceab1c65b7a4f57a2757; utils/train_snn.py grads_batch only; 12 NAME tokens on 8 lines, full source reverse substitution exact, inverse AST equal, both function texts compile, no training or imports executed; representative tests/probes reviewed for local introspection, none found |
+| E02 | filtered -> filtered_eligibility_traces | PROPOSED, not implemented | Next individual review; no automatic continuation |
+| E22/E26 | psi, beta, kappa, t and dimension symbols | KEEP by default when defined | User endorsed selective naming; revisit only with concrete ambiguity. psi_prev remains a separate candidate if justified. |
+
+E01 static check: source at pre-rename head matched accepted P5 blob 13b1fa66b6480198d01f19d7512bb663bfd5f401; new blob 9bb385e4a36e556f4118fd32cb0a2e3e9114f381. A locally reconstructed exact function matched remote text lengths and FNV-1a fingerprints before/after; Python tokenize confirmed 12 NAME replacements, and AST reversal and compilation passed. External dynamic introspection not exhaustively ruled out. No pytest, CUDA, timing or other experiments run. P5 pin and R1 unchanged; later runtime validation requires separately approved budget.
+
 ## Mathematical vocabulary and naming policy
 
 | Symbol / term | Definition in accepted implementation |
@@ -178,4 +192,4 @@ For each rename:
 - Preserve direct assignments, list updates, del and temporal ordering; do not introduce new aliases or alter reference retention. No experiments/timing in N1a; subsequent verification budget requires approval. Cheap static checks per rename and an approved targeted regression/exact replay batch can avoid full CUDA campaigns per variable. For shared paths cover all four modes CPU/CUDA, FP32/64 as appropriate; for e-prop local names both Bellec/Frenkel, hard/soft, clamp, noise, autapse, frozen families, delayed/partial batch and quantized/unquantized. Full 1935 regression once per accepted group, not per token unless required; exact captured comparison against immutable P5 and R1 as appropriate, no new tolerance. No timing campaign for pure naming.
 - Maintain rename register with commit, old/new, location, static checks and validation status; do not claim scientific acceptance from static review alone. Do not modify previous pinned harnesses or production pin. Stop after each change for review; no automatic continuation.
 
-**Disposition:** N1a static audit documented; E01 recommended first. No production modification, test run, experiment, P6 implementation, schema migration or new reference in this step.
+**Disposition:** N1a static audit documented; E01 implemented in a separate approved commit, static verification passed, runtime validation pending. E02 remains unimplemented. This living inventory update is documentation only; no test run, experiment, P6 implementation, schema migration or new reference.

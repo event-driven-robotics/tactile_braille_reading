@@ -102,19 +102,19 @@ class ClassificationMetrics:
     def summarize(self):
         if not self.batches:
             raise ValueError("No samples collected for classification diagnostics.")
-        a = torch.cat(self.batches).cpu().numpy()
-        if not np.isfinite(a).all():
+        sample_metric_matrix = torch.cat(self.batches).cpu().numpy()
+        if not np.isfinite(sample_metric_matrix).all():
             raise FloatingPointError("Non-finite classification diagnostics.")
-        true_class_score, max_other_class_score, margin, tie, expected_correctness_per_sample, mean_hidden_spike_count, zero_score_row, total_other_class_score, entropy, nll, target = a.T
+        true_class_score, max_other_class_score, margin, tie, expected_correctness_per_sample, mean_hidden_spike_count, zero_score_row, total_other_class_score, entropy, nll, target_class_ids = sample_metric_matrix.T
         c = self.num_classes
-        counts = np.bincount(target.astype(int), minlength=c)
+        counts = np.bincount(target_class_ids.astype(int), minlength=c)
         per_class_accuracy = np.full(c, np.nan)
         per_class_margin = np.full(c, np.nan)
         per_class_nll = np.full(c, np.nan)
         per_class_median_margin = np.full(c, np.nan)
         per_class_positive_margin = np.full(c, np.nan)
         for label in np.flatnonzero(counts):
-            mask = target == label
+            mask = target_class_ids == label
             per_class_accuracy[label] = expected_correctness_per_sample[mask].mean()
             per_class_margin[label] = margin[mask].mean()
             per_class_nll[label] = nll[mask].mean()

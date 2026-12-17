@@ -924,7 +924,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     # or repeated handoffs fail closed instead of requantizing.
                     if eprop_weight_sink is None or len(eprop_weight_sink) != 1:
                         raise RuntimeError("Expected one same-forward mathematical weight handoff")
-                    input_math_weights, recurrent_math_weights, w_out_math = eprop_weight_sink.pop()
+                    input_math_weights, recurrent_math_weights, readout_math_weights = eprop_weight_sink.pop()
                     bits = normalize_quantization_bits(params.get("quantize_weights"))
                     grad_targets = (
                         layers[0].ff_weights,
@@ -948,7 +948,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                                 hidden_spike_history=spk_rec_hidden.permute(1, 0, 2),
                                 input_math_weights=input_math_weights,
                                 recurrent_math_weights=recurrent_math_weights,
-                                readout_math_weights=w_out_math,
+                                readout_math_weights=readout_math_weights,
                                 params=params,
                                 grad_targets=grad_targets,
                                 refractory_mask=refractory_hidden,
@@ -956,7 +956,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                                 realized_threshold=layers[0].threshold_rec)
                     # No mathematical proxy survives into the optimizer step
                     # or the next forward through this training handoff.
-                    del input_math_weights, recurrent_math_weights, w_out_math, same_forward_expanded_inputs
+                    del input_math_weights, recurrent_math_weights, readout_math_weights, same_forward_expanded_inputs
     
                     # Compute loss for tracking purposes (not used for gradients in e-prop)
                     log_p_y = log_softmax_fn(class_scores)

@@ -1327,7 +1327,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
     mode = _normalize_eprop_mode(params.get("eprop_mode", "frenkel"))
     T, B, I = x.shape
     H = z.shape[-1]
-    soft = bool(params.get("soft_reset", False))
+    soft_reset = bool(params.get("soft_reset", False))
     beta = float(params["beta_mem_rec"])
     kappa = float(params["beta_mem"])
     nominal_threshold = float(thr)
@@ -1362,7 +1362,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
     allow_autapses = params.get("allow_autapses", False)
     if type(allow_autapses) is not bool:
         raise ValueError("allow_autapses must be boolean")
-    factorized = soft and clamp_gate is None and not allow_autapses
+    factorized = soft_reset and clamp_gate is None and not allow_autapses
     # Include the diagonal quantized forward weight in the local state Jacobian.
     # Off-diagonal recurrent spike paths remain outside the local e-prop trace.
     if allow_autapses and (trainable_families[0] or trainable_families[1]):
@@ -1393,10 +1393,10 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
             if not factorized:
                 if allow_autapses:
                     # Reset spikes are detached, autaptic spikes are local.
-                    jacobian = beta + autaptic_math_weights * psi_prev if soft else (
+                    jacobian = beta + autaptic_math_weights * psi_prev if soft_reset else (
                         beta * (1.-previous_hidden_spikes) + autaptic_math_weights * psi_prev)
                     local_coefficient = jacobian.unsqueeze(-1)
-                elif soft:
+                elif soft_reset:
                     local_coefficient = beta
                 else:
                     local_coefficient = beta * (1.-previous_hidden_spikes).unsqueeze(-1)

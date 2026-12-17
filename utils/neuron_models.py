@@ -565,14 +565,14 @@ class feedforward_layer:
             # z[t-1]) and aligns the forward graph with the e-prop traces.
             if self.use_synapse:
                 synaptic_state = self.alpha * synaptic_state + input_activity[:, t]
-                syn_drive = synaptic_state
+                synaptic_drive = synaptic_state
             else:
-                syn_drive = input_activity[:, t]
+                synaptic_drive = input_activity[:, t]
 
             if self.linear_decay:
-                membrane_drive = _saturating_linear_leak(post_reset_membrane, self.beta) + syn_drive
+                membrane_drive = _saturating_linear_leak(post_reset_membrane, self.beta) + synaptic_drive
             else:
-                membrane_drive = self.beta*post_reset_membrane + syn_drive
+                membrane_drive = self.beta*post_reset_membrane + synaptic_drive
 
             unclamped_membrane_drive = membrane_drive
             if lower_bound is not None:
@@ -622,12 +622,12 @@ class feedforward_layer:
             mem_rec.append(membrane_drive)
             spk_rec.append(spikes)
             if syn_rec is not None:
-                syn_rec.append(syn_drive)
+                syn_rec.append(synaptic_drive)
             elif synaptic_finite_flags is not None:
                 # Preserve the synaptic-history integrity check without
                 # retaining the full tensor or synchronizing on every step.
                 with torch.no_grad():
-                    synaptic_finite_flags.append(torch.isfinite(syn_drive).all())
+                    synaptic_finite_flags.append(torch.isfinite(synaptic_drive).all())
             if refractory_rec is not None:
                 refractory_rec.append(refractory_mask)
 
@@ -974,14 +974,14 @@ class recurrent_layer:
                 torch.einsum("ab,bc->ac", (spikes, recurrent_weights.t()))
             if self.use_synapse:
                 synaptic_state = self.alpha*synaptic_state + h1
-                syn_drive = synaptic_state
+                synaptic_drive = synaptic_state
             else:
-                syn_drive = h1
+                synaptic_drive = h1
 
             if self.linear_decay:
-                membrane_drive = _saturating_linear_leak(post_reset_membrane, self.beta) + syn_drive
+                membrane_drive = _saturating_linear_leak(post_reset_membrane, self.beta) + synaptic_drive
             else:
-                membrane_drive = self.beta*post_reset_membrane + syn_drive
+                membrane_drive = self.beta*post_reset_membrane + synaptic_drive
 
             if clamp_rec is not None:
                 clamp_rec.append((membrane_drive >= float(lower_bound)).detach())
@@ -1029,12 +1029,12 @@ class recurrent_layer:
             mem_rec.append(membrane_drive)
             spk_rec.append(spikes)
             if syn_rec is not None:
-                syn_rec.append(syn_drive)
+                syn_rec.append(synaptic_drive)
             elif synaptic_finite_flags is not None:
                 # Preserve the synaptic-history integrity check without
                 # retaining the full tensor or synchronizing on every step.
                 with torch.no_grad():
-                    synaptic_finite_flags.append(torch.isfinite(syn_drive).all())
+                    synaptic_finite_flags.append(torch.isfinite(synaptic_drive).all())
             if refractory_rec is not None:
                 refractory_rec.append(refractory_mask)
 

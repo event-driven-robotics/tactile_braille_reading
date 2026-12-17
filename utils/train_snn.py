@@ -941,7 +941,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                         refractory_hidden = refractory_hidden.permute(1, 0, 2)
     
                     grads_batch(expanded_input_history=eprop_input.permute(1, 0, 2),
-                                yo=readout_probabilities.permute(1, 0, 2),
+                                readout_probability_history=readout_probabilities.permute(1, 0, 2),
                                 yt=one_hot_encoded,
                                 thr=params["spike_threshold"],
                                 v=mem_rec_hidden.permute(1, 0, 2),
@@ -1304,7 +1304,7 @@ def eprop_eligibility_variant(params):
 
 
 @torch.no_grad()
-def grads_batch(expanded_input_history: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
+def grads_batch(expanded_input_history: torch.Tensor, readout_probability_history: torch.Tensor, yt: torch.Tensor, thr: float,
                 v: torch.Tensor, z: torch.Tensor, w_in: torch.Tensor,
                 w_rec: torch.Tensor, w_out: torch.Tensor, params: dict,
                 grad_targets: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None,
@@ -1333,7 +1333,7 @@ def grads_batch(expanded_input_history: torch.Tensor, yo: torch.Tensor, yt: torc
     nominal_threshold = float(thr)
     if not np.isfinite(nominal_threshold) or nominal_threshold <= 0:
         raise ValueError("Nominal e-prop threshold must be positive and finite")
-    if v.shape != z.shape or z.shape[:2] != (T,B) or yo.shape[:2] != (T,B):
+    if v.shape != z.shape or z.shape[:2] != (T,B) or readout_probability_history.shape[:2] != (T,B):
         raise ValueError("Incompatible time/batch histories")
     if clamp_gate is None and params.get("lower_bound") is not None:
         raise ValueError("E-prop clamp requires the same-forward pre-clamp gate")
@@ -1413,7 +1413,7 @@ def grads_batch(expanded_input_history: torch.Tensor, yo: torch.Tensor, yt: torc
                     local_state_derivative = state_derivative_traces[family_index].unsqueeze(1) if use_factorized_traces else state_derivative_traces[family_index]
                     filtered_eligibility_traces[family_index] = kappa * filtered_eligibility_traces[family_index] + psi.unsqueeze(-1) * local_state_derivative
         if t >= supervision_start:
-            class_error = yo[t].to(dtype) - one_hot_targets
+            class_error = readout_probability_history[t].to(dtype) - one_hot_targets
             if trainable_families[0] or trainable_families[1]:
                 hidden_learning_signal = torch.einsum("bo,or->br",class_error,w_out)
                 if mode == "frenkel":

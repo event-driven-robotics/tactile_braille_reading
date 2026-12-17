@@ -6,7 +6,7 @@ P5 is [accepted and closed](rsnn_performance_p5_closure.md). R1 remains the immu
 
 | Priority | Package | Reason | Next deliverable / gate |
 |---|---|---|---|
-| 1 | N1 semantic naming/readability audit (deferred during P5) | Improve reviewability before changing execution architecture; prevent scientific distinctions being obscured | Static prioritized identifier inventory, semantic dictionary, callers/serialization compatibility assessment and proposed isolated commits; no rename until reviewed |
+| 1 | N1 semantic naming/readability audit (N1a documented) | Improve reviewability before changing execution architecture; prevent scientific distinctions being obscured | [N1a inventory](rsnn_n1a_semantic_naming_audit.md) documented; e-prop first, individual renames with separate review |
 | 2 | P6 compilation and launch reduction design | CUDA BPTT improved but backward remains expensive in R1 profiles; H12 CUDA e-prop still slower than CPU | Static candidate boundaries, graph-break/synchronization hypotheses, capability/fallback and exact-first budget proposal; no P6 code or experiments yet |
 | Parallel design option | Streaming e-prop | Common time-history storage is large; opportunity distinct from launch overhead | Revisit existing design with accepted P5 handoffs; decide exact-first staged history removal versus P6 order based on memory or runtime priority |
 | Later | P7 specialized kernels | Higher maintenance and numerical-order risks | Only if evidence from P6/streaming warrants |
@@ -49,3 +49,8 @@ Use earlier instrumented P4 results for hypotheses, not current phase attributio
 ## Decision
 
 Recommend N1 static inventory first, then decide P6 versus streaming priority. For a runtime-first goal P6 is the logical next design review; for a memory/capacity-first goal streaming has a stronger direct memory rationale. Do not combine naming, compilation and algorithmic changes. No new experiment, production rename, P6 code, reference change or merge in this closure.
+
+
+## N1a static naming audit — 2026-12-17
+
+[N1a audit](rsnn_n1a_semantic_naming_audit.md) documents the prioritized semantic inventory, glossary, caller/schema compatibility boundaries and one-identifier-at-a-time e-prop-first proposal. First candidate E01: pre -> state_derivative_traces inside grads_batch only. No production code, experiments, historical evidence or P6 implementation changed. Review each rename and agree validation budget separately.

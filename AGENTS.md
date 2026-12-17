@@ -3,7 +3,7 @@
 ## Scope and authority
 This branch investigates acceleration of the existing RSNN without loss of supported functionality or scientific validity. Read [the performance roadmap and tracker](docs/rsnn_performance_plan.md), [Developer Guide](docs/DEVELOPER_GUIDE.md), and [metric diagnostics plan](docs/rsnn_metric_diagnostics_plan.md) before working. The performance tracker is the branch-specific source of truth; historical plans are context, not authority to change other workstreams. Follow the user's latest explicit decisions.
 
-Current authorization (2026-12-17): **P3/P4/P5 closed and accepted; R1 frozen at e49821cb75b5a862a5d229a7efc80fb40e5a36eb; accepted P5 production bf71ca9397a97c00e30552bf85658324b04344da.** [P5 closure and evidence register](docs/rsnn_performance_p5_closure.md): exact 72 matched pairs, 1935 verified regression records, CUDA BPTT practical runtime benefit and two-copy Bellec/Frenkel memory benefit; all caveats retained. [Post-P5 review](docs/rsnn_post_p5_work_packages.md): static naming/readability investigation first recommended; no production rename, additional experiments, P6 implementation, streaming implementation, remote jobs, dependency changes, merge or held-out use authorized. Preserve all prior evidence and other jobs. A16/A24 deferred.
+Current authorization (2026-12-17): **P3/P4/P5 closed and accepted; R1 frozen at e49821cb75b5a862a5d229a7efc80fb40e5a36eb; accepted P5 production bf71ca9397a97c00e30552bf85658324b04344da.** [P5 closure and evidence register](docs/rsnn_performance_p5_closure.md): exact 72 matched pairs, 1935 verified regression records, CUDA BPTT practical runtime benefit and two-copy Bellec/Frenkel memory benefit; all caveats retained. [Post-P5 review](docs/rsnn_post_p5_work_packages.md): [N1a static naming audit](docs/rsnn_n1a_semantic_naming_audit.md) documented; e-prop-first one-identifier-at-a-time sequence proposed. No production rename in N1a, additional experiments, P6 implementation, streaming implementation, remote jobs, dependency changes, merge or held-out use authorized. Preserve all prior evidence and other jobs. A16/A24 deferred.
 
 ## Legacy is not ground truth
 - Preserve the original main revision, raw data, run artifacts and observed outputs. Refer to it as L0 (legacy), never as verified correctness.
@@ -62,3 +62,8 @@ Follow the [fixed cumulative protocol](docs/rsnn_performance_p5_cumulative_proto
 ## Formal cumulative P5 closure — 2026-12-17
 
 User accepted the cumulative assessment with all documented caveats. [Evidence register](docs/rsnn_performance_p5_closure.md) and [post-P5 review](docs/rsnn_post_p5_work_packages.md). 144 executions, 264 updates, 72 exact matched pairs, 1935 verified regression records; scoped CUDA BPTT and two-copy CUDA e-prop memory improvements. No additional experiments or P6 implementation; R1 and P5 pins unchanged. Historical status descriptions above are retained as chronological records.
+
+
+## N1a static naming audit — 2026-12-17
+
+[N1a audit](docs/rsnn_n1a_semantic_naming_audit.md) documents the prioritized semantic inventory, glossary, caller/schema compatibility boundaries and one-identifier-at-a-time e-prop-first proposal. First candidate E01: pre -> state_derivative_traces inside grads_batch only. No production code, experiments, historical evidence or P6 implementation changed. Review each rename and agree validation budget separately.

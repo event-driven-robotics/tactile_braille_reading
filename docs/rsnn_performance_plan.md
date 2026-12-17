@@ -19,7 +19,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 | P3 | Closed and accepted 2026-12-16 (D01–D33) | Resolve correctness discrepancies | [Closure and evidence index](rsnn_performance_p3_closure.md); 1636 full regression tests passed at e49821c |
 | P4 | Closed and accepted 2026-12-16 | Freeze R1 scientific reference | [Accepted results](rsnn_performance_p4_results.md): 1636 tests, 28 exact W1 and 32 exact W2 comparisons |
 | P5 | Closed and accepted 2026-12-17 | Low-risk eager optimizations | [Cumulative closure](rsnn_performance_p5_closure.md): 72 exact pairs, 1935 verified tests, scoped CUDA BPTT and two-copy memory benefits |
-| N1 (separate) | Static preliminary review; inventory recommended, no rename authorized | Semantic naming/readability | [Post-P5 review](rsnn_post_p5_work_packages.md); prioritized inventory and compatibility proposal |
+| N1 (separate) | N1a static audit documented; individual rename sequence proposed, no production changes in N1a | Semantic naming/readability | [N1a inventory and compatibility register](rsnn_n1a_semantic_naming_audit.md); E01 first |
 | P6 | Design review pending separate approval; implementation blocked | Compilation and launch reduction | Functional core, graph-break analysis, compile amortization, matched forward/backward and complete feature tests |
 | P7 | Blocked by P6 review | Specialized recurrent kernels if justified | Evidence of remaining bottleneck; compare CUDA/Triton or compiled scan only if warranted; preserve fallback |
 | P8 | Blocked by prior gates | End-to-end and HPO evaluation | Matched multi-seed validation, throughput, memory, full monitoring, resume, both e-prop modes, CPU/GPU regression |
@@ -790,3 +790,8 @@ See the [fixed cumulative protocol](rsnn_performance_p5_cumulative_protocol.md).
 ## Formal cumulative P5 closure — 2026-12-17
 
 User accepted the cumulative assessment with all documented caveats. [Evidence register](rsnn_performance_p5_closure.md) and [post-P5 review](rsnn_post_p5_work_packages.md). 144 executions, 264 updates, 72 exact matched pairs, 1935 verified regression records; scoped CUDA BPTT and two-copy CUDA e-prop memory improvements. No additional experiments or P6 implementation; R1 and P5 pins unchanged. Historical status descriptions above are retained as chronological records.
+
+
+## N1a static naming audit — 2026-12-17
+
+[N1a audit](rsnn_n1a_semantic_naming_audit.md) documents the prioritized semantic inventory, glossary, caller/schema compatibility boundaries and one-identifier-at-a-time e-prop-first proposal. First candidate E01: pre -> state_derivative_traces inside grads_batch only. No production code, experiments, historical evidence or P6 implementation changed. Review each rename and agree validation budget separately.

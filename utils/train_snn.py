@@ -1368,7 +1368,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
     if allow_autapses and (trainable_families[0] or trainable_families[1]):
         if w_rec.shape != (H, H):
             raise ValueError("Invalid recurrent mathematical weights")
-        self_weight = w_rec.diagonal()
+        autaptic_math_weights = w_rec.diagonal()
         psi_prev = x.new_zeros((B,H))
     state_derivative_traces = [None,None]
     filtered_eligibility_traces = [None,None]
@@ -1393,8 +1393,8 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
             if not factorized:
                 if allow_autapses:
                     # Reset spikes are detached, autaptic spikes are local.
-                    jacobian = beta + self_weight * psi_prev if soft else (
-                        beta * (1.-z_prev) + self_weight * psi_prev)
+                    jacobian = beta + autaptic_math_weights * psi_prev if soft else (
+                        beta * (1.-z_prev) + autaptic_math_weights * psi_prev)
                     local_coefficient = jacobian.unsqueeze(-1)
                 elif soft:
                     local_coefficient = beta

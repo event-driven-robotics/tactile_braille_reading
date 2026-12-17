@@ -1356,7 +1356,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
             w.grad = None
     if not any(trainable_families):
         return
-    input_grad_multiplier,recurrent_grad_multiplier,lr_out = map(float,params.get("eprop_lr_layer",(1.,1.,1.)))
+    input_grad_multiplier,recurrent_grad_multiplier,readout_grad_multiplier = map(float,params.get("eprop_lr_layer",(1.,1.,1.)))
     dtype = x.dtype
     # Keep factorization only when the local membrane Jacobian is shared.
     allow_autapses = params.get("allow_autapses", False)
@@ -1430,7 +1430,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                     if trainable_families[1]:
                         gradient_targets[1].grad += recurrent_grad_multiplier * torch.einsum("br,brj->rj",hidden_learning_signal,filtered_eligibility_traces[1])
             if trainable_families[2]:
-                gradient_targets[2].grad += lr_out * torch.einsum("bo,br->or",class_error,filtered_hidden_spikes)
+                gradient_targets[2].grad += readout_grad_multiplier * torch.einsum("bo,br->or",class_error,filtered_hidden_spikes)
         if allow_autapses and (trainable_families[0] or trainable_families[1]):
             psi_prev = psi
         previous_hidden_spikes = current_hidden_spikes

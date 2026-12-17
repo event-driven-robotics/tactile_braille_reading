@@ -42,53 +42,48 @@ def expand_input_copies(inputs: torch.Tensor, nb_input_copies: int) -> torch.Ten
 
 def compute_winning_neuron(spk_rec_readout: torch.Tensor, params: dict) -> tuple:
     """
-    Compute predictions from output spike counts with random tie-breaking.
+    Aggregate readout scores over time and select discrete predictions.
 
-    Sums spikes over time, selects the output neuron with the highest spike count
-    as the prediction, and randomly breaks ties when multiple neurons have the 
-    same maximum spike count. This ensures consistent prediction logic across all
-    evaluation contexts (training, testing, confusion matrix, etc.).
+    Accepts BPTT emitted readout spikes, e-prop per-step class probabilities,
+    or already aggregated scores with a singleton time dimension. The highest
+    summed score wins; ties may be broken using the dedicated tie RNG stream.
 
     Parameters
     ----------
     spk_rec_readout : torch.Tensor
-        Output layer spike recordings with shape [batch, timesteps, output_neurons]
+        Historical argument name; readout activity or scores [batch, time, classes].
     params : dict
-        Dictionary containing experimental parameters:
-        - 'random_tie_breaking' : bool
-            If True, randomly breaks ties when multiple neurons have equal max spike counts
+        random_tie_breaking controls whether equal maximum scores are sampled
+        uniformly rather than selecting the first maximum.
 
     Returns
     -------
     tuple
-        (spike_counts, predictions) where:
-        - spike_counts : torch.Tensor
-            Total spike counts per output neuron with shape [batch, output_neurons]
-        - predictions : torch.Tensor
-            Predicted class indices with shape [batch]
+        (class_scores, predictions), with shapes [batch, classes] and [batch].
+        Scores are spike counts only when the input consists of emitted spikes.
 
     Notes
     -----
-    - Spike counts are summed over the time dimension (dim=1)
-    - Winner-take-all: neuron with most spikes wins
-    - Ties are broken randomly to avoid systematic bias toward lower-indexed neurons
-    - This function is the single source of truth for prediction logic
-    - Used consistently in: training, testing, validation, confusion matrix, network activity
+    This is discrete prediction, not the expected-correctness metric.
+    The input time window is selected by the caller. The existing argument
+    name and random tie-breaking behavior are retained for compatibility.
 
     Examples
     --------
-    >>> spikes = torch.tensor([[[0, 1], [1, 0], [0, 1]]])  # shape: [1, 3, 2]
+    >>> spikes = torch.tensor([[[0, 1], [1, 0], [0, 1]]])
     >>> params = {'random_tie_breaking': True}
     >>> summed_spikes, neuron_idc = compute_winning_neuron(spikes, params)
-    >>> print(summed_spikes)  # spike counts: tensor([[1, 2]])
-    >>> print(neuron_idc)  # prediction: tensor([1])  # neuron 1 has more spikes
+    >>> print(summed_spikes)
+    tensor([[1, 2]])
+    >>> print(neuron_idc)
+    tensor([1])
     """
 
     finite_tensors([('readout', spk_rec_readout)], 'prediction')
     summed_spikes = temporal_sum(spk_rec_readout)
     finite_tensors([('scores', summed_spikes)], 'prediction')
 
-    # Select winner based on spike counts
+    # Select winner based on aggregated scores
     max_nb_spikes, neuron_idc = torch.max(
         summed_spikes, dim=1)  # argmax over output units
     if params['random_tie_breaking']:
@@ -97,7 +92,7 @@ def compute_winning_neuron(spk_rec_readout: torch.Tensor, params: dict) -> tuple
             # Standalone predictions use an explicitly replayable tie stream,
             # never the training or global threshold-noise generator.
             tie_generator = RNGStreams(master_seed(params)).generator("standalone_tie")
-        # Handle ties: if multiple neurons have the same max spike count, select randomly
+        # Handle ties: if multiple classes have the same maximum score, select randomly
         mask = torch.sum(
             summed_spikes == max_nb_spikes.unsqueeze(-1), dim=-1) > 1
         if mask.any():

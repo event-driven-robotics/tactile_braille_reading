@@ -1362,7 +1362,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
     allow_autapses = params.get("allow_autapses", False)
     if type(allow_autapses) is not bool:
         raise ValueError("allow_autapses must be boolean")
-    factorized = soft_reset and clamp_gate is None and not allow_autapses
+    use_factorized_traces = soft_reset and clamp_gate is None and not allow_autapses
     # Include the diagonal quantized forward weight in the local state Jacobian.
     # Off-diagonal recurrent spike paths remain outside the local e-prop trace.
     if allow_autapses and (trainable_families[0] or trainable_families[1]):
@@ -1374,7 +1374,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
     filtered_eligibility_traces = [None,None]
     for i, width in enumerate((I,H)):
         if trainable_families[i]:
-            state_derivative_traces[i] = x.new_zeros((B,width) if factorized else (B,H,width))
+            state_derivative_traces[i] = x.new_zeros((B,width) if use_factorized_traces else (B,H,width))
             if mode == "bellec":
                 filtered_eligibility_traces[i] = x.new_zeros((B,H,width))
     filtered_hidden_spikes = x.new_zeros((B,H)) if trainable_families[2] else None
@@ -1390,7 +1390,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
             psi = _eprop_spike_derivative(v[t],nominal_threshold,params,mode,refractory_mask_t,realized_threshold_t)
             # P5c: the receiver-specific coefficient is shared by the input
             # and recurrent eligibility families at this timestep.
-            if not factorized:
+            if not use_factorized_traces:
                 if allow_autapses:
                     # Reset spikes are detached, autaptic spikes are local.
                     jacobian = beta + autaptic_math_weights * psi_prev if soft_reset else (
@@ -1403,14 +1403,14 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
             for i, presynaptic_activity in enumerate((x[t],previous_hidden_spikes)):
                 if not trainable_families[i]:
                     continue
-                if factorized:
+                if use_factorized_traces:
                     state_derivative_traces[i] = beta * state_derivative_traces[i] + presynaptic_activity
                 else:
                     state_derivative_traces[i] = local_coefficient * state_derivative_traces[i] + presynaptic_activity.unsqueeze(1)
                     if clamp_gate is not None:
                         state_derivative_traces[i] = state_derivative_traces[i] * clamp_gate[t].unsqueeze(-1)
                 if mode == "bellec":
-                    local_state_derivative = state_derivative_traces[i].unsqueeze(1) if factorized else state_derivative_traces[i]
+                    local_state_derivative = state_derivative_traces[i].unsqueeze(1) if use_factorized_traces else state_derivative_traces[i]
                     filtered_eligibility_traces[i] = kappa * filtered_eligibility_traces[i] + psi.unsqueeze(-1) * local_state_derivative
         if t >= start:
             class_error = yo[t].to(dtype) - one_hot_targets
@@ -1420,10 +1420,10 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                     surrogate_weighted_learning_signal = psi * hidden_learning_signal
                     if trainable_families[0]:
                         gradient_targets[0].grad += lr_in * torch.einsum(
-                            "br,bi->ri" if factorized else "br,bri->ri",surrogate_weighted_learning_signal,state_derivative_traces[0])
+                            "br,bi->ri" if use_factorized_traces else "br,bri->ri",surrogate_weighted_learning_signal,state_derivative_traces[0])
                     if trainable_families[1]:
                         gradient_targets[1].grad += lr_rec * torch.einsum(
-                            "br,bj->rj" if factorized else "br,brj->rj",surrogate_weighted_learning_signal,state_derivative_traces[1])
+                            "br,bj->rj" if use_factorized_traces else "br,brj->rj",surrogate_weighted_learning_signal,state_derivative_traces[1])
                 else:
                     if trainable_families[0]:
                         gradient_targets[0].grad += lr_in * torch.einsum("br,bri->ri",hidden_learning_signal,filtered_eligibility_traces[0])

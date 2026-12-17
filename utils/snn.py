@@ -201,7 +201,7 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
 
     finite_tensors([('input projection', input_projection)], 'forward')
     if return_syn:
-        hidden_spike_history, hidden_pre_reset_membrane_history, syn_rec_hidden = rec_layer.compute_activity(
+        hidden_spike_history, hidden_pre_reset_membrane_history, hidden_synaptic_history = rec_layer.compute_activity(
             input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
     else:
         hidden_spike_history, hidden_pre_reset_membrane_history = rec_layer.compute_activity(
@@ -244,7 +244,7 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
 
     if return_syn:
         other_recs = [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history,
-                      syn_rec_hidden, syn_rec_readout]
+                      hidden_synaptic_history, syn_rec_readout]
     else:
         other_recs = [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history]
 

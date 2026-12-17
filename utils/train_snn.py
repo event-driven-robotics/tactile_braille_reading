@@ -1356,7 +1356,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
             w.grad = None
     if not any(trainable_families):
         return
-    lr_in,lr_rec,lr_out = map(float,params.get("eprop_lr_layer",(1.,1.,1.)))
+    input_grad_multiplier,lr_rec,lr_out = map(float,params.get("eprop_lr_layer",(1.,1.,1.)))
     dtype = x.dtype
     # Keep factorization only when the local membrane Jacobian is shared.
     allow_autapses = params.get("allow_autapses", False)
@@ -1419,14 +1419,14 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                 if mode == "frenkel":
                     surrogate_weighted_learning_signal = psi * hidden_learning_signal
                     if trainable_families[0]:
-                        gradient_targets[0].grad += lr_in * torch.einsum(
+                        gradient_targets[0].grad += input_grad_multiplier * torch.einsum(
                             "br,bi->ri" if use_factorized_traces else "br,bri->ri",surrogate_weighted_learning_signal,state_derivative_traces[0])
                     if trainable_families[1]:
                         gradient_targets[1].grad += lr_rec * torch.einsum(
                             "br,bj->rj" if use_factorized_traces else "br,brj->rj",surrogate_weighted_learning_signal,state_derivative_traces[1])
                 else:
                     if trainable_families[0]:
-                        gradient_targets[0].grad += lr_in * torch.einsum("br,bri->ri",hidden_learning_signal,filtered_eligibility_traces[0])
+                        gradient_targets[0].grad += input_grad_multiplier * torch.einsum("br,bri->ri",hidden_learning_signal,filtered_eligibility_traces[0])
                     if trainable_families[1]:
                         gradient_targets[1].grad += lr_rec * torch.einsum("br,brj->rj",hidden_learning_signal,filtered_eligibility_traces[1])
             if trainable_families[2]:

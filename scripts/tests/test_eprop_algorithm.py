@@ -75,7 +75,7 @@ def _run_single_synapse_gradient(
     grads_batch(
         expanded_input_history=x,
         readout_probability_history=yo,
-        yt=torch.zeros((1, 1), dtype=torch.float64),
+        one_hot_targets=torch.zeros((1, 1), dtype=torch.float64),
         thr=1.0,
         v=v,
         z=z,
@@ -178,7 +178,7 @@ def test_masked_recurrent_diagonal_gradient_is_zero(mode: str) -> None:
     grads_batch(
         expanded_input_history=torch.zeros((2, 1, 1), dtype=torch.float64),
         readout_probability_history=torch.tensor([[[0.0]], [[1.0]]], dtype=torch.float64),
-        yt=torch.zeros((1, 1), dtype=torch.float64),
+        one_hot_targets=torch.zeros((1, 1), dtype=torch.float64),
         thr=1.0,
         v=torch.ones((2, 1, 1), dtype=torch.float64),
         z=torch.tensor([[[1.0]], [[0.0]]], dtype=torch.float64),
@@ -336,7 +336,7 @@ def test_replicated_inputs_produce_matching_gradient_columns(mode: str) -> None:
     grads_batch(
         expanded_input_history=expanded.permute(1, 0, 2),
         readout_probability_history=torch.ones((1, 1, 1), dtype=torch.float64),
-        yt=torch.zeros((1, 1), dtype=torch.float64),
+        one_hot_targets=torch.zeros((1, 1), dtype=torch.float64),
         thr=1.0,
         v=torch.ones((1, 1, 1), dtype=torch.float64),
         z=torch.zeros((1, 1, 1), dtype=torch.float64),

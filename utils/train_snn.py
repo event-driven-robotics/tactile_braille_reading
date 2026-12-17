@@ -942,7 +942,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     
                     grads_batch(expanded_input_history=eprop_input.permute(1, 0, 2),
                                 readout_probability_history=readout_probabilities.permute(1, 0, 2),
-                                yt=one_hot_encoded,
+                                one_hot_targets=one_hot_encoded,
                                 thr=params["spike_threshold"],
                                 v=mem_rec_hidden.permute(1, 0, 2),
                                 z=spk_rec_hidden.permute(1, 0, 2),
@@ -1304,7 +1304,7 @@ def eprop_eligibility_variant(params):
 
 
 @torch.no_grad()
-def grads_batch(expanded_input_history: torch.Tensor, readout_probability_history: torch.Tensor, yt: torch.Tensor, thr: float,
+def grads_batch(expanded_input_history: torch.Tensor, readout_probability_history: torch.Tensor, one_hot_targets: torch.Tensor, thr: float,
                 v: torch.Tensor, z: torch.Tensor, w_in: torch.Tensor,
                 w_rec: torch.Tensor, w_out: torch.Tensor, params: dict,
                 grad_targets: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None,
@@ -1379,7 +1379,7 @@ def grads_batch(expanded_input_history: torch.Tensor, readout_probability_histor
                 filtered_eligibility_traces[family_index] = expanded_input_history.new_zeros((B,H,presynaptic_width))
     filtered_hidden_spikes = expanded_input_history.new_zeros((B,H)) if trainable_families[2] else None
     previous_hidden_spikes = expanded_input_history.new_zeros((B,H))
-    one_hot_targets = yt.to(dtype)
+    one_hot_targets_cast = one_hot_targets.to(dtype)
     for t in range(T):
         current_hidden_spikes = z[t]
         if trainable_families[2]:
@@ -1413,7 +1413,7 @@ def grads_batch(expanded_input_history: torch.Tensor, readout_probability_histor
                     local_state_derivative = state_derivative_traces[family_index].unsqueeze(1) if use_factorized_traces else state_derivative_traces[family_index]
                     filtered_eligibility_traces[family_index] = kappa * filtered_eligibility_traces[family_index] + psi.unsqueeze(-1) * local_state_derivative
         if t >= supervision_start:
-            class_error = readout_probability_history[t].to(dtype) - one_hot_targets
+            class_error = readout_probability_history[t].to(dtype) - one_hot_targets_cast
             if trainable_families[0] or trainable_families[1]:
                 hidden_learning_signal = torch.einsum("bo,or->br",class_error,w_out)
                 if mode == "frenkel":

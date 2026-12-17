@@ -1417,13 +1417,13 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
             if active[0] or active[1]:
                 hidden_learning_signal = torch.einsum("bo,or->br",err,w_out)
                 if mode == "frenkel":
-                    post = psi * hidden_learning_signal
+                    surrogate_weighted_learning_signal = psi * hidden_learning_signal
                     if active[0]:
                         targets[0].grad += lr_in * torch.einsum(
-                            "br,bi->ri" if factorized else "br,bri->ri",post,state_derivative_traces[0])
+                            "br,bi->ri" if factorized else "br,bri->ri",surrogate_weighted_learning_signal,state_derivative_traces[0])
                     if active[1]:
                         targets[1].grad += lr_rec * torch.einsum(
-                            "br,bj->rj" if factorized else "br,brj->rj",post,state_derivative_traces[1])
+                            "br,bj->rj" if factorized else "br,brj->rj",surrogate_weighted_learning_signal,state_derivative_traces[1])
                 else:
                     if active[0]:
                         targets[0].grad += lr_in * torch.einsum("br,bri->ri",hidden_learning_signal,filtered_eligibility_traces[0])

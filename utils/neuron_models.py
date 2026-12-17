@@ -540,7 +540,7 @@ class feedforward_layer:
         - The current input is integrated into the membrane recorded at the
           same timestep before spike thresholding
         """
-        syn = torch.zeros((input_activity.shape[0], self.nb_neurons),
+        synaptic_state = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
         post_reset_membrane = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
@@ -564,8 +564,8 @@ class feedforward_layer:
             # makes v[t] depend on x[t] (and, in the recurrent layer below,
             # z[t-1]) and aligns the forward graph with the e-prop traces.
             if self.use_synapse:
-                syn = self.alpha * syn + input_activity[:, t]
-                syn_drive = syn
+                synaptic_state = self.alpha * synaptic_state + input_activity[:, t]
+                syn_drive = synaptic_state
             else:
                 syn_drive = input_activity[:, t]
 
@@ -936,7 +936,7 @@ class recurrent_layer:
         - Current input and the previous recurrent spike are integrated into
           the membrane recorded at the same timestep before thresholding
         """
-        syn = torch.zeros((input_activity.shape[0], self.nb_neurons),
+        synaptic_state = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
         post_reset_membrane = torch.zeros((input_activity.shape[0], self.nb_neurons),
                           device=self.device, dtype=self.dtype)
@@ -973,8 +973,8 @@ class recurrent_layer:
             h1 = input_activity[:, t] + \
                 torch.einsum("ab,bc->ac", (spikes, recurrent_weights.t()))
             if self.use_synapse:
-                syn = self.alpha*syn + h1
-                syn_drive = syn
+                synaptic_state = self.alpha*synaptic_state + h1
+                syn_drive = synaptic_state
             else:
                 syn_drive = h1
 

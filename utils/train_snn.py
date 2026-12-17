@@ -934,13 +934,13 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     
                     if eprop_input_sink is None or len(eprop_input_sink) != 1:
                         raise RuntimeError("Expected one same-forward expanded input handoff")
-                    eprop_input = eprop_input_sink.pop()
+                    same_forward_expanded_inputs = eprop_input_sink.pop()
                     refractory_hidden = getattr(
                         layers[0], "refractory_rec", None)
                     if refractory_hidden is not None:
                         refractory_hidden = refractory_hidden.permute(1, 0, 2)
     
-                    grads_batch(expanded_input_history=eprop_input.permute(1, 0, 2),
+                    grads_batch(expanded_input_history=same_forward_expanded_inputs.permute(1, 0, 2),
                                 readout_probability_history=readout_probabilities.permute(1, 0, 2),
                                 one_hot_targets=one_hot_encoded,
                                 nominal_threshold=params["spike_threshold"],
@@ -956,7 +956,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                                 realized_threshold=layers[0].threshold_rec)
                     # No mathematical proxy survives into the optimizer step
                     # or the next forward through this training handoff.
-                    del w_in_math, w_rec_math, w_out_math, eprop_input
+                    del w_in_math, w_rec_math, w_out_math, same_forward_expanded_inputs
     
                     # Compute loss for tracking purposes (not used for gradients in e-prop)
                     log_p_y = log_softmax_fn(class_scores)

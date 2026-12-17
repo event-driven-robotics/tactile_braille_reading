@@ -1378,7 +1378,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
             if mode == "bellec":
                 filtered_eligibility_traces[i] = x.new_zeros((B,H,width))
     filtered_hidden_spikes = x.new_zeros((B,H)) if trainable_families[2] else None
-    z_prev = x.new_zeros((B,H))
+    previous_hidden_spikes = x.new_zeros((B,H))
     one_hot_targets = yt.to(dtype)
     for t in range(T):
         z_t = z[t]
@@ -1394,13 +1394,13 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                 if allow_autapses:
                     # Reset spikes are detached, autaptic spikes are local.
                     jacobian = beta + autaptic_math_weights * psi_prev if soft else (
-                        beta * (1.-z_prev) + autaptic_math_weights * psi_prev)
+                        beta * (1.-previous_hidden_spikes) + autaptic_math_weights * psi_prev)
                     local_coefficient = jacobian.unsqueeze(-1)
                 elif soft:
                     local_coefficient = beta
                 else:
-                    local_coefficient = beta * (1.-z_prev).unsqueeze(-1)
-            for i, presynaptic_activity in enumerate((x[t],z_prev)):
+                    local_coefficient = beta * (1.-previous_hidden_spikes).unsqueeze(-1)
+            for i, presynaptic_activity in enumerate((x[t],previous_hidden_spikes)):
                 if not trainable_families[i]:
                     continue
                 if factorized:
@@ -1433,7 +1433,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                 gradient_targets[2].grad += lr_out * torch.einsum("bo,br->or",class_error,filtered_hidden_spikes)
         if allow_autapses and (trainable_families[0] or trainable_families[1]):
             psi_prev = psi
-        z_prev = z_t
+        previous_hidden_spikes = z_t
     if trainable_families[1] and not allow_autapses:
         gradient_targets[1].grad.fill_diagonal_(0.)
 

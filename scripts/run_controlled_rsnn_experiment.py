@@ -1,4 +1,4 @@
-"""Run a prespecified multiclass learning-rate x L2 experiment, without NNI."""
+"""Run a prespecified multiclass learning-rate x L1 x L2 experiment, without NNI."""
 from __future__ import annotations
 
 import argparse
@@ -27,7 +27,10 @@ def parse_arguments(argv=None):
     parser.add_argument("--learning-rates", nargs="+", type=float,
                         default=[0.00191660247, 0.01, 0.07944159])
     parser.add_argument("--reg-neurons", nargs="+", type=float, default=[0., .001, .01])
-    parser.add_argument("--reg-spikes", type=float, default=.0015)
+    l1 = parser.add_mutually_exclusive_group()
+    l1.add_argument("--reg-spikes", type=float, default=.0015)
+    l1.add_argument("--reg-spikes-grid", nargs="+", type=float,
+                    help="Explicit L1 grid; mutually exclusive with scalar --reg-spikes.")
     parser.add_argument("--seeds", nargs="+", type=int, default=[42, 43, 44])
     parser.add_argument("--split-seed", type=int, default=42)
     parser.add_argument("--epochs", type=int, default=30)
@@ -55,9 +58,11 @@ def parse_arguments(argv=None):
         parser.error("Provide at least two distinct letters.")
     if any(not math.isfinite(x) or x <= 0 for x in args.learning_rates):
         parser.error("Learning rates must be finite and positive.")
-    if any(not math.isfinite(x) or x < 0 for x in [args.reg_spikes, *args.reg_neurons]):
+    l1_values = args.reg_spikes_grid if args.reg_spikes_grid is not None else [args.reg_spikes]
+    if any(not math.isfinite(x) or x < 0 for x in [*l1_values, *args.reg_neurons]):
         parser.error("Regularization coefficients must be finite and nonnegative.")
-    if len(set(args.learning_rates)) != len(args.learning_rates) or len(set(args.reg_neurons)) != len(args.reg_neurons):
+    if (len(set(args.learning_rates)) != len(args.learning_rates) or
+            len(set(args.reg_neurons)) != len(args.reg_neurons) or len(set(l1_values)) != len(l1_values)):
         parser.error("Do not duplicate grid conditions.")
     if len(set(args.seeds)) != len(args.seeds) or not all(0 <= s < 2**32 for s in [*args.seeds, args.split_seed]):
         parser.error("Provide distinct valid uint32 seeds.")
@@ -126,6 +131,12 @@ def build_plan(args):
         {"trial_id": f"fixed_{i:03d}", "learning_rate": lr, "reg_neurons": l2}
         for i, (lr, l2) in enumerate(itertools.product(args.learning_rates, args.reg_neurons), 1)
     ]
+    if args.reg_spikes_grid is not None:
+        del fixed["reg_spikes"]
+        conditions = [
+            {"trial_id": f"fixed_{i:03d}", "learning_rate": lr, "reg_spikes": l1, "reg_neurons": l2}
+            for i, (lr, l1, l2) in enumerate(itertools.product(args.learning_rates, args.reg_spikes_grid, args.reg_neurons), 1)
+        ]
     return {
         "encoded_data": str(args.encoded_data.expanduser().resolve()),
         "seeds": args.seeds, "split_seed": args.split_seed,
@@ -134,7 +145,8 @@ def build_plan(args):
         "planned_epochs": len(conditions) * len(args.seeds) * args.epochs,
         "selection_rule": "mean_of_seed_max_expected_validation_accuracy",
         "loss_objective_version": "bptt_batch_mean_l2_v2",
-        "metrics_schema_version": 4,
+        # Version of the current epoch producer, not the aggregate ZIP schema.
+        "metrics_schema_version": 5,
         "scheduler": {"device_slots": args.device_slots, "threads_per_job": args.threads_per_job,
                       "max_concurrent_conditions": min(sum(args.device_slots.values()), len(conditions))},
     }
@@ -150,6 +162,10 @@ def worker(plan_path, trial_id):
     """Execute one full condition in a fresh process, with CUDA mask set before imports."""
     plan = json.loads(plan_path.read_text())
     condition, = [c for c in plan["conditions"] if c["trial_id"] == trial_id]
+    # Until the observational hooks are integrated, reject historical plans
+    # requesting them rather than silently running with missing diagnostics.
+    if plan["fixed_parameters"].get("validation_samples") or plan["fixed_parameters"].get("gradient_sample_interval"):
+        raise ValueError("Research instrumentation is not integrated in this checkout")
     import torch
     torch.set_num_threads(plan["scheduler"]["threads_per_job"])
     torch.set_num_interop_threads(1)
@@ -160,7 +176,8 @@ def worker(plan_path, trial_id):
         learning_rate=condition["learning_rate"], encoded_data=Path(plan["encoded_data"]),
         repo_root=REPO_ROOT, group=plan_path.parent.name, trial_id=trial_id,
         seeds=tuple(plan["seeds"]), split_seed=plan["split_seed"],
-        overrides={**plan["fixed_parameters"], "reg_neurons": condition["reg_neurons"]},
+        overrides={**plan["fixed_parameters"], "reg_neurons": condition["reg_neurons"],
+                   **({"reg_spikes": condition["reg_spikes"]} if "reg_spikes" in condition else {})},
     )
 
 

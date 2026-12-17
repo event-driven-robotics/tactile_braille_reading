@@ -1371,12 +1371,12 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
         self_weight = w_rec.diagonal()
         psi_prev = x.new_zeros((B,H))
     state_derivative_traces = [None,None]
-    filtered = [None,None]
+    filtered_eligibility_traces = [None,None]
     for i, width in enumerate((I,H)):
         if active[i]:
             state_derivative_traces[i] = x.new_zeros((B,width) if factorized else (B,H,width))
             if mode == "bellec":
-                filtered[i] = x.new_zeros((B,H,width))
+                filtered_eligibility_traces[i] = x.new_zeros((B,H,width))
     bar_z = x.new_zeros((B,H)) if active[2] else None
     z_prev = x.new_zeros((B,H))
     yt_float = yt.to(dtype)
@@ -1411,7 +1411,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                         state_derivative_traces[i] = state_derivative_traces[i] * clamp_gate[t].unsqueeze(-1)
                 if mode == "bellec":
                     local = state_derivative_traces[i].unsqueeze(1) if factorized else state_derivative_traces[i]
-                    filtered[i] = kappa * filtered[i] + psi.unsqueeze(-1) * local
+                    filtered_eligibility_traces[i] = kappa * filtered_eligibility_traces[i] + psi.unsqueeze(-1) * local
         if t >= start:
             err = yo[t].to(dtype) - yt_float
             if active[0] or active[1]:
@@ -1426,9 +1426,9 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                             "br,bj->rj" if factorized else "br,brj->rj",post,state_derivative_traces[1])
                 else:
                     if active[0]:
-                        targets[0].grad += lr_in * torch.einsum("br,bri->ri",learning,filtered[0])
+                        targets[0].grad += lr_in * torch.einsum("br,bri->ri",learning,filtered_eligibility_traces[0])
                     if active[1]:
-                        targets[1].grad += lr_rec * torch.einsum("br,brj->rj",learning,filtered[1])
+                        targets[1].grad += lr_rec * torch.einsum("br,brj->rj",learning,filtered_eligibility_traces[1])
             if active[2]:
                 targets[2].grad += lr_out * torch.einsum("bo,br->or",err,bar_z)
         if allow_autapses and (active[0] or active[1]):

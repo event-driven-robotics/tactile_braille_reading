@@ -23,7 +23,11 @@ Date: January 13, 2026
 
 import torch
 
+from .rsnn_rng import RNGStreams, current_generator, master_seed
+
 from .neuron_models import quantize_weight
+from .rsnn_integrity import (check_masters, check_activity, finite_tensors,
+                             temporal_sum, probability_softmax)
 
 
 def expand_input_copies(inputs: torch.Tensor, nb_input_copies: int) -> torch.Tensor:
@@ -38,56 +42,57 @@ def expand_input_copies(inputs: torch.Tensor, nb_input_copies: int) -> torch.Ten
 
 def compute_winning_neuron(spk_rec_readout: torch.Tensor, params: dict) -> tuple:
     """
-    Compute predictions from output spike counts with random tie-breaking.
+    Aggregate readout scores over time and select discrete predictions.
 
-    Sums spikes over time, selects the output neuron with the highest spike count
-    as the prediction, and randomly breaks ties when multiple neurons have the 
-    same maximum spike count. This ensures consistent prediction logic across all
-    evaluation contexts (training, testing, confusion matrix, etc.).
+    Accepts BPTT emitted readout spikes, e-prop per-step class probabilities,
+    or already aggregated scores with a singleton time dimension. The highest
+    summed score wins; ties may be broken using the dedicated tie RNG stream.
 
     Parameters
     ----------
     spk_rec_readout : torch.Tensor
-        Output layer spike recordings with shape [batch, timesteps, output_neurons]
+        Historical argument name; readout activity or scores [batch, time, classes].
     params : dict
-        Dictionary containing experimental parameters:
-        - 'random_tie_breaking' : bool
-            If True, randomly breaks ties when multiple neurons have equal max spike counts
+        random_tie_breaking controls whether equal maximum scores are sampled
+        uniformly rather than selecting the first maximum.
 
     Returns
     -------
     tuple
-        (spike_counts, predictions) where:
-        - spike_counts : torch.Tensor
-            Total spike counts per output neuron with shape [batch, output_neurons]
-        - predictions : torch.Tensor
-            Predicted class indices with shape [batch]
+        (class_scores, predictions), with shapes [batch, classes] and [batch].
+        Scores are spike counts only when the input consists of emitted spikes.
 
     Notes
     -----
-    - Spike counts are summed over the time dimension (dim=1)
-    - Winner-take-all: neuron with most spikes wins
-    - Ties are broken randomly to avoid systematic bias toward lower-indexed neurons
-    - This function is the single source of truth for prediction logic
-    - Used consistently in: training, testing, validation, confusion matrix, network activity
+    This is discrete prediction, not the expected-correctness metric.
+    The input time window is selected by the caller. The existing argument
+    name and random tie-breaking behavior are retained for compatibility.
 
     Examples
     --------
-    >>> spikes = torch.tensor([[[0, 1], [1, 0], [0, 1]]])  # shape: [1, 3, 2]
+    >>> spikes = torch.tensor([[[0, 1], [1, 0], [0, 1]]])
     >>> params = {'random_tie_breaking': True}
     >>> summed_spikes, neuron_idc = compute_winning_neuron(spikes, params)
-    >>> print(summed_spikes)  # spike counts: tensor([[1, 2]])
-    >>> print(neuron_idc)  # prediction: tensor([1])  # neuron 1 has more spikes
+    >>> print(summed_spikes)
+    tensor([[1, 2]])
+    >>> print(neuron_idc)
+    tensor([1])
     """
 
-    summed_spikes = torch.sum(spk_rec_readout,
-                              dim=1)  # sum over time: [batch, output_neurons]
+    finite_tensors([('readout', spk_rec_readout)], 'prediction')
+    summed_spikes = temporal_sum(spk_rec_readout)
+    finite_tensors([('scores', summed_spikes)], 'prediction')
 
-    # Select winner based on spike counts
+    # Select winner based on aggregated scores
     max_nb_spikes, neuron_idc = torch.max(
         summed_spikes, dim=1)  # argmax over output units
     if params['random_tie_breaking']:
-        # Handle ties: if multiple neurons have the same max spike count, select randomly
+        tie_generator = current_generator("tie")
+        if tie_generator is None:
+            # Standalone predictions use an explicitly replayable tie stream,
+            # never the training or global threshold-noise generator.
+            tie_generator = RNGStreams(master_seed(params)).generator("standalone_tie")
+        # Handle ties: if multiple classes have the same maximum score, select randomly
         mask = torch.sum(
             summed_spikes == max_nb_spikes.unsqueeze(-1), dim=-1) > 1
         if mask.any():
@@ -96,12 +101,15 @@ def compute_winning_neuron(spk_rec_readout: torch.Tensor, params: dict) -> tuple
                 candidates = torch.nonzero(
                     summed_spikes[i] == max_nb_spikes[i], as_tuple=True)[0]
                 neuron_idc[i] = candidates[torch.randint(
-                    0, len(candidates), (1,))]
+                    0, len(candidates), (1,), device="cpu", generator=tie_generator)]
 
     return summed_spikes, neuron_idc
 
 
-def run_snn(inputs: torch.Tensor, layers: list, params: dict) -> tuple:
+def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
+            forward_diagnostics: dict | None = None,
+            _eprop_weight_sink: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] | None = None,
+            _eprop_input_sink: list[torch.Tensor] | None = None) -> tuple:
     """
     Execute forward pass through a spiking neural network.
 
@@ -127,14 +135,15 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict) -> tuple:
     Returns
     -------
     tuple
-        (spk_rec_readout, other_recs) where:
-        - spk_rec_readout : torch.Tensor
-            Output layer spike recordings [batch, time, output_neurons]
-        - other_recs : list
-            [mem_rec_hidden, spk_rec_hidden, mem_rec_readout] recordings from layers
-            - mem_rec_hidden : torch.Tensor [batch, time, hidden_neurons]
-            - spk_rec_hidden : torch.Tensor [batch, time, hidden_neurons]
-            - mem_rec_readout : torch.Tensor [batch, time, output_neurons]
+        (readout_activity, auxiliary_histories) where:
+        - readout_activity : torch.Tensor
+            Emitted readout spikes (BPTT) or class probabilities (e-prop)
+            [batch, time, output_neurons]
+        - auxiliary_histories : list
+            [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history] recordings from layers
+            - hidden_pre_reset_membrane_history : torch.Tensor [batch, time, hidden_neurons]
+            - hidden_spike_history : torch.Tensor [batch, time, hidden_neurons]
+            - readout_membrane_history : torch.Tensor [batch, time, output_neurons]
 
     Notes
     -----
@@ -145,64 +154,100 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict) -> tuple:
     - Supports input replication via params["nb_input_copies"] for increased input representation
     - Hidden layer uses both feedforward and recurrent connections
     - Readout layer is feedforward-only (no recurrence)
-    - n_spike can be computed externally via torch.cumsum(spk_rec_readout, dim=1) when needed
+    - For BPTT only, cumulative emitted spikes can be computed via
+      torch.cumsum(readout_activity, dim=1); e-prop activity is not a spike count.
     """
+    # Private single-forward handoff to native manual training. Do not retain
+    # mathematical weights in layers, params or the diagnostic dictionary.
+    if _eprop_weight_sink is not None:
+        if not params.get("eprop", False) or torch.is_grad_enabled():
+            raise ValueError("Mathematical weight handoff requires manual e-prop without autograd")
+        if _eprop_weight_sink:
+            raise ValueError("Mathematical weight handoff destination must be empty")
+    if _eprop_input_sink is not None:
+        if not params.get("eprop", False) or torch.is_grad_enabled():
+            raise ValueError("Expanded input handoff requires manual e-prop without autograd")
+        if _eprop_input_sink:
+            raise ValueError("Expanded input handoff destination must be empty")
     return_syn = params.get("return_extended_recs", False)
     rec_layer, ff_layer = layers
+    allow_autapses = params.get('allow_autapses', False)
+    if type(allow_autapses) is not bool or allow_autapses != getattr(rec_layer, 'allow_autapses', False):
+        raise ValueError('Configured autapse policy contradicts recurrent layer')
+    if inputs.dtype != params.get('dtype_torch', inputs.dtype):
+        raise ValueError('Input dtype contradicts configured precision')
+    if inputs.ndim != 3 or min(inputs.shape) <= 0 or inputs.shape[1] != params['data_steps']:
+        raise ValueError('Invalid input shape or timestep grid')
+    check_masters(layers, dict(params, dtype_torch=params.get('dtype_torch', inputs.dtype)), training=torch.is_grad_enabled())
+    finite_tensors([('input',inputs)], 'forward')
 
     # Standard STE quantization path:
     # - keep floating-point master parameters for optimizer updates
     # - use quantized proxy tensors only in the forward pass
     bits = params.get("quantize_weights")
-    rec_ff_weights = quantize_weight(rec_layer.ff_weights, bits)
-    rec_rec_weights = quantize_weight(rec_layer.rec_weights, bits)
-    out_ff_weights = quantize_weight(ff_layer.ff_weights, bits)
+    input_math_weights = quantize_weight(rec_layer.ff_weights, bits)
+    recurrent_math_weights = quantize_weight(rec_layer.rec_weights, bits)
+    readout_math_weights = quantize_weight(ff_layer.ff_weights, bits)
 
     expanded_inputs = expand_input_copies(
         inputs, params["nb_input_copies"])
-    h1 = torch.einsum(
-        "abc,cd->abd", expanded_inputs, rec_ff_weights.t())
+    input_projection = torch.einsum(
+        "abc,cd->abd", expanded_inputs, input_math_weights.t())
 
+    finite_tensors([('input projection', input_projection)], 'forward')
     if return_syn:
-        spk_rec_hidden, mem_rec_hidden, syn_rec_hidden = rec_layer.compute_activity(
-            h1, params['data_steps'], params["lower_bound"], rec_weights=rec_rec_weights, return_syn=return_syn)
+        hidden_spike_history, hidden_pre_reset_membrane_history, hidden_synaptic_history = rec_layer.compute_activity(
+            input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
     else:
-        spk_rec_hidden, mem_rec_hidden = rec_layer.compute_activity(
-            h1, params['data_steps'], params["lower_bound"], rec_weights=rec_rec_weights, return_syn=return_syn)
+        hidden_spike_history, hidden_pre_reset_membrane_history = rec_layer.compute_activity(
+            input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
     
     # Readout layer
-    h2 = torch.einsum("abc,cd->abd", (spk_rec_hidden, out_ff_weights.t()))
+    readout_projection = torch.einsum("abc,cd->abd", (hidden_spike_history, readout_math_weights.t()))
 
+    finite_tensors([('readout projection', readout_projection)], 'forward')
+    if forward_diagnostics is not None:
+        if forward_diagnostics:
+            raise ValueError('Forward diagnostics destination must be empty')
+        forward_diagnostics['readout_projection'] = readout_projection.detach().clone()
+        forward_diagnostics['readout_weights'] = readout_math_weights.detach().clone()
     if params.get("eprop", False):
         beta_out = float(params.get("beta_mem", ff_layer.beta))
         readout_bias = float(params.get("readout_bias", 0.0))
 
-        mem = torch.zeros(
-            (h2.shape[0], h2.shape[2]),
-            device=h2.device,
-            dtype=h2.dtype,
+        readout_membrane_state = torch.zeros(
+            (readout_projection.shape[0], readout_projection.shape[2]),
+            device=readout_projection.device,
+            dtype=readout_projection.dtype,
         )
-        mem_rec = []
+        readout_membrane_steps = []
         for t in range(params['data_steps']):
-            mem = beta_out * mem + h2[:, t, :] + readout_bias
-            mem_rec.append(mem)
+            readout_membrane_state = beta_out * readout_membrane_state + readout_projection[:, t, :] + readout_bias
+            readout_membrane_steps.append(readout_membrane_state)
 
-        mem_rec_readout = torch.stack(mem_rec, dim=1)
-        # Keep first return value compatible with downstream code paths.
-        spk_rec_readout = torch.softmax(mem_rec_readout, dim=2)
-        syn_rec_readout = h2
+        readout_membrane_history = torch.stack(readout_membrane_steps, dim=1)
+        # E-prop readout activity is class probabilities, not emitted spikes.
+        readout_activity = probability_softmax(readout_membrane_history)
+        readout_drive_history = readout_projection
     else:
         if return_syn:
-            spk_rec_readout, mem_rec_readout, syn_rec_readout = ff_layer.compute_activity(
-                h2, params['data_steps'], params["lower_bound"], return_syn=return_syn)
+            readout_activity, readout_membrane_history, readout_drive_history = ff_layer.compute_activity(
+                readout_projection, params['data_steps'], params["lower_bound"], return_syn=return_syn)
         else:
-            spk_rec_readout, mem_rec_readout = ff_layer.compute_activity(
-                h2, params['data_steps'], params["lower_bound"], return_syn=return_syn)
+            readout_activity, readout_membrane_history = ff_layer.compute_activity(
+                readout_projection, params['data_steps'], params["lower_bound"], return_syn=return_syn)
 
     if return_syn:
-        other_recs = [mem_rec_hidden, spk_rec_hidden, mem_rec_readout,
-                      syn_rec_hidden, syn_rec_readout]
+        auxiliary_histories = [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history,
+                      hidden_synaptic_history, readout_drive_history]
     else:
-        other_recs = [mem_rec_hidden, spk_rec_hidden, mem_rec_readout]
+        auxiliary_histories = [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history]
 
-    return spk_rec_readout, other_recs
+    check_activity(readout_activity, auxiliary_histories, inputs, params, layers)
+    if _eprop_weight_sink is not None:
+        # Keep the actual pre-mask mathematical recurrent matrix (including
+        # its diagonal for autapses), not a newly quantized or cloned tensor.
+        _eprop_weight_sink.append((input_math_weights, recurrent_math_weights, readout_math_weights))
+    if _eprop_input_sink is not None:
+        _eprop_input_sink.append(expanded_inputs)
+    return readout_activity, auxiliary_histories

@@ -22,6 +22,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from utils.data_loader import event_schema
+from utils.encoding_provenance import trial_record, trusted_raw_source
+
 from utils.neuron_models import RA_I_mechanoreceptor, SA_II_mechanoreceptor
 
 print("Loading mechanoreceptor models...")
@@ -34,6 +37,10 @@ if __name__ == "__main__":
     out_dict = {"letter": [],
                 "taxel_data": [],
                 "timestamps": [],
+                "encoding_schema": event_schema("fa-sa-rows"),
+                "encoder_config": dict(mechanoreceptor_threshold=2, mechanoreceptor_max_frequency=150,
+                                       mechanoreceptor_refractory_period=.003),
+                "trial_provenance": [],
                 "fa_spikes": [],
                 "sa_spikes": []}
 
@@ -41,8 +48,8 @@ if __name__ == "__main__":
     shortest_trial = np.inf
 
     for file in tqdm(data_files, desc="Processing files"):
-        with open(f"{data_path}/{file}", "rb") as f:
-            data = pkl.load(f)
+        source = Path(data_path) / file
+        data, checksum = trusted_raw_source(source)
         letter_list = data["letter"].values
         taxels_list = data["taxel_data"].values
         timestamps_list = data["timestamp"].values
@@ -82,8 +89,9 @@ if __name__ == "__main__":
             out_dict["letter"].append(letter)
             out_dict["taxel_data"].append(taxels)
             out_dict["timestamps"].append(timestamps)
-            out_dict["fa_spikes"].append(np.array(fa_spikes, dtype=float))
-            out_dict["sa_spikes"].append(np.array(sa_spikes, dtype=float))
+            out_dict["trial_provenance"].append(trial_record(data, source, checksum, trial))
+            out_dict["fa_spikes"].append(np.array(fa_spikes, dtype=float).reshape(-1, 2))
+            out_dict["sa_spikes"].append(np.array(sa_spikes, dtype=float).reshape(-1, 2))
         pass
 
     if not out_dict["letter"]:
@@ -98,10 +106,11 @@ if __name__ == "__main__":
     out_dict["letter"] = [out_dict["letter"][i] for i in sorted_indices]
     out_dict["taxel_data"] = [out_dict["taxel_data"][i] for i in sorted_indices]
     out_dict["timestamps"] = [out_dict["timestamps"][i] for i in sorted_indices]
+    out_dict["trial_provenance"] = [out_dict["trial_provenance"][i] for i in sorted_indices]
     out_dict["fa_spikes"] = [out_dict["fa_spikes"][i] for i in sorted_indices]
     out_dict["sa_spikes"] = [out_dict["sa_spikes"][i] for i in sorted_indices]
 
     print("Saving encoded data...")
-    with open(f"{data_path}/mechanoreceptor_encoded.pkl", "wb") as f:
+    with open(f"{data_path}/mechanoreceptor_encoded_v1.pkl", "xb") as f:
         pkl.dump(out_dict, f)
     print("Done.")

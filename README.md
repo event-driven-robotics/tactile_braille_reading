@@ -1,5 +1,27 @@
 # Braille Letter Reading with RSNNs
 
+## RSNN scientific reference and research status
+
+On `research/rsnn-performance`, P3 scientific corrections are complete (33/33 decisions accepted, 1,636 regression tests passed at `e49821c`). P4 is closed and R1 is approved and frozen at `e49821c` (1,636 tests, 28 exact W1 and 32 exact W2 comparisons). P5.0, P5a, P5b and P5c are accepted within documented scope. P5c is retained as a code simplification; P5d is accepted for the measured local hidden-layer memory reduction after 1833/1833 final regression tests; original whole-training NO_CLEAR_BENEFIT and unverified CPU timing non-regression caveats remain. P5e.1 is accepted as verified redundant computation elimination (1883/1883 full tests), without a measured timing or memory benefit claim. P5e.2 is accepted after exact clean two-batch replay, 19.28% clean allocated-peak reduction for the tested two-copy Frenkel workload, and 1935/1935 regression tests. P5 formally closed and accepted 2026-12-17: 72 exact pairs, verified 1935-test evidence, CUDA BPTT runtime reductions 8.395%/6.997%, and 21.136% two-copy CUDA peak allocated reduction for both e-prop modes. Other timing/memory caveats remain. R1 unchanged; accepted P5 production bf71ca9. No further P5 experiments or P6 implementation authorized.
+
+N1 naming and readability changes at `802c237` are accepted (2026-12-17): 36/36 exact CPU/CUDA pairs against P5, 1,935/1,935 fresh regression tests. See [N1 closure and evidence](docs/rsnn_n1_closure.md). Use the [current code naming reference](docs/rsnn_code_naming_reference.md) for the renamed `grads_batch` arguments and forward, neuron, metric and data locals. Historical protocols retain their original revision-specific names and source anchors.
+
+| Read this for… | Documentation |
+|---|---|
+| What changed, why, validation and evidence | [P3 closure and evidence index](docs/rsnn_performance_p3_closure.md) |
+| LIF equations, optional autapses and e-prop | [RSNN model conventions](docs/rsnn_model_conventions.md) |
+| Supported features, equivalence and benchmark methodology | [P4 reference specification](docs/rsnn_performance_p4_reference.md) |
+| Accepted R1 performance baseline and immutable source registry | [P4 results](docs/rsnn_performance_p4_results.md) |
+| Optimization candidates and accepted memory attribution | [P5 plan](docs/rsnn_performance_p5_plan.md) · [P5.0 results](docs/rsnn_performance_p5_memory_protocol.md) · [P5a protocol](docs/rsnn_performance_p5a_protocol.md) · [P5a/P5b evidence](docs/rsnn_performance_p5ab_evidence_audit.md) · [P5c protocol](docs/rsnn_performance_p5c_protocol.md) · [P5d protocol](docs/rsnn_performance_p5d_protocol.md) · [P5e.1 closure](docs/rsnn_performance_p5e1_protocol.md) · [P5e.2 protocol](docs/rsnn_performance_p5e2_protocol.md) |
+| Cumulative P5 closure and evidence register | [P5 closure](docs/rsnn_performance_p5_closure.md) · [next work packages](docs/rsnn_post_p5_work_packages.md) |
+| Current identifiers, tensor axes and API migration | [N1 code naming reference](docs/rsnn_code_naming_reference.md) · [Naming inventory](docs/rsnn_n1a_semantic_naming_audit.md) · [Final validation](docs/rsnn_n1_validation_protocol.md) |
+| Future current-state-only / online e-prop research | [Streaming e-prop proposal](docs/rsnn_streaming_eprop_research.md) |
+| Reproduce the initial local reference pilot (W0–W2) | [Resource-efficient execution protocol](docs/rsnn_performance_p4_execution.md) |
+| Implementation and operational guidance | [Developer guide](docs/DEVELOPER_GUIDE.md) |
+| Full decision history and project gates | [Correction register](docs/rsnn_performance_p3_correction_register.md) · [Research roadmap](docs/rsnn_performance_plan.md) |
+
+Raw validation evidence remains in the local results hierarchy; Git records checksums, scripts and scientific assessments. Historical runs are not silently reinterpreted under the corrected contracts.
+
 You can find the Frontiers publication "Braille letter reading: A benchmark for spatio-temporal pattern recognition on neuromorphic hardware" [here](https://www.frontiersin.org/articles/10.3389/fnins.2022.951164/full).
 
 Primary entry point:
@@ -233,7 +255,7 @@ command line. Defaults below reflect `scripts/braille_reading_rsnn.py`.
 | `--debug` | off | Enables detailed diagnostics and sets `--log_level DEBUG`. |
 | `--log_level {DEBUG,INFO,WARNING,ERROR}` | `INFO` | Console and file logging verbosity. |
 | `--seed <int>` | unset | Fix NumPy/PyTorch/random hash seeds for reproducibility. |
-| `--dtype {float16,float32,float64}` | `float64` | Torch dtype used for computations. |
+| `--dtype {float32,float64}` | `float32` | FP32 standard; explicit FP64 scientific verification. Native FP16/BF16 and autocast are rejected by the current contract; mixed precision requires separate validation. |
 | `--epochs <int>` | `50` | Number of training epochs. |
 | `--repetitions <int>` | `1` | Number of independent repeated training runs. |
 | `--batch_size <int>` | `128` | Training and evaluation batch size. |
@@ -401,7 +423,7 @@ Artifact modes:
 
 ## Resume and Inference
 
-Resume from the newest `best_model_*.pt` checkpoint in a previous run:
+Warm-start from the sole versioned `best_model_*.pt` checkpoint in a previous run:
 
 ```bash
 python scripts/braille_reading_rsnn.py --resume-run-id <run_id>
@@ -423,12 +445,13 @@ python scripts/braille_reading_rsnn.py \
   --inference-only
 ```
 
-Resume behavior:
-- Parameters are loaded from `results/<run_id>/experiment_parameters.json`.
-- Checkpoints are loaded from `models/<run_id>/`.
-- Explicit CLI arguments override loaded parameters for the current invocation.
-- `--resume-model-name` selects the checkpoint file only; it does not change the
-  experiment hyperparameters.
+Restoration behavior (D08/D28/D29/D32, accepted):
+- Runtime defaults are loaded from `results/<run_id>/experiment_parameters.json`.
+- Checkpoints contain master tensors and verified scientific/data/split metadata; legacy layer-object checkpoints are rejected by normal loading.
+- Multiple checkpoints require an explicit `--resume-model-name`; no newest-file guess.
+- Explicit runtime overrides are allowed, but incompatible scientific settings, dtype, source data, maps or split are rejected. The selected source split is reused to avoid test leakage.
+- Warm start initializes a new optimizer and RNG schedule. Inference restores the selected model only. Exact training continuation is not implemented.
+- Selected-model schema v2 includes explicit autapse topology; v1 is supported only with autapses disabled. See [the persistence protocol](docs/rsnn_performance_p3_checkpoint_protocol.md) and [model conventions](docs/rsnn_model_conventions.md) for the narrow explicit trusted legacy migration and acceptance scope.
 
 Accepted aliases:
 - `--resume-training` and `--resume_training` for `--resume-run-id`
@@ -473,13 +496,12 @@ tie expectation from discrete predictions. Predictions, labels and
 The trace `.npz` files include `record_mode` metadata and spike/membrane traces
 for later analysis.
 
-### Multiclass training diagnostics (schema v4)
+### Multiclass training diagnostics (schema v5)
 
 Loss histories: `loss_train` (total), `loss_train_classification` (NLL),
 `loss_train_reg_spikes` and `loss_train_reg_neurons` (weighted terms),
 `reg_train_spikes_raw` and `reg_train_neurons_raw` (unweighted terms), and
-`loss_validation_classification`. Training optimization losses retain the
-mean of batch means; validation is sample-weighted. E-prop reports its
+`loss_validation_classification`. Reported epoch training losses are sample-size-weighted means of actual batch objectives; validation is sample-weighted. The optimized per-batch objective is unchanged. The legacy unweighted batch-mean fields remain available for historical comparisons. Batch-dependent regularizers are not recomputed as a dataset-wide objective. E-prop reports its
 existing monitoring NLL, not its manual gradient objective; weighted
 regularization terms are zero and unweighted terms are not applicable.
 
@@ -533,8 +555,8 @@ saved even with `--save_artifacts_for none`. Historical artifacts without
 these fields must not be interpreted as using the normalized L2 objective.
 Schema v2 results used the normalized L2 objective but the old training
 accuracy aggregation; schema v3 records `full_training_set_at_epoch_end`.
-Schema v4 records `online_sample_mean_expected_accuracy` and the separate
-fixed-weight evaluation cadence. Compare training accuracy curves only
+Schema v4 introduced `online_sample_mean_expected_accuracy` and the separate
+fixed-weight evaluation cadence. Schema v5 retains these and changes reported epoch loss aggregation to sample-weighted batch objectives, with legacy means explicitly preserved. Compare training accuracy curves only
 when aggregation semantics match.
 
 ## Controlled multiclass experiment
@@ -803,3 +825,20 @@ a significance test). Use --no-plots for numerical output only.
 The analysis does not read test metrics or run training. Ties, output
 silence, gradient flow and loss decomposition cannot be established from
 the saved accuracy and total loss histories alone.
+
+
+### Research branch D26/D30/D31 artifact semantics (accepted)
+
+See [the final P3 monitoring protocol](docs/rsnn_performance_p3_monitoring_protocol.md). `best_model_connectivity_*.npz` distinguishes master, unmasked quantized, physically active and mask arrays; deployment must use active matrices plus masks, not the historical `best_model_weights_*.npz` codebook export. New trace schema v2 stores same-forward scores/predictions and explicitly distinguishes readout probabilities from emitted spikes. Trace evaluation has a distinct realization ID from summary metrics. E-prop readout cannot be exported as circuit spikes. Epoch training losses are sample-size-weighted batch objectives, not a change to the optimized loss; legacy unweighted means retained. Validation evidence stays under `results/rsnn_performance/p3/monitoring/`.
+
+
+### RSNN dynamics and optional autapses (D32/D33)
+
+Recurrent self-connections are disabled by default. To enable trainable, one-timestep-delayed autapses, pass `--allow-autapses` to either training entrypoint; `--no-allow-autapses` explicitly restores the default. The opt-in local e-prop variant includes the effective recurrent diagonal in the eligibility Jacobian, and therefore uses receiver-specific traces even where the original factorization was applicable. Checkpoint and connectivity schema v2 record topology; v1 denotes disabled autapses. D32 was accepted after 275 dedicated and 1,636 full regression tests; default-off matched comparisons were exact. Real-data learning benefits and hardware equivalence are not certified.
+
+The existing LIF operation ordering is retained: leak the previous post-reset membrane, add the current-step synaptic contribution, clamp if configured, threshold with refractory gating, and reset. The recorded membrane is pre-reset. Continuous-time leakage and current integration are simultaneous; the discrete recurrence follows our weighted spike-contribution convention. No new leak-order option is introduced. See [RSNN model conventions](docs/rsnn_model_conventions.md) for derivations, biological motivation, references, limitations and the validation command.
+
+
+## Formal cumulative P5 closure — 2026-12-17
+
+User accepted the cumulative assessment with all documented caveats. [Evidence register](docs/rsnn_performance_p5_closure.md) and [post-P5 review](docs/rsnn_post_p5_work_packages.md). 144 executions, 264 updates, 72 exact matched pairs, 1935 verified regression records; scoped CUDA BPTT and two-copy CUDA e-prop memory improvements. No additional experiments or P6 implementation; R1 and P5 pins unchanged. Historical status descriptions above are retained as chronological records.

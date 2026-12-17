@@ -19,6 +19,7 @@ def test_master_motion_without_forward_motion_then_crossing():
     net = layers()
     monitor = WeightTelemetry(net, 3)
     initial = monitor.measure(net)
+    assert initial.pop("weight_recurrent_active_eligible_entries") == 2
     assert all(v == 0 for v in initial.values())
     with torch.no_grad():
         net[0].ff_weights[0,0] += .02

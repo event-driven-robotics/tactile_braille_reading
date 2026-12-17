@@ -11,6 +11,8 @@ The most important result for code review is:
 
 This note covers the supervised LIF case used by ReckOn and by this repository. Bellec's ALIF and reinforcement-learning extensions are summarized only where they clarify the LIF derivation.
 
+**Version note (N1, 2026-12-17):** the equations and pseudocode below retain paper notation. The repository-specific checklist in §5 describes the earlier code as reviewed, not the current Python signature. For the actual N1 identifiers and axes see the [code naming reference](rsnn_code_naming_reference.md). The accepted [model conventions](rsnn_model_conventions.md) supersede earlier implementation restrictions concerning clamp, noisy thresholds and autapses.
+
 ## 1. Notation and conventions
 
 Indices:
@@ -522,7 +524,7 @@ Correspondingly, this repository's `frenkel` branch uses `beta_mem_rec`; the
 inactive independent `tau_trace` and `tau_trace_out` CLI parameters have been
 removed. The output trace uses the readout decay $\kappa$ through `beta_mem`.
 
-## 5. Counter-check checklist for this repository
+## 5. Counter-check checklist for this repository (historical review)
 
 The current implementation lives primarily in `utils/train_snn.py::grads_batch`, with forward timing/reset behavior in `utils/neuron_models.py`.
 
@@ -648,3 +650,12 @@ Inject a single recurrent spike at time $t$, perturb one recurrent weight, and v
 - Bellec's ALIF eligibility is two-dimensional and includes threshold-adaptation dynamics. It must not be reduced to the LIF equations above if ALIF neurons are introduced.
 - Bellec's exact mathematical factorization does not make the online learning signal exact. For spiking neurons, “exact eligibility” is additionally conditional on the substituted pseudo-derivative and does not mean an exact classical derivative of the Heaviside forward model. The eligibility trace and learning-signal approximation should be tested separately.
 - Frenkel's paper is a short hardware paper. Figure 29.4.3 is the primary source for the modified equations, and it does not specify every software-level detail (notably the analytic STE shape and all time-index conventions).
+
+## P3 mathematical correction candidate (2026-12-15)
+
+The preceding descriptions document the historical implementation and paper crosswalk. The current research candidate supersedes the missing clamp Jacobian and nominal-only noisy surrogate: see [approved D12–D17/D23 correction protocol](rsnn_performance_p3_eprop_protocol.md) for formulas, supported combinations and acceptance criteria. Clamp gates the entire local recurrence, including direct input. Noisy surrogate uses the realized center and nominal positive width/amplitude. Factorized presynaptic traces only with soft reset and no configured clamp; Bellec also retains synapse-indexed filtered eligibility. Frenkel extended reset/clamp-aware mode is not hardware-equivalent ReckOn. No graph during production manual training, frozen matrix gradients skipped, full histories precede any late supervision window. Independent validation pending, no R1. Historical paper evidence retained.
+
+
+## N1 implementation crosswalk — 2026-12-17
+
+The paper symbols have not changed. In current `grads_batch`, the historical `pre`, `filtered`, `bar_z`, `z_prev`, `err`, `learning` and `post` locals are `state_derivative_traces`, `filtered_eligibility_traces`, `filtered_hidden_spikes`, `previous_hidden_spikes`, `class_error`, `hidden_learning_signal` and `surrogate_weighted_learning_signal`, respectively. Bellec allocates the filtered eligibility for trainable hidden families; Frenkel does not. Both can retain a filtered hidden-spike trace for readout gradients. Factorized local state derivatives require soft reset, no configured clamp and no autapses; otherwise the local Jacobian is receiver-specific. The current readout feedback uses `readout_math_weights`, while gradients are accumulated into `gradient_targets`. See the [complete signature and mapping](rsnn_code_naming_reference.md), including the approved E27/E28 breaking keyword migration. The old code excerpts and paper derivations above remain historical; the N1 exact replay passed and was accepted on 2026-12-17 (see [closure](rsnn_n1_closure.md)).

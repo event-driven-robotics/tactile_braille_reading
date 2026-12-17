@@ -5,7 +5,7 @@ Inspect and validate artifacts from a single Braille RSNN experiment run.
 This script loads experiment outputs (metrics/spikes), model checkpoints, and
 weight snapshots, then provides:
 - normalized in-memory access to saved `.npz` results,
-- optional model deserialization with local `utils.*` safety for unpickling,
+- restricted versioned model checkpoint inspection,
 - initial vs final weight change statistics,
 - histogram visualizations of weight distributions,
 - lightweight structural health checks for key arrays/metadata.
@@ -16,9 +16,7 @@ the script directly.
 """
 
 import numpy as np
-import torch
 from typing import Any, Dict, List
-import importlib
 import sys
 from pathlib import Path
 import matplotlib.pyplot as plt
@@ -28,30 +26,6 @@ PROJECT_ROOT: Path = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-
-def _ensure_local_utils_for_unpickling() -> None:
-    """Ensure `torch.load` resolves `utils.*` modules from this workspace.
-
-    Returns
-    -------
-    None
-
-    Notes
-    -----
-    Serialized PyTorch objects can embed module paths (e.g. `utils.neuron_models`).
-    If another project previously imported a different `utils` package into the same
-    Python session, unpickling may resolve the wrong module. This helper clears those
-    stale entries and re-imports the local project module explicitly.
-    """
-    # If a different project already loaded `utils`, remove it so importlib re-resolves.
-    existing_utils = sys.modules.get("utils")
-    if existing_utils is not None:
-        module_file = getattr(existing_utils, "__file__", "") or ""
-        if str(PROJECT_ROOT) not in module_file:
-            for module_name in [name for name in list(sys.modules.keys()) if name == "utils" or name.startswith("utils.")]:
-                del sys.modules[module_name]
-
-    importlib.import_module("utils.neuron_models")
 
 experiment_id = "20260115_0833_exploration/20260303_120143"
 
@@ -116,23 +90,12 @@ def load_experiment_npz(npz_path: str) -> Dict[str, Any]:
     return unpacked
 
 
-def load_model_pt(model_pt_path: str, map_location: str = "cpu") -> List[Any]:
-    """Load a serialized model checkpoint containing layer objects.
-
-    Parameters
-    ----------
-    model_pt_path : str
-        Path to the `.pt` model file.
-    map_location : str, optional
-        Device remapping argument passed to `torch.load` (default: `"cpu"`).
-
-    Returns
-    -------
-    List[Any]
-        Deserialized list of model layers/objects stored in the checkpoint.
-    """
-    _ensure_local_utils_for_unpickling()
-    return torch.load(model_pt_path, map_location=map_location)
+def load_model_pt(model_pt_path: str, map_location: str = "cpu"):
+    """Inspect verified master weights and metadata, not executable layer objects."""
+    from utils.rsnn_checkpoint import load_model_checkpoint
+    if str(map_location) != "cpu":
+        raise ValueError("Checkpoint inspection is CPU-only")
+    return load_model_checkpoint(model_pt_path)
 
 
 def load_weights_npz(weights_npz_path: str) -> Dict[str, np.ndarray]:
@@ -148,7 +111,7 @@ def load_weights_npz(weights_npz_path: str) -> Dict[str, np.ndarray]:
     Dict[str, np.ndarray]
         Mapping from weight name to numpy array.
     """
-    with np.load(weights_npz_path, allow_pickle=True) as data:
+    with np.load(weights_npz_path, allow_pickle=False) as data:
         return {key: data[key] for key in data.files}
 
 
@@ -399,114 +362,57 @@ def run_health_checks(experiment: Dict[str, Any]) -> List[str]:
 
     return warnings
 
+def load_selected_trace(trace_path, checkpoint, split="test"):
+    """Read the selected model's separate, aligned diagnostic realization."""
+    from utils.rsnn_trace import load_trace_archive
+    metadata, arrays = load_trace_archive(trace_path, split)
+    for key in ("repetition", "split_fingerprint"):
+        if metadata[key] != checkpoint.metadata[key]:
+            raise ValueError(f"Trace/checkpoint mismatch: {key}")
+    for key in ("dataset_identifier", "preprocessing_identifier"):
+        if metadata[key] != checkpoint.metadata["config"][key]:
+            raise ValueError(f"Trace/checkpoint mismatch: {key}")
+    if metadata.get("allow_autapses", False) != checkpoint.metadata["config"].get("allow_autapses", False):
+        raise ValueError("Trace/checkpoint topology mismatch")
+    if metadata["master_sha256"] != checkpoint.metadata["weight_sha256"]:
+        raise ValueError("Trace/checkpoint master checksum mismatch")
+    return metadata, arrays
+
+
 if __name__ == "__main__":
-    npz_path: str = f"{data_path}/{data_file_name}"
-    model_pt_path: str = f"{model_path}/{model_file_name}"
-    initial_weights_path: str = f"{model_path}/{initial_weights_file_name}"
-    best_model_weights_path: str = f"{model_path}/{best_model_weights_file_name}"
-    legacy_final_weights_path: str = f"{model_path}/{best_model_weights_file_name.replace('best_model_weights_', 'final_weights_')}"
-    histogram_output_dir: str = f"./figures/{experiment_id}/weight_analysis"
+    from utils.rsnn_connectivity import load_active_connectivity
 
-    experiment: Dict[str, Any] = load_experiment_npz(npz_path)
-    model_layers: List[Any] = load_model_pt(model_pt_path, map_location="cpu")
-    initial_weights: Dict[str, np.ndarray] = load_weights_npz(initial_weights_path)
-    if Path(best_model_weights_path).exists():
-        selected_best_weights_path = best_model_weights_path
-    elif Path(legacy_final_weights_path).exists():
-        selected_best_weights_path = legacy_final_weights_path
-        print(f"Using legacy weights filename: {legacy_final_weights_path}")
+    experiment = load_experiment_npz(f"{data_path}/{data_file_name}")
+    checkpoint = load_model_pt(f"{model_path}/{model_file_name}")
+    initial = load_weights_npz(f"{model_path}/{initial_weights_file_name}")
+    final = {k: v.numpy().copy() for k,v in checkpoint.weights.items()}
+    suffix = Path(model_file_name).stem.removeprefix("best_model_")
+    connectivity_file = Path(model_path)/f"best_model_connectivity_{suffix}.npz"
+    active, masks, connectivity_meta = load_active_connectivity(connectivity_file)
+    if connectivity_meta.get("allow_autapses", False) != checkpoint.metadata["config"].get("allow_autapses", False):
+        raise ValueError("Connectivity/checkpoint topology mismatch")
+    if connectivity_meta["master_sha256"] != checkpoint.metadata["weight_sha256"]:
+        raise ValueError("Connectivity/checkpoint master checksum mismatch")
+    print("Selected repetition:", checkpoint.metadata["repetition"])
+    print("Per-repetition summary metric:", experiment.get("test_accuracy"))
+    trace_path = Path(data_path)/f"best_model_traces_{suffix}.npz"
+    if trace_path.exists():
+        trace_meta, traces = load_selected_trace(trace_path, checkpoint)
+        record = trace_meta["traces"]["test"]
+        key = "spk_rec_readout" if record["readout_kind"]=="spikes" else "prob_rec_readout"
+        print("Independent diagnostic realization:", record["realization_id"], record["purpose"])
+        print("Trace accuracy (expected/discrete):",record["accuracy_expected"],record["accuracy_discrete"])
+        print("Hidden emitted spikes:",traces["spk_rec_hidden"].shape)
+        print("Readout",record["readout_kind"]+":",traces[key].shape)
     else:
-        raise FileNotFoundError(
-            "Neither best_model_weights nor legacy final_weights file found in model path."
-        )
-
-    final_weights: Dict[str, np.ndarray] = load_weights_npz(selected_best_weights_path)
-    weight_change_summary: Dict[str, Dict[str, Any]] = summarize_weight_changes(initial_weights, final_weights)
-    histogram_files: List[str] = plot_weight_histograms(
-        initial_weights=initial_weights,
-        final_weights=final_weights,
-        output_dir=histogram_output_dir,
-        bins=60,
-    )
-
-    print("Available keys:", list(experiment.keys()))
-
-    expected_keys = {
-        "acc_train", "acc_test", "loss_train", "val_acc", "trues", "preds",
-        "repetition", "nb_hidden", "nb_epochs", "learning_rate", "batch_size",
-        "letters", "eprop", "run_id", "network_input", "network_input_labels",
-        "spk_rec_hidden", "spk_rec_readout"
-    }
-    missing_expected: set[str] = expected_keys - set(experiment.keys())
-    unexpected_keys: set[str] = set(experiment.keys()) - expected_keys
-
-    if missing_expected:
-        print("Missing expected keys:", sorted(missing_expected))
-    if unexpected_keys:
-        print("Additional keys in file:", sorted(unexpected_keys))
-    if not missing_expected and not unexpected_keys:
-        print("Key coverage check: all expected keys are present.")
-
-    # Optional: assign to variables in one line
-    acc_train: np.ndarray = experiment["acc_train"]
-    acc_test: np.ndarray = experiment["acc_test"]
-    loss_train: np.ndarray = experiment["loss_train"]
-    val_acc: float = experiment["val_acc"]
-    trues: np.ndarray = experiment["trues"]
-    preds: np.ndarray = experiment["preds"]
-
-    repetition: int = experiment["repetition"]
-    nb_hidden: int = experiment["nb_hidden"]
-    nb_epochs: int = experiment["nb_epochs"]
-    learning_rate: float = experiment["learning_rate"]
-    batch_size: int = experiment["batch_size"]
-    letters: str = experiment["letters"]
-    eprop: bool = experiment["eprop"]
-    run_id: str = experiment["run_id"]
-
-    network_input: np.ndarray = experiment["network_input"]
-    network_input_labels: np.ndarray = experiment["network_input_labels"]
-    spk_rec_hidden: np.ndarray = experiment["spk_rec_hidden"]
-    spk_rec_readout: np.ndarray = experiment["spk_rec_readout"]
-
-    accessed_keys = {
-        "acc_train", "acc_test", "loss_train", "val_acc", "trues", "preds",
-        "repetition", "nb_hidden", "nb_epochs", "learning_rate", "batch_size",
-        "letters", "eprop", "run_id", "network_input", "network_input_labels",
-        "spk_rec_hidden", "spk_rec_readout"
-    }
-    not_accessed: set[str] = set(experiment.keys()) - accessed_keys
-    if not_accessed:
-        print("Keys available but not assigned to variables:", sorted(not_accessed))
-    else:
-        print("Access check: all available keys are assigned to variables.")
-
-    health_warnings: List[str] = run_health_checks(experiment)
-    if health_warnings:
-        print("Health checks: warnings found")
-        for warning in health_warnings:
-            print(f"  - {warning}")
-    else:
-        print("Health checks: all passed.")
-
-    print(f"run_id={run_id}, val_acc={val_acc:.4f}, eprop={eprop}")
-    print(f"input shape={network_input.shape}, hidden spikes shape={spk_rec_hidden.shape}, readout spikes shape={spk_rec_readout.shape}")
-    print(f"Loaded model layers: {len(model_layers)}")
-    print(f"Initial weight keys: {sorted(initial_weights.keys())}")
-    print(f"Final weight keys: {sorted(final_weights.keys())}")
-    print(f"Saved weight histograms to: {histogram_output_dir}")
-    for hist_file in histogram_files:
-        print(f"  - {hist_file}")
-
-    print("\nWeight distribution summary (initial -> final, with delta):")
-    for key in sorted(weight_change_summary.keys()):
-        stats = weight_change_summary[key]
-        if stats["shape_mismatch"]:
-            print(f"- {key}: shape mismatch, cannot compute delta")
-            print(f"    initial shape={stats['initial']['shape']}, final shape={stats['final']['shape']}")
-            continue
-
-        print(f"- {key}:")
-        print(f"    initial mean/std = {stats['initial']['mean']:.6f} / {stats['initial']['std']:.6f}")
-        print(f"    final   mean/std = {stats['final']['mean']:.6f} / {stats['final']['std']:.6f}")
-        print(f"    delta   abs_mean = {stats['delta']['abs_mean']:.6f}, l2_norm = {stats['delta']['l2_norm']:.6f}")
+        print("No selected-model trace archive requested or available.")
+    for warning in run_health_checks(experiment):
+        print("Warning:",warning)
+    # Compare like with like: initial master -> selected master, not master -> Q.
+    for key,stats in summarize_weight_changes(initial,final).items():
+        print(key,"master change:",stats.get("delta"))
+        print(key,"active entries:",int(masks[key].sum()),"of",masks[key].size)
+    folder = f"./figures/{experiment_id}/weight_analysis"
+    for path in plot_weight_histograms(initial_weights=initial, final_weights=final,
+                                       output_dir=folder, bins=60):
+        print(path)

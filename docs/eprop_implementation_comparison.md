@@ -1,8 +1,10 @@
 # E-prop implementation audit: repository versus Bellec and Frenkel
 
+**Version note (N1, 2026-12-17):** this is a historical code-to-paper audit; its original findings, source descriptions and equation symbols are retained. The current implementation includes the accepted P3 corrections, optional autapses and accepted P5 optimizations. See the [current code naming reference](rsnn_code_naming_reference.md) and [model conventions](rsnn_model_conventions.md) for the current interface and scientific contract, and the N1 update at the end of this document.
+
 ## 1. Purpose and scope
 
-This document compares the repository's current supervised LIF e-prop implementation with:
+This document compares the supervised LIF e-prop implementation at the time of this audit with:
 
 1. G. Bellec et al., *A solution to the learning dilemma for recurrent networks of spiking neurons* (2020), available in [`Bellec et al. - A solution to the learning dilemma for recurrent networks of spiking neurons.pdf`](Bellec%20et%20al.%20-%20A%20solution%20to%20the%20learning%20dilemma%20for%20recurrent%20networks%20of%20spiking%20neurons.pdf); and
 2. C. Frenkel and G. Indiveri, *ReckOn: A 28nm Sub-mm² Task-Agnostic Spiking Recurrent Neural Network Processor Enabling On-Chip Learning over Second-Long Timescales* (2022), available in [`Frenkel, Indiveri - 2022 - ReckOn...pdf`](Frenkel%2C%20Indiveri%20-%202022%20-%20ReckOn%20A%2028nm%20Sub-mm2%20Task-Agnostic%20Spiking%20Recurrent%20Neural%20Network%20Processor%20Enabling%20On-Chip%20Learning%20over.pdf).
@@ -414,3 +416,14 @@ The appropriate near-term validation claim is:
 > factorizations for its supported one-state exponential LIF model. Remaining
 > differences concern optional model features and the software-versus-hardware
 > training schedule, not the repaired core timing/reset/refractory recursions.
+
+
+## 9. Current N1 terminology and superseding implementation decisions
+
+- The clamp and realized-threshold issues identified in §6.3 were corrected and accepted under [D12–D17/D23](rsnn_performance_p3_eprop_protocol.md) and the [P3 closure](rsnn_performance_p3_closure.md). The clamp gates the entire local recurrence and the noisy surrogate uses the realized center; nominal threshold sets normalization.
+- Optional delayed autapses supersede the unconditional diagonal restriction in §6.1 and the historical validation matrix. With autapses off, the diagonal remains structurally masked and its manual gradient zeroed; enabled self-feedback uses the pre-mask mathematical diagonal and previous surrogate. See [D32/D33](rsnn_model_conventions.md). The shared factorization is restricted to soft reset without clamp or autapses.
+- The current forward histories are `hidden_pre_reset_membrane_history`, `hidden_spike_history` and `readout_membrane_history`, with `readout_activity` representing BPTT emitted spikes or e-prop probabilities. Native manual training passes `same_forward_expanded_inputs` and the same-forward mathematical weight proxies to `grads_batch` via the accepted P5e handoffs.
+- The current e-prop implementation uses `state_derivative_traces`, `filtered_eligibility_traces` (Bellec only), `filtered_hidden_spikes` (readout), `class_error`, `hidden_learning_signal` and `surrogate_weighted_learning_signal` (Frenkel). Mathematical symbols in this audit are not Python keyword arguments. The nine renamed arguments and their shapes are listed in the [N1 code naming reference](rsnn_code_naming_reference.md); old keywords have no aliases.
+- The eager implementation still materializes time histories and accumulates gradients before one Adamax step per batch. [Streaming e-prop](rsnn_streaming_eprop_research.md) remains a separate research proposal, not an implemented learning-policy change.
+
+N1 naming changes passed static verification, 36 exact P5/N1 scientific capture pairs and the full 1,935-test regression, and were accepted on 2026-12-17 ([closure](rsnn_n1_closure.md)). No historical validation result or paper-equivalence claim is upgraded by this update.

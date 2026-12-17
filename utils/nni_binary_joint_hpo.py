@@ -45,6 +45,9 @@ def parse_launch(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--encoded-data", type=Path,
                    default=ROOT / "data/100Hz/mechanoreceptor_encoded.pkl")
+    p.add_argument("--source-channel-base", type=int, choices=[0, 1])
+    p.add_argument("--source-schema-provenance",
+                   help="Verified declaration for an unversioned, non-audited encoded file.")
     p.add_argument("--pair-seed", type=int, default=42)
     p.add_argument("--split-seed", type=int, default=42)
     p.add_argument("--training-seeds", type=int, nargs=3, default=[42, 43, 44])
@@ -62,6 +65,8 @@ def parse_launch(argv=None):
     p.add_argument("--control", choices=["zero-l1", "zero-l2", "zero-both"],
                    help="Separate control experiment; not part of the primary 1000 trials.")
     a = p.parse_args(argv)
+    if (a.source_channel_base is not None) != bool(a.source_schema_provenance and a.source_schema_provenance.strip()):
+        p.error("Supply both source-channel-base and source-schema-provenance, or neither.")
     if a.quick:
         a.epochs, a.max_trials, a.startup_trials = 2, 2, 2
         a.concurrency = min(a.concurrency, 2)
@@ -93,7 +98,7 @@ def build_manifest(a, group):
     pairs = select_pairs(a.pair_seed)
     manifest_path = ROOT / "results" / group / "manifest.json"
     return {
-        "schema_version": 1, "group": group,
+        "schema_version": 2, "group": group,
         "encoded_data": str(a.encoded_data.expanduser().resolve()),
         "repo_root": str(ROOT), "pair_seed": a.pair_seed,
         "split_seed": a.split_seed, "pairs": pairs, "training_seeds": a.training_seeds,
@@ -103,7 +108,12 @@ def build_manifest(a, group):
             "eprop": False, "random_tie_breaking": True, "encoding_type": "mechanoreceptor",
             "validation": True, "early_stop_epochs": 0, "train_eval_interval": 0,
             "evaluation_metric": "expected_accuracy", "save_artifacts_for": "none",
-            "cuda": not a.cpu,
+            "cuda": not a.cpu, "dtype": "float32", "allow_autapses": False,
+            "threshold_noise_std": 0.0, "evaluation_noise": "configured",
+            "synapse": False, "soft_reset": False, "nb_input_copies": 1,
+            "selected_channels": list(range(12)), "time_bin_size": 1,
+            "source_channel_base": a.source_channel_base,
+            "source_schema_provenance": a.source_schema_provenance,
         },
         "objective": "mean_best_validation_expected_accuracy",
         "control": a.control, "quick": a.quick,
@@ -115,8 +125,9 @@ def build_manifest(a, group):
         "trial_gpu_number": 0 if a.cpu else 1,
         "gpu_indices": [] if a.cpu else a.gpu_indices,
         "max_trial_number_per_gpu": a.trials_per_gpu, "port": a.port,
-        "trial_command": shlex.join([sys.executable, "-m", "utils.nni_binary_joint_hpo",
-                                     "trial", "--manifest", str(manifest_path)]),
+        "trial_command": "cd " + shlex.quote(str(ROOT)) + " && exec " + shlex.join(
+            [sys.executable, "-m", "utils.nni_binary_joint_hpo",
+             "trial", "--manifest", str(manifest_path)]),
     }
 
 
@@ -148,6 +159,37 @@ def aggregate(rows):
     return {"default": mean(scores), "validation_accuracy": mean(scores),
             "validation_std": pstdev(scores), "validation_min": min(scores),
             **{f"pair_{i}_validation_accuracy": x for i, x in enumerate(scores, 1)}}
+
+
+def check_pair_provenance(rep, data, manifest, pair, seed, sampled):
+    """Check realized v5 scientific identity; do not trust pre-load settings."""
+    expected = {
+        "metrics_schema_version": 5, "class_labels": pair,
+        "evaluation_metric": "expected_accuracy", "repetition_seed": seed,
+        "split_seed": manifest["split_seed"], "dtype": "float32",
+        "allow_autapses": False, "reg_spikes_coefficient": sampled["reg_spikes"],
+        "reg_neurons_coefficient": sampled["reg_neurons"],
+    }
+    for key, value in expected.items():
+        if rep.get(key) != value:
+            raise RuntimeError(f"Realized pair metadata mismatch: {key}")
+    for key in ("dataset_identifier", "preprocessing_identifier", "split_fingerprint"):
+        if not rep.get(key) or rep[key] != data.get(key):
+            raise RuntimeError(f"Missing or inconsistent pair provenance: {key}")
+    if data["dataset_identifier"] != "sha256:" + manifest["data_sha256"]:
+        raise RuntimeError("Dataset changed since campaign launch.")
+    if data["split_seed"] != manifest["split_seed"]:
+        raise RuntimeError("Unexpected realized split seed.")
+    if data["preprocessing"]["class_map"] != [
+        {"class_id": i, "letter": letter} for i, letter in enumerate(pair)
+    ]:
+        raise RuntimeError("Unexpected class mapping.")
+    if data["preprocessing"]["channel_base"] != 0:
+        raise RuntimeError("Expected canonical zero-based physical mapping.")
+    if manifest.get("git_commit") and rep.get("repository_commit") != manifest["git_commit"]:
+        raise RuntimeError("Training source does not match launch commit.")
+    return {key: data[key] for key in
+            ("dataset_identifier", "preprocessing_identifier", "split_fingerprint")}
 
 
 def run_trial(manifest, sampled, trial_id, train=None, report=None):
@@ -183,6 +225,9 @@ def run_trial(manifest, sampled, trial_id, train=None, report=None):
         reps = summary["repetitions"]
         if len(reps) != 1 or reps[0]["epochs_completed"] != overrides["epochs"]:
             raise RuntimeError(f"Incomplete training for pair {i}.")
+        rep = reps[0]
+        data = json.loads((summary_path.parent / "data_manifest_rep_0.json").read_text())
+        provenance = check_pair_provenance(rep, data, manifest, pair, seed, sampled)
         score = float(metrics["default"])
         if not math.isfinite(score) or not 0 <= score <= 1:
             raise ValueError("Invalid pair score.")
@@ -190,7 +235,7 @@ def run_trial(manifest, sampled, trial_id, train=None, report=None):
             raise RuntimeError("Pair score disagrees with training summary.")
         rows.append({"pair": pair, "seed": seed, "pair_trial_id": pair_id,
                      "validation_accuracy": score, "epochs_completed": reps[0]["epochs_completed"],
-                     "best_epoch": reps[0]["best_epoch"]})
+                     "best_epoch": reps[0]["best_epoch"], **provenance})
         if report is not None:
             report({"default": mean(row["validation_accuracy"] for row in rows),
                     "completed_pairs": i})
@@ -198,6 +243,7 @@ def run_trial(manifest, sampled, trial_id, train=None, report=None):
     write_json(trial_dir / "joint_summary.json", {
         "trial_id": trial_id, "sampled_parameters": sampled, "pairs": rows,
         "objective": objective, "objective_name": manifest["objective"],
+        "metrics_schema_version": 5, "git_commit": manifest.get("git_commit"),
     })
     return objective
 
@@ -215,6 +261,8 @@ def launch(argv):
     data = Path(manifest["encoded_data"])
     if not data.is_file():
         raise FileNotFoundError(data)
+    # Reject historical L0 checkouts for both smoke and primary experiments.
+    git("merge-base", "--is-ancestor", "80acfc536fa244bc55b7c9d8ea479c14c7073577", "HEAD")
     if not a.cpu and "CUDA_VISIBLE_DEVICES" in os.environ:
         raise RuntimeError("Unset CUDA_VISIBLE_DEVICES before local NNI scheduling; use --gpu-indices.")
     import nni
@@ -256,6 +304,8 @@ def trial(argv):
         raise RuntimeError("Expected exactly one GPU visible to NNI trial.")
     if git("rev-parse", "HEAD") != manifest["git_commit"] or git("status", "--porcelain", "--untracked-files=no"):
         raise RuntimeError("Tracked source changed after HPO launch.")
+    if Path(manifest["repo_root"]).resolve() != ROOT:
+        raise RuntimeError("Trial imported source from an unexpected checkout.")
     result = run_trial(manifest, nni.get_next_parameter(), nni.get_trial_id(),
                        report=nni.report_intermediate_result)
     nni.report_final_result(result)

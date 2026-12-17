@@ -72,7 +72,16 @@ from torch.utils.data import TensorDataset
 # Add parent directory to path to import from utils
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from utils.data_loader import load_and_extract
+from utils.data_loader import load_and_extract, write_data_manifest
+from utils.rsnn_checkpoint import (capture_model, save_model_checkpoint, load_model_checkpoint,
+                                   require_compatible, restore_model, save_weight_export,
+                                   source_split_seed, write_import_manifest, save_json_record,
+                                   require_source_success)
+from utils.rsnn_integrity import POLICY as INTEGRITY_POLICY, require_precision, record_failure
+from utils.rsnn_connectivity import save_connectivity
+from utils.rsnn_checkpoint import _atomic_publish
+from copy import deepcopy
+from utils.rsnn_rng import VERSION as RNG_VERSION, run_seed, begin_repetition, evaluation_params, write_rng_manifest
 from utils.neuron_models import configure_weight_quantization, normalize_quantization_bits
 from utils.run_ids import create_run_directories
 from utils.research_provenance import capture_runtime_provenance, utc_now, write_repetition_timing
@@ -83,7 +92,7 @@ from utils.train_snn import (
     load_weights_from_model,
 )
 from utils.validate_snn import (compute_classification_accuracy,
-                                get_network_activity, plot_confusion_matrix,
+                                capture_classification, plot_confusion_matrix,
                                 plot_network_activity,
                                 plot_training_performance,
                                 plot_training_performance_repetitive_runs)
@@ -184,6 +193,16 @@ def parse_arguments(argv=None):
                              'If training accuracy stays below this adaptive threshold for the first '
                              'early_stop_epochs, training is stopped. (default: 5.0)')
 
+    # Versioned data import. Historical row formats need explicit provenance.
+    parser.add_argument('--encoded-data-path', dest='encoded_file', default=None,
+                        help='Explicit trusted encoded pickle path')
+    parser.add_argument('--source-channel-base', '--source_channel_base', type=int, choices=[0, 1], default=None,
+                        help='Declared physical ID base for an unversioned row-format import')
+    parser.add_argument('--source-schema-provenance', '--source_schema_provenance', default=None,
+                        help='Source producer/version evidence for an unversioned row-format import')
+    parser.add_argument('--split-seed', '--split_seed', type=int, default=None,
+                        help='Independent stratified split seed; set explicitly for reproducibility')
+
     # Network architecture
     parser.add_argument('--selected_channels', type=int, nargs='+', default=list(range(12)),
                         help='List of selected input channels (taxels)')
@@ -203,10 +222,17 @@ def parse_arguments(argv=None):
                         help='Refractory period in milliseconds (converted to timesteps using time_bin_size)')
     parser.add_argument('--ref_per_timesteps', type=int, default=None,
                         help='[Deprecated] Refractory period in timesteps. If set, it overrides --ref_per_ms.')
+    parser.add_argument('--eprop-delayed-output', '--delayed-output', '--delayed_output',
+                        dest='eprop_delayed_output', type=int, default=None,
+                        help='Final supervised simulation timesteps for e-prop (None/0: full trial)')
     parser.add_argument('--lower_bound', type=_str2float_or_none, default=None,
                         help='Lower bound for membrane potential (set to None to disable clamping; default: None)')
     parser.add_argument('--threshold_noise_std', type=float, default=0.0,
-                        help='Standard deviation of the random fluctuation added to the spiking threshold of all neurons at each simulation step, mimicking hardware clock-driven noise (set to 0 to disable).')
+                        help='Gaussian threshold noise std as a percentage of nominal threshold (0 disables noise).')
+    parser.add_argument('--evaluation-noise', '--evaluation_noise', choices=['configured', 'disabled'],
+                        default='configured', help='Use configured noise by default; explicitly disable for nominal-threshold evaluation')
+    parser.add_argument('--evaluation-seed', '--evaluation_seed', type=int, default=None,
+                        help='Optional master seed for purpose-specific evaluation replay')
 
     # Weight parameters
     parser.add_argument('--fwd_weight_scale', type=float, default=1.0,
@@ -215,6 +241,8 @@ def parse_arguments(argv=None):
                         help='Recurrent weight scale factor')
     parser.add_argument('--train_rec_ff', type=_str2bool, default=True,
                         help='Whether recurrent layer input weights are trainable')
+    parser.add_argument('--allow-autapses', action=argparse.BooleanOptionalAction, default=False,
+                        help='Allow trainable recurrent self-connections (default: disabled)')
     parser.add_argument('--train_rec_rec', type=_str2bool, default=True,
                         help='Whether recurrent layer recurrent weights are trainable')
     parser.add_argument('--train_out_ff', type=_str2bool, default=True,
@@ -271,15 +299,15 @@ def parse_arguments(argv=None):
                         help='Accuracy used for evaluation and validation checkpoint selection')
     parser.add_argument('--random_tie_breaking', action='store_true', default=False,
                         help='Use random tie breaking for predictions')
-    parser.add_argument('--dtype', type=str, default='float64',
-                        choices=['float16', 'float32', 'float64'],
+    parser.add_argument('--dtype', type=str, default='float32',
+                        choices=['float32', 'float64'],
                         help='Torch data type for computations')
     parser.add_argument('--log_level', type=str, default='INFO',
                         choices=['DEBUG', 'INFO', 'WARNING', 'ERROR'],
                         help='Logging level (overridden by --debug flag): DEBUG for diagnostics, INFO normal, WARNING/ERROR for minimal output')
     parser.add_argument('--resume-run-id', '--resume-training', '--resume_training',
                         dest='resume_run_id', type=str, default='',
-                        help='Run ID to resume from (loads checkpoints from models/ and parameters from results/). '
+                        help='Run ID for selected-model inference or warm-start training (fresh optimizer/RNG, not exact continuation). '
                         'When resuming, explicitly provided CLI arguments automatically override '
                         'loaded experiment parameters; aliases: --resume-training, --resume_training')
     parser.add_argument('--resume-model-name', type=str, default='',
@@ -336,7 +364,10 @@ def _resolve_resume_paths(resume_run_id, params):
     results_dir = Path(params["results_path"]) / resume_run_id
 
     if params.get("resume_model_name"):
-        resume_from = model_dir / params["resume_model_name"]
+        name = params["resume_model_name"]
+        if Path(name).name != name or Path(name).suffix != ".pt":
+            raise ValueError("Resume model must be a .pt filename inside the run folder")
+        resume_from = model_dir / name
         if not resume_from.is_file():
             raise FileNotFoundError(f"Resume model not found: {resume_from}")
     else:
@@ -344,11 +375,7 @@ def _resolve_resume_paths(resume_run_id, params):
         if len(candidates) == 0:
             raise FileNotFoundError(f"No best_model_*.pt found in {model_dir}")
         if len(candidates) > 1:
-            candidates = sorted(
-                candidates, key=lambda p: p.stat().st_mtime, reverse=True)
-            print(
-                f"Multiple best_model_*.pt files found in {model_dir}; "
-                f"using newest: {candidates[0].name}")
+            raise ValueError(f"Multiple selected models in {model_dir}; choose --resume-model-name explicitly")
 
         resume_from = candidates[0]
 
@@ -410,41 +437,8 @@ def _format_timestep_count(n_steps):
 
 
 def _prepare_layers_for_inference(resume_path, params):
-    """Load saved layers and align tensor/device settings for inference."""
-    layers = torch.load(resume_path, map_location=params['device'])
-
-    for layer in layers:
-        layer.device = params['device']
-        layer.dtype = params['dtype_torch']
-
-        # Backward compatibility for legacy serialized layers
-        if not hasattr(layer, 'spike_threshold'):
-            layer.spike_threshold = params.get('spike_threshold', 1.0)
-        if not hasattr(layer, 'gamma'):
-            layer.gamma = params.get('gamma', 15.0)
-        if not hasattr(layer, 'eprop'):
-            layer.eprop = params.get('eprop', False)
-        if not hasattr(layer, 'linear_decay'):
-            layer.linear_decay = params.get('linear_decay', False)
-        if not hasattr(layer, 'ref_per'):
-            layer.ref_per = params.get('ref_per_timesteps')
-        if not hasattr(layer, 'soft_reset'):
-            layer.soft_reset = params.get('soft_reset', False)
-
-        if hasattr(layer, 'ff_weights'):
-            layer.ff_weights = layer.ff_weights.to(
-                device=params['device'], dtype=params['dtype_torch'])
-        if hasattr(layer, 'rec_weights'):
-            layer.rec_weights = layer.rec_weights.to(
-                device=params['device'], dtype=params['dtype_torch'])
-        if layer.ref_per is not None and layer.ref_per > 0 and not hasattr(layer, 'ref_per_tensor'):
-            layer.ref_per_tensor = torch.zeros(
-                (params['batch_size'], layer.nb_neurons), device=params['device'], dtype=torch.int)
-        if hasattr(layer, 'ref_per_tensor') and layer.ref_per_tensor is not None:
-            layer.ref_per_tensor = layer.ref_per_tensor.to(
-                device=params['device'])
-
-    return layers
+    """Restore a validated versioned selected model, never a Python layer pickle."""
+    return restore_model(load_model_checkpoint(resume_path), params)
 
 
 class _ExcludeFileOnlyRecords(logging.Filter):
@@ -559,12 +553,13 @@ def _plot_neuron_debug_diagnostic(
 
     fig, axes = plt.subplots(4, 1, figsize=(11, 9), sharex=True)
 
-    axes[0].scatter(time_axis[spike_t], spike_ch + 1,
+    axes[0].scatter(time_axis[spike_t], selected_channels[spike_ch],
                     marker='|', s=18, c='k', linewidths=0.8)
     axes[0].set_ylabel('Input ID')
     axes[0].set_title(
         f'{layer_name} | rep {rep} | sample {sample_idx} | neuron {neuron_idx}')
-    axes[0].set_ylim(0.5, max(1.5, len(selected_channels) + 0.5))
+    axes[0].set_yticks(selected_channels)
+    axes[0].set_ylim(float(selected_channels.min()) - 0.5, float(selected_channels.max()) + 0.5)
 
     if params.get('synapse', False):
         axes[1].plot(time_axis, syn_current, color='tab:orange', linewidth=1.0)
@@ -778,6 +773,8 @@ if __name__ == '__main__':
         'float64': torch.float64
     }
     params['dtype_torch'] = dtype_map[params['dtype']]
+    require_precision(params, training=not params.get('inference_only', False))
+    params['numerical_integrity_policy'] = INTEGRITY_POLICY
     torch.set_default_dtype(params['dtype_torch'])
 
     ##############################################################################
@@ -871,8 +868,8 @@ if __name__ == '__main__':
     # Set random seeds for reproducible experiments
     if params["seed"] is not None:
         seed = int(params["seed"])
-        os.environ['PYTHONHASHSEED'] = str(seed)
-        np.random.seed(seed)
+        os.environ['PYTHONHASHSEED'] = str(seed % 2**32)
+        np.random.seed(seed % 2**32)
         torch.manual_seed(seed)
         if torch.cuda.is_available():
             torch.cuda.manual_seed(seed)
@@ -885,6 +882,8 @@ if __name__ == '__main__':
     capture_runtime_provenance(params)
     params['run_id'] = run_id
     # Save experiment parameters to JSON for reproducibility
+    params['rng_run_seed'] = run_seed(params)
+    params['rng_policy'] = RNG_VERSION
     params_to_save = params.copy()
     # Convert non-serializable objects to string representations
     params_to_save['device'] = str(params['device'])
@@ -895,11 +894,12 @@ if __name__ == '__main__':
 
     params_file = os.path.join(results_dir, 'experiment_parameters.json')
     try:
-        with open(params_file, 'w') as f:
-            json.dump(params_to_save, f, indent=4, sort_keys=True)
+        save_json_record(params_file, params_to_save)
         logger.info(f"Parameters saved to {params_file}")
     except Exception as e:
         logger.error(f"Failed to save parameters to {params_file}: {str(e)}")
+        record_failure(results_dir, 0, "persistence", e)
+        raise
 
     ##############################################################################
     # DATA FILE CONFIGURATION
@@ -907,13 +907,15 @@ if __name__ == '__main__':
 
     # Determine which data file to load based on encoding method
     file_dir_data = params['input_data_path']
-    if params["encoding_type"] == 'mechanoreceptor':
-        file_name = file_dir_data + 'mechanoreceptor_encoded.pkl'
+    if params.get('encoded_file') is not None:
+        file_name = str(Path(params['encoded_file']).expanduser())
+    elif params["encoding_type"] == 'mechanoreceptor':
+        file_name = os.path.join(file_dir_data, 'mechanoreceptor_encoded.pkl')
     else:
         # Use sigma-delta encoding with specified threshold
         file_type = 'data_braille_letters_100Hz_th'
         file_thr = str(params["threshold"])
-        file_name = file_dir_data + file_type + file_thr + '.pkl'
+        file_name = os.path.join(file_dir_data, file_type + file_thr + '.pkl')
 
     """
     Main training pipeline execution.
@@ -969,6 +971,8 @@ if __name__ == '__main__':
     best_selection_acc: float | None = None
     best_test_acc: float | None = None
     best_repetition: int | None = None
+    best_checkpoint = None
+    best_trace_params = None
     best_layers_for_traces: list | None = None
     best_ds_train: TensorDataset | None = None
     best_ds_test: TensorDataset | None = None
@@ -983,44 +987,37 @@ if __name__ == '__main__':
         rep: int,
         layers_to_save: list,
         initial_weights_to_save: dict[str, np.ndarray] | None,
+        checkpoint,
     ) -> None:
         if params.get('inference_only', False):
             return
-
         try:
-            if initial_weights_to_save is None:
-                raise ValueError("initial_weights are missing after training.")
-            np.savez(
-                os.path.join(
-                    models_dir,
-                    f'initial_weights_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz'),
-                **initial_weights_to_save,
-            )
-        except Exception as e:
-            logger.error(f"Failed to save initial weights (rep {rep}): {str(e)}")
-
-        try:
-            torch.save(
-                layers_to_save,
-                os.path.join(
-                    models_dir,
-                    f'best_model_{nb_hidden}_neurons_{str_letters}_rep_{rep}.pt'))
-        except Exception as e:
-            logger.error(f"Failed to save trained model (rep {rep}): {str(e)}")
-
-        try:
+            if initial_weights_to_save is None or checkpoint is None:
+                raise ValueError("Selected model or initial weights are missing.")
+            if checkpoint.metadata["repetition"] != rep:
+                raise ValueError("Checkpoint repetition mismatch")
+            save_weight_export(
+                os.path.join(models_dir, f'initial_weights_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz'),
+                initial_weights_to_save)
             from utils.train_snn import save_weights
             best_model_weights = save_weights(
-                layers_to_save,
-                quantize_weights=params.get('quantize_weights'))
-            np.savez(
-                os.path.join(
-                    models_dir,
-                    f'best_model_weights_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz'),
-                **best_model_weights,
-            )
+                layers_to_save, quantize_weights=checkpoint.metadata["config"]["quantize_weights"])
+            save_weight_export(
+                os.path.join(models_dir, f'best_model_weights_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz'),
+                best_model_weights)
+            config = dict(checkpoint.metadata["config"], dtype_torch=layers_to_save[0].dtype,
+                          split_fingerprint=checkpoint.metadata["split_fingerprint"])
+            save_connectivity(
+                os.path.join(models_dir, f'best_model_connectivity_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz'),
+                layers_to_save, config, rep)
+            # Publish the authoritative master checkpoint last. NPZ files are exports.
+            save_model_checkpoint(
+                os.path.join(models_dir, f'best_model_{nb_hidden}_neurons_{str_letters}_rep_{rep}.pt'),
+                checkpoint)
         except Exception as e:
-            logger.error(f"Failed to save best-model weights (rep {rep}): {str(e)}")
+            logger.error(f"Failed to save weight artifacts (rep {rep}): {e}")
+            record_failure(results_dir, rep-1, "persistence", e)
+            raise
 
     def _save_trace_artifacts(
         rep: int,
@@ -1031,183 +1028,119 @@ if __name__ == '__main__':
         acc_train_hist_local: np.ndarray | None,
         acc_selection_hist_local: np.ndarray | None,
         loss_train_hist_local: np.ndarray | None,
+        trace_params: dict,
     ) -> None:
+        # The selected repetition owns its seed, split, maps and scientific metadata.
+        params = trace_params
         try:
-            train_acc_local, trues_train, preds_train = compute_classification_accuracy(
-                dataset=ds_train_local, layers=layers_to_save, params=params)
-            test_acc_local, trues_test, preds_test = compute_classification_accuracy(
-                dataset=ds_test_local, layers=layers_to_save, params=params)
-
-            (
-                spk_rec_readout_train_array,
-                spk_rec_hidden_train_array,
-                mem_rec_hidden_train_array,
-                mem_rec_readout_train_array,
-                syn_rec_hidden_train_array,
-                syn_rec_readout_train_array,
-            ) = get_network_activity(dataset=ds_train_local, layers=layers_to_save, params=params)
-            (
-                spk_rec_readout_test_array,
-                spk_rec_hidden_test_array,
-                mem_rec_hidden_test_array,
-                mem_rec_readout_test_array,
-                syn_rec_hidden_test_array,
-                syn_rec_readout_test_array,
-            ) = get_network_activity(dataset=ds_test_local, layers=layers_to_save, params=params)
-
-            spk_rec_readout_train = np.concatenate(
-                spk_rec_readout_train_array, axis=0)
-            spk_rec_hidden_train = np.concatenate(spk_rec_hidden_train_array, axis=0)
-            mem_rec_hidden_train = np.concatenate(mem_rec_hidden_train_array, axis=0)
-            mem_rec_readout_train = np.concatenate(mem_rec_readout_train_array, axis=0)
-            syn_rec_hidden_train = np.concatenate(syn_rec_hidden_train_array, axis=0)
-            syn_rec_readout_train = np.concatenate(syn_rec_readout_train_array, axis=0)
-            spk_rec_readout_test = np.concatenate(
-                spk_rec_readout_test_array, axis=0)
-            spk_rec_hidden_test = np.concatenate(spk_rec_hidden_test_array, axis=0)
-            mem_rec_hidden_test = np.concatenate(mem_rec_hidden_test_array, axis=0)
-            mem_rec_readout_test = np.concatenate(mem_rec_readout_test_array, axis=0)
-            syn_rec_hidden_test = np.concatenate(syn_rec_hidden_test_array, axis=0)
-            syn_rec_readout_test = np.concatenate(syn_rec_readout_test_array, axis=0)
-
-            trues_train_array = np.concatenate(trues_train, axis=0)
-            preds_train_array = np.concatenate(preds_train, axis=0)
-            trues_test_array = np.concatenate(trues_test, axis=0)
-            preds_test_array = np.concatenate(preds_test, axis=0)
-
+            records = {}
+            metadata = {}
+            for split, dataset in (("train", ds_train_local), ("test", ds_test_local)):
+                records[split], metadata[split] = capture_classification(
+                    dataset, layers_to_save, evaluation_params(params, "trace_"+split))
+            arrays = {}
+            for split, batches in records.items():
+                for key, values in batches.items():
+                    name = split+"_"+key if key.startswith("network_input") else key+"_"+split
+                    arrays[name] = np.concatenate(values, axis=0)
+            from hashlib import sha256
+            master_hashes = {key: sha256(value.detach().cpu().contiguous().numpy().tobytes()).hexdigest()
+                             for key, value in zip(("rec_ff_weights","rec_rec_weights","out_weights"),
+                                (layers_to_save[0].ff_weights,layers_to_save[0].rec_weights,layers_to_save[1].ff_weights))}
+            trace_meta = dict(schema="rsnn-trace-v2", run_id=run_id, repetition=rep,
+                              dataset_identifier=params["dataset_identifier"],
+                              preprocessing_identifier=params["preprocessing_identifier"],
+                              preprocessing=params["preprocessing"],
+                              split_fingerprint=params["split_fingerprint"],
+                              split_seed=params["split_seed"],
+                              master_sha256=master_hashes,
+                              allow_autapses=params.get('allow_autapses', False),
+                              readout_kind=metadata["test"]["readout_kind"],
+                              time_step=params["time_step"], ref_per_timesteps=params["ref_per_timesteps"],
+                              tau_mem=params["tau_mem"], tau_mem_rec=params["tau_mem_rec"],
+                              summary_test_purpose="test_final", summary_test_accuracy=float(test_acc_value),
+                              summary_test_realization_id=f"{run_id}:rep:{rep}:test_final",
+                              traces=metadata)
             results_trace_file = os.path.join(
-                results_dir,
-                f"best_model_traces_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz")
-
-            np.savez_compressed(
-                results_trace_file,
-                run_id=run_id,
-                record_mode=save_artifacts_mode,
-                repetition=rep,
-                eval_acc=float(test_acc_value),
-                train_acc=float(train_acc_local),
-                test_acc=float(test_acc_local),
-                trues_train=trues_train_array,
-                preds_train=preds_train_array,
-                trues_test=trues_test_array,
-                preds_test=preds_test_array,
-                train_network_input=ds_train_local.tensors[0].detach().cpu().numpy(),
-                train_network_input_labels=ds_train_local.tensors[1].detach().cpu().numpy(),
-                test_network_input=ds_test_local.tensors[0].detach().cpu().numpy(),
-                test_network_input_labels=ds_test_local.tensors[1].detach().cpu().numpy(),
-                spk_rec_hidden_train=spk_rec_hidden_train,
-                spk_rec_readout_train=spk_rec_readout_train,
-                mem_rec_hidden_train=mem_rec_hidden_train,
-                mem_rec_readout_train=mem_rec_readout_train,
-                syn_rec_hidden_train=syn_rec_hidden_train,
-                syn_rec_readout_train=syn_rec_readout_train,
-                spk_rec_hidden_test=spk_rec_hidden_test,
-                spk_rec_readout_test=spk_rec_readout_test,
-                mem_rec_hidden_test=mem_rec_hidden_test,
-                mem_rec_readout_test=mem_rec_readout_test,
-                syn_rec_hidden_test=syn_rec_hidden_test,
-                syn_rec_readout_test=syn_rec_readout_test,
+                results_dir, f"best_model_traces_{nb_hidden}_neurons_{str_letters}_rep_{rep}.npz")
+            arrays.update(
+                trace_schema_version=np.array(2), metadata_json=np.array(json.dumps(trace_meta, sort_keys=True, allow_nan=False)),
+                run_id=run_id, record_mode=save_artifacts_mode, repetition=rep,
+                readout_kind=trace_meta["readout_kind"],
+                summary_test_accuracy=float(test_acc_value),
+                eval_acc=metadata["test"]["accuracy"],
+                train_acc=metadata["train"]["accuracy"], test_acc=metadata["test"]["accuracy"],
+                train_accuracy_expected=metadata["train"]["accuracy_expected"],
+                train_accuracy_discrete=metadata["train"]["accuracy_discrete"],
+                test_accuracy_expected=metadata["test"]["accuracy_expected"],
+                test_accuracy_discrete=metadata["test"]["accuracy_discrete"],
                 acc_train=acc_train_hist_local if acc_train_hist_local is not None else np.array([]),
                 acc_selection=acc_selection_hist_local if params["validation"] and acc_selection_hist_local is not None else np.array([]),
-                acc_validation=(
-                    acc_selection_hist_local
-                    if params["validation"] and acc_selection_hist_local is not None
-                    else np.array([])
-                ),
+                acc_validation=acc_selection_hist_local if params["validation"] and acc_selection_hist_local is not None else np.array([]),
                 acc_test=np.array([]),
                 loss_train=loss_train_hist_local if loss_train_hist_local is not None else np.array([]),
             )
+            _atomic_publish(results_trace_file, lambda f: np.savez_compressed(f, **arrays))
+            logger.info("Saved aligned train/test diagnostic realizations for repetition %d to %s", rep, results_trace_file)
 
-            logger.info(
-                f"Saved train/test traces for repetition {rep} to {results_trace_file} "
-                f"[train_hidden={spk_rec_hidden_train.shape}, test_hidden={spk_rec_hidden_test.shape}]")
-
-            layer_names = ["Hidden layer", "Readout layer"]
-            for split_name, spk_rec_readout_array, spk_rec_hidden_array in [
-                ("train", spk_rec_readout_train_array, spk_rec_hidden_train_array),
-                ("test", spk_rec_readout_test_array, spk_rec_hidden_test_array),
-            ]:
-                total_nb_batches = len(spk_rec_readout_array)
-                if NB_BATCHES_TO_PLOT > total_nb_batches:
-                    batch_selection = range(total_nb_batches)
-                else:
-                    batch_selection = np.random.choice(
-                        total_nb_batches, NB_BATCHES_TO_PLOT, replace=False)
-
+            for split, batches in records.items():
+                hidden_batches = batches["spk_rec_hidden"]
+                n_batches = len(hidden_batches)
+                batch_selection = (range(n_batches) if NB_BATCHES_TO_PLOT >= n_batches else
+                                   np.random.choice(n_batches, NB_BATCHES_TO_PLOT, replace=False))
                 for batch_idx in batch_selection:
-                    spk_rec_readout_batch = spk_rec_readout_array[batch_idx]
-                    spk_rec_hidden_batch = spk_rec_hidden_array[batch_idx]
-                    total_nb_trials = len(spk_rec_readout_batch)
-
-                    if NB_TRIALS_TO_PLOT > total_nb_trials:
-                        trial_selection = range(total_nb_trials)
-                    else:
-                        trial_selection = np.random.choice(
-                            total_nb_trials, NB_TRIALS_TO_PLOT, replace=False)
-
+                    hidden = hidden_batches[batch_idx]
+                    trial_selection = (range(len(hidden)) if NB_TRIALS_TO_PLOT >= len(hidden) else
+                                       np.random.choice(len(hidden), NB_TRIALS_TO_PLOT, replace=False))
                     for trial_idx in trial_selection:
-                        spr_recs = [spk_rec_hidden_batch[trial_idx],
-                                    spk_rec_readout_batch[trial_idx]]
-                        plot_network_activity(
-                            spr_recs=spr_recs,
-                            layer_names=layer_names,
-                            params=params,
-                            figname=os.path.join(
-                                figures_dir,
-                                f"best_model_{nb_hidden}_neurons_{str_letters}_network_activity_{split_name}_batch_{batch_idx}_trial_{trial_idx}_rep_{rep}"),
-                        )
+                        spr_recs = [hidden[trial_idx]]
+                        layer_names = ["Hidden layer"]
+                        if not params["eprop"]:
+                            spr_recs.append(batches["spk_rec_readout"][batch_idx][trial_idx])
+                            layer_names.append("Readout layer")
+                        plot_network_activity(spr_recs=spr_recs, layer_names=layer_names, params=params,
+                            figname=os.path.join(figures_dir,
+                                f"best_model_{nb_hidden}_neurons_{str_letters}_network_activity_{split}_batch_{batch_idx}_trial_{trial_idx}_rep_{rep}"))
 
-            if params.get('debug', False):
+            if params.get("debug", False):
                 _save_debug_neuron_level_plots(
-                    rep=rep,
-                    split_name='test',
-                    network_input=ds_test_local.tensors[0].detach().cpu().numpy(),
-                    spk_rec_hidden=spk_rec_hidden_test,
-                    spk_rec_readout=spk_rec_readout_test,
-                    mem_rec_hidden=mem_rec_hidden_test,
-                    mem_rec_readout=mem_rec_readout_test,
-                    syn_rec_hidden=syn_rec_hidden_test,
-                    syn_rec_readout=syn_rec_readout_test,
-                    params=params,
-                    figures_dir=figures_dir,
-                    logger=logger,
-                )
+                    rep=rep, split_name="test", network_input=arrays["test_network_input"],
+                    spk_rec_hidden=arrays["spk_rec_hidden_test"],
+                    spk_rec_readout=arrays.get("spk_rec_readout_test"),
+                    mem_rec_hidden=arrays["mem_rec_hidden_test"],
+                    mem_rec_readout=arrays["mem_rec_readout_test"],
+                    syn_rec_hidden=arrays["syn_rec_hidden_test"],
+                    syn_rec_readout=arrays["syn_rec_readout_test"],
+                    params=params, figures_dir=figures_dir, logger=logger)
         except Exception as e:
-            logger.error(
-                f"Failed to save detailed traces for repetition {rep}: {str(e)}")
+            logger.error("Failed to save detailed traces for repetition %d: %s", rep, e)
+            record_failure(results_dir, rep-1, "trace", e)
+            raise
 
     resume_weights = None
     inference_layers = None
+    source_checkpoint = None
     if params.get("resume_from"):
-        resume_path = params["resume_from"]
-        if not os.path.isfile(resume_path):
-            logger.error(f"Resume file not found: {resume_path}")
-            sys.exit(1)
         try:
-            resume_weights = load_weights_from_model(
-                resume_path, map_location="cpu")
-            logger.info(f"Resuming from model: {resume_path}")
+            require_source_success(Path(params["resume_params"]).parent)
+            source_checkpoint = load_model_checkpoint(params["resume_from"])
+            params["split_seed"] = source_split_seed(
+                source_checkpoint, params.get("split_seed"), explicit="split_seed" in params.get("_explicit_cli_dests", []))
+            write_import_manifest(Path(results_dir) / "model_import.json", source_checkpoint,
+                                  params["resume_from"], "inference" if params.get("inference_only") else "warm-start")
         except Exception as e:
-            logger.error(f"Failed to load resume model: {resume_path}")
-            logger.error(str(e))
-            sys.exit(1)
+            record_failure(results_dir, 0, "persistence", e)
+            raise
+        logger.info("Selected-model import: inference restoration or fresh optimizer/RNG warm start; not exact continuation.")
 
-        if params.get('inference_only', False):
-            try:
-                inference_layers = _prepare_layers_for_inference(
-                    resume_path, params)
-                logger.info(
-                    "Inference-only mode enabled: loaded resumed model for evaluation.")
-            except Exception as e:
-                logger.error(
-                    f"Failed to load model layers for inference from: {resume_path}")
-                logger.error(str(e))
-                sys.exit(1)
-
+    rng_run_seed = params['rng_run_seed']
+    configured_split_seed = params.get("split_seed")
     for repetition in range(params['repetitions']):
         repetition_started = time.perf_counter()
         repetition_started_at = utc_now()
-        params['repetition_seed'] = None
+        begin_repetition(params, rng_run_seed, repetition, split_seed=configured_split_seed)
+        logger.info('Realized repetition RNG seed: %d; split seed: %d',
+                    params['repetition_seed'], params['split_seed'])
         logger.info(
             f"\n{'#'*20} Starting repetition {repetition + 1} of {params['repetitions']} {'#'*20}\n")
 
@@ -1225,8 +1158,24 @@ if __name__ == '__main__':
                 params=params, file_name=file_name, letter_written=letters)
         except Exception as e:
             logger.error(f"Failed to load data from {file_name}: {str(e)}")
-            logger.error(f"Skipping repetition {repetition + 1}")
-            continue
+            record_failure(results_dir, repetition, "data", e)
+            raise
+
+        try:
+            write_data_manifest(params, results_dir, repetition)
+        except Exception as e:
+            record_failure(results_dir, repetition, "persistence", e)
+            raise
+        if source_checkpoint is not None:
+            try:
+                require_compatible(source_checkpoint, params)
+                if params.get("inference_only", False):
+                    inference_layers = restore_model(source_checkpoint, params)
+                else:
+                    resume_weights = source_checkpoint
+            except Exception as e:
+                record_failure(results_dir, repetition, "persistence", e)
+                raise
 
         dataset_steps = None
         if len(ds_train) > 0:
@@ -1236,17 +1185,10 @@ if __name__ == '__main__':
         elif params["validation"] and ds_validation is not None and len(ds_validation) > 0:
             dataset_steps = int(ds_validation.tensors[0].shape[1])
 
-        if dataset_steps is None:
-            logger.error(
-                "No samples available to derive simulation timesteps from prepared dataset.")
-            logger.error(f"Skipping repetition {repetition + 1}")
-            continue
-
-        if params.get("data_steps") != dataset_steps:
-            logger.warning(
-                f"data_steps mismatch: params has {params.get('data_steps')}, "
-                f"prepared dataset has {dataset_steps}. Using dataset-derived value.")
-            params["data_steps"] = dataset_steps
+        if dataset_steps is None or params.get("data_steps") != dataset_steps:
+            error = ValueError("Missing or contradictory realized simulation length")
+            record_failure(results_dir, repetition, "data", error)
+            raise error
 
         # Clear GPU cache before training
         torch.cuda.empty_cache()
@@ -1262,8 +1204,7 @@ if __name__ == '__main__':
                         len(ds_validation))
         logger.info("Number of testing samples %i." % len(ds_test))
         logger.info("Number of output classes %i." % len(np.unique(labels)))
-        logger.info("Number of input channels %i." %
-                    len(params["selected_channels"]))
+        logger.info("Number of input features %i." % params["nb_inputs"])
         logger.info("Number of hidden neurons %i." % nb_hidden)
         logger.info("Simulation time step %.3f ms (%.6f s)." %
                     (params["time_step"] * 1000.0, params["time_step"]))
@@ -1325,8 +1266,9 @@ if __name__ == '__main__':
             if inference_layers is None:
                 logger.error(
                     "Inference-only mode requires a loaded resume model.")
-                logger.error(f"Skipping repetition {repetition + 1}")
-                continue
+                error = ValueError("Inference-only mode requires a compatible selected model.")
+                record_failure(results_dir, repetition, "persistence", error)
+                raise error
             best_layers = inference_layers
             logger.info(
                 "Inference-only mode: skipping training and running evaluation only.")
@@ -1334,7 +1276,7 @@ if __name__ == '__main__':
             try:
                 epoch_writer = epoch_jsonl_writer(
                     os.path.join(results_dir, f"epoch_metrics_rep_{repetition + 1:03d}.jsonl"),
-                    params, repetition + 1, params.get('seed'))
+                    params, repetition + 1, params['repetition_seed'])
                 loss_hist_epochs, accs_hist, best_layers, _eprop_decays, initial_weights = build_and_train(
                     params=params,
                     ds_train=ds_train,
@@ -1345,11 +1287,11 @@ if __name__ == '__main__':
                     epoch_callback=epoch_writer,
                 )
             except Exception as e:
-                logger.error(
-                    f"Training failed for repetition {repetition + 1}: {str(e)}")
-                logger.error(f"Skipping this repetition and continuing...")
-                continue
+                logger.error(f"Training failed for repetition {repetition + 1}: {str(e)}")
+                record_failure(results_dir, repetition, "training", e)
+                raise
 
+            write_rng_manifest(params, results_dir, repetition)
             loss_hist_repetition.append(loss_hist_epochs)
             accs_hist_repetition.append(accs_hist)
 
@@ -1360,28 +1302,31 @@ if __name__ == '__main__':
         evaluation_started = time.perf_counter()
         # Validation selects epochs; without validation retain the final epoch.
         # Test is used only for evaluation of the selected model.
-        with torch.random.fork_rng(devices=[]):
+        try:
             train_acc, _, _ = compute_classification_accuracy(
-                dataset=ds_train, layers=best_layers, params=params)
-        if params["validation"]:
-            validation_acc, _, _ = compute_classification_accuracy(
-                dataset=ds_validation, layers=best_layers, params=params)
-            selection_acc = (
-                float(validation_acc)
-                if params.get('inference_only', False)
-                else float(np.max(accs_hist[1]))
-            )
-            selection_split = "validation"
-        else:
-            validation_acc = None
-            selection_split = "training_final"
-
-        test_diagnostics = {}
-        test_acc, trues, preds = compute_classification_accuracy(
-            dataset=ds_test, layers=best_layers, params=params,
-            diagnostics=test_diagnostics)
-        test_acc = float(test_acc)
-        train_acc = float(train_acc)
+                dataset=ds_train, layers=best_layers, params=evaluation_params(params, "train_final"))
+            if params["validation"]:
+                validation_acc, _, _ = compute_classification_accuracy(
+                    dataset=ds_validation, layers=best_layers, params=evaluation_params(params, 'selection'))
+                selection_acc = (
+                    float(validation_acc)
+                    if params.get('inference_only', False)
+                    else float(np.max(accs_hist[1]))
+                )
+                selection_split = "validation"
+            else:
+                validation_acc = None
+                selection_split = "training_final"
+    
+            test_diagnostics = {}
+            test_acc, trues, preds = compute_classification_accuracy(
+                dataset=ds_test, layers=best_layers, params=evaluation_params(params, 'test_final'),
+                diagnostics=test_diagnostics)
+            test_acc = float(test_acc)
+            train_acc = float(train_acc)
+        except Exception as e:
+            record_failure(results_dir, repetition, 'evaluation', e)
+            raise
         finalization_started = time.perf_counter()
         if validation_acc is None:
             # For artifact selection across repetitions, use training accuracy
@@ -1409,7 +1354,16 @@ if __name__ == '__main__':
                 test_acc * 100,
             )
 
+        selected_checkpoint = None
+        if not params.get("inference_only", False) and save_artifacts_mode in ("all", "best"):
+            try:
+                selected_checkpoint = capture_model(best_layers, params, repetition + 1)
+            except Exception as e:
+                record_failure(results_dir, repetition, "persistence", e)
+                raise
         if best_selection_acc is None or selection_acc > best_selection_acc:
+            best_checkpoint = selected_checkpoint
+            best_trace_params = deepcopy(params) if save_artifacts_mode == 'best' else None
             best_selection_acc = selection_acc
             best_test_acc = test_acc
             best_repetition = int(repetition + 1)
@@ -1447,6 +1401,7 @@ if __name__ == '__main__':
                 rep=repetition + 1,
                 layers_to_save=best_layers,
                 initial_weights_to_save=initial_weights,
+                checkpoint=selected_checkpoint,
             )
 
         # Results path for this repetition
@@ -1501,6 +1456,8 @@ if __name__ == '__main__':
                                     if validation_acc is not None else np.nan
                                 ),
                                 test_accuracy=test_acc,
+                                evaluation_realization_purpose="test_final",
+                                evaluation_realization_id=f"{run_id}:rep:{repetition+1}:test_final",
                                 test_accuracy_expected=test_diagnostics["accuracy_expected"],
                                 test_accuracy_discrete=test_diagnostics["accuracy_discrete"],
                                 selection_accuracy=selection_acc,
@@ -1541,6 +1498,7 @@ if __name__ == '__main__':
                 acc_train_hist_local=np.array(accs_hist[0], copy=True),
                 acc_selection_hist_local=np.array(accs_hist[1], copy=True),
                 loss_train_hist_local=np.array(loss_hist_epochs, copy=True),
+                trace_params=params,
             )
 
         ##########################################################################
@@ -1577,6 +1535,7 @@ if __name__ == '__main__':
                     rep=best_repetition,
                     layers_to_save=best_layers_for_traces,
                     initial_weights_to_save=best_initial_weights,
+                    checkpoint=best_checkpoint,
                 )
 
             _save_trace_artifacts(
@@ -1588,6 +1547,7 @@ if __name__ == '__main__':
                 acc_train_hist_local=best_acc_train_hist,
                 acc_selection_hist_local=best_acc_selection_hist,
                 loss_train_hist_local=best_loss_train_hist,
+                trace_params=best_trace_params,
             )
         else:
             logger.warning(

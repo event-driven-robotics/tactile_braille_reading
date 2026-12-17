@@ -1,13 +1,41 @@
 """Detached, multiclass diagnostics on the scores actually used for prediction."""
 import math
+from numbers import Integral
 
 import numpy as np
 import torch
+
+from .rsnn_integrity import temporal_sum
 import torch.nn.functional as F
 
 
+def normalize_window(delayed_output, steps):
+    """None (or historical integer 0) means full trial; otherwise 1..steps."""
+    if delayed_output is None:
+        return None
+    if isinstance(delayed_output, bool) or not isinstance(delayed_output, Integral):
+        raise ValueError("delayed_output must be an integer number of timesteps or None")
+    if delayed_output == 0:
+        return None
+    if not 1 <= delayed_output <= steps:
+        raise ValueError(f"delayed_output must be in [1, {steps}] or None/0")
+    return int(delayed_output)
+
+
+def resolve_supervision(params, steps):
+    explicit = params.get("eprop_delayed_output")
+    if explicit is not None and not params.get("eprop", False):
+        raise ValueError("eprop_delayed_output requires e-prop; BPTT uses full trial by default")
+    historical = normalize_window(params.get("delayed_output"), steps)
+    requested = normalize_window(explicit, steps)
+    if explicit is not None and historical is not None and historical != requested:
+        raise ValueError("Conflicting delayed_output and eprop_delayed_output")
+    return requested if explicit is not None else historical
+
+
 def classification_window(activity, delayed_output):
-    return activity[:, -delayed_output:, :] if delayed_output and delayed_output > 0 else activity
+    window = normalize_window(delayed_output, activity.shape[1])
+    return activity if window is None else activity[:, -window:, :]
 
 
 @torch.no_grad()
@@ -42,6 +70,8 @@ class ClassificationMetrics:
         scores = scores.detach()
         if not scores.is_floating_point():
             scores = scores.to(torch.float64)
+        elif scores.dtype not in (torch.float32, torch.float64):
+            scores = scores.float()
         targets = targets.detach()
         if hidden_spikes.ndim != 3 or hidden_spikes.shape[0] != scores.shape[0]:
             raise ValueError("Expected hidden spikes [sample, timestep, neuron].")
@@ -51,47 +81,47 @@ class ClassificationMetrics:
         if self.num_classes is not None and c != self.num_classes:
             raise ValueError("Class count changed within an epoch.")
         self.num_classes = c
-        correct = scores.gather(1, targets[:, None]).squeeze(1)
-        incorrect_max = scores.scatter(1, targets[:, None], -torch.inf).amax(1)
-        incorrect_total = scores.sum(1) - correct
-        margin = correct - incorrect_max
+        true_class_score = scores.gather(1, targets[:, None]).squeeze(1)
+        max_other_class_score = scores.scatter(1, targets[:, None], -torch.inf).amax(1)
+        total_other_class_score = scores.sum(1) - true_class_score
+        margin = true_class_score - max_other_class_score
         tie = (scores == scores.amax(1, keepdim=True)).sum(1) > 1
-        expected = expected_correctness(scores, targets)
-        log_probs = F.log_softmax(scores, dim=1)
-        probabilities = log_probs.exp()
-        entropy = -(probabilities * log_probs).sum(1) / math.log(c)
-        nll = -log_probs.gather(1, targets[:, None]).squeeze(1)
-        hidden = hidden_spikes.detach().sum(1).to(torch.float64).mean(1)
-        silent = (scores == 0).all(1)
+        expected_correctness_per_sample = expected_correctness(scores, targets)
+        score_log_probabilities = F.log_softmax(scores, dim=1)
+        score_probabilities = score_log_probabilities.exp()
+        entropy = -(score_probabilities * score_log_probabilities).sum(1) / math.log(c)
+        nll = -score_log_probabilities.gather(1, targets[:, None]).squeeze(1)
+        mean_hidden_spike_count = temporal_sum(hidden_spikes.detach()).to(torch.float64).mean(1)
+        zero_score_row = (scores == 0).all(1)
         self.batches.append(torch.stack([
-            correct, incorrect_max, margin, tie, expected, hidden, silent,
-            incorrect_total, entropy, nll, targets,
+            true_class_score, max_other_class_score, margin, tie, expected_correctness_per_sample, mean_hidden_spike_count, zero_score_row,
+            total_other_class_score, entropy, nll, targets,
         ], dim=1).to(torch.float64))
-        return expected
+        return expected_correctness_per_sample
 
     def summarize(self):
         if not self.batches:
             raise ValueError("No samples collected for classification diagnostics.")
-        a = torch.cat(self.batches).cpu().numpy()
-        if not np.isfinite(a).all():
+        sample_metric_matrix = torch.cat(self.batches).cpu().numpy()
+        if not np.isfinite(sample_metric_matrix).all():
             raise FloatingPointError("Non-finite classification diagnostics.")
-        correct, competitor, margin, tie, expected, hidden, silent, incorrect, entropy, nll, target = a.T
+        true_class_score, max_other_class_score, margin, tie, expected_correctness_per_sample, mean_hidden_spike_count, zero_score_row, total_other_class_score, entropy, nll, target_class_ids = sample_metric_matrix.T
         c = self.num_classes
-        counts = np.bincount(target.astype(int), minlength=c)
+        counts = np.bincount(target_class_ids.astype(int), minlength=c)
         per_class_accuracy = np.full(c, np.nan)
         per_class_margin = np.full(c, np.nan)
         per_class_nll = np.full(c, np.nan)
         per_class_median_margin = np.full(c, np.nan)
         per_class_positive_margin = np.full(c, np.nan)
         for label in np.flatnonzero(counts):
-            mask = target == label
-            per_class_accuracy[label] = expected[mask].mean()
+            mask = target_class_ids == label
+            per_class_accuracy[label] = expected_correctness_per_sample[mask].mean()
             per_class_margin[label] = margin[mask].mean()
             per_class_nll[label] = nll[mask].mean()
             per_class_median_margin[label] = np.median(margin[mask])
             per_class_positive_margin[label] = (margin[mask] > 0).mean()
         return {
-            "accuracy_expected": float(expected.mean()),
+            "accuracy_expected": float(expected_correctness_per_sample.mean()),
             "accuracy_expected_macro": float(np.nanmean(per_class_accuracy)),
             "accuracy_expected_per_class": per_class_accuracy.tolist(),
             "margin_mean_per_class": per_class_margin.tolist(),
@@ -106,13 +136,13 @@ class ClassificationMetrics:
             "margin_positive_fraction": float((margin > 0).mean()),
             "margin_zero_fraction": float((margin == 0).mean()),
             "margin_negative_fraction": float((margin < 0).mean()),
-            "score_correct_mean": float(correct.mean()),
-            "score_incorrect_max_mean": float(competitor.mean()),
-            "score_incorrect_mean": float(incorrect.mean() / (c - 1)),
-            "score_incorrect_total_mean": float(incorrect.mean()),
+            "score_correct_mean": float(true_class_score.mean()),
+            "score_incorrect_max_mean": float(max_other_class_score.mean()),
+            "score_incorrect_mean": float(total_other_class_score.mean() / (c - 1)),
+            "score_incorrect_total_mean": float(total_other_class_score.mean()),
             "tie_fraction": float(tie.mean()),
-            "output_silent_fraction": float("nan") if self.eprop else float(silent.mean()),
-            "hidden_spikes_mean": float(hidden.mean()),
+            "output_silent_fraction": float("nan") if self.eprop else float(zero_score_row.mean()),
+            "hidden_spikes_mean": float(mean_hidden_spike_count.mean()),
             "predictive_entropy_normalized": float(entropy.mean()),
             "loss_classification": float(nll.mean()),
         }
@@ -121,10 +151,17 @@ class ClassificationMetrics:
 def runtime_metadata(params):
     """Scalar/list metadata suitable for NPZ and JSON; omit unknown NPZ values."""
     keys = ("repository_commit", "repository_dirty", "gpu_model", "split_fingerprint",
-            "dataset_identifier", "repetition_seed", "split_seed", "quantize_weights",
+            "dataset_identifier", "preprocessing_identifier", "data_manifest_file",
+             "repetition_seed", "split_seed", "rng_run_seed", "rng_master_seed", "rng_policy",
+             "rng_manifest_file", "evaluation_noise", "evaluation_seed", "quantize_weights",
             "linear_decay", "lower_bound", "eprop", "eprop_mode", "nb_hidden",
-            "batch_size", "learning_rate", "epochs", "run_id", "data_steps", "weight_telemetry")
-    return {key: params[key] for key in keys if params.get(key) is not None}
+            "delayed_output", "eprop_delayed_output", "eligibility_variant", "effective_supervision_steps",
+            "batch_size", "learning_rate", "epochs", "run_id", "data_steps", "weight_telemetry",
+            "numerical_integrity_policy", "dtype", "allow_autapses")
+    result = {key: params[key] for key in keys if params.get(key) is not None}
+    if params.get("dtype_torch") is not None:
+        result["realized_dtype"] = str(params["dtype_torch"])
+    return result
 
 
 def history_metadata(params, history, selection_history):
@@ -134,14 +171,19 @@ def history_metadata(params, history, selection_history):
     best = np.flatnonzero(np.asarray(selection_history) == np.max(selection_history)) if valid_selection else []
     return {
         **{k: v for k, v in runtime_metadata(params).items() if k not in {"eprop", "eprop_mode", "nb_hidden", "batch_size", "learning_rate", "run_id"}},
-        "metrics_schema_version": 4,
+        "metrics_schema_version": 5,
         "loss_objective_version": "eprop_monitoring" if params.get("eprop") else "bptt_batch_mean_l2_v2",
         "score_type": "summed_membrane_softmax" if params.get("eprop") else "output_spike_count",
         "evaluation_metric": params.get("evaluation_metric", "legacy_accuracy"),
         "random_tie_breaking": params.get("random_tie_breaking", False),
         "class_labels": list(params.get("letters", [])),
         "classification_window_steps": int(params.get("delayed_output") or 0),
-        "training_loss_aggregation": "mean_of_batch_means",
+        "effective_supervision_steps": int(params.get("delayed_output") or params.get("data_steps", 0)),
+        "eligibility_variant": params.get("eligibility_variant", "not_applicable"),
+        "training_loss_aggregation": "sample_weighted_batch_objective_mean",
+        "classification_loss_aggregation": "sample_mean",
+        "regularizer_aggregation": "sample_weighted_mean_of_batch_regularizers_not_dataset_objective",
+        "weight_telemetry_version": "v3_unmasked_legacy_and_topology_eligible",
         "training_accuracy_aggregation": "online_sample_mean_expected_accuracy",
         "train_eval_interval": int(params.get("train_eval_interval", 1)),
         "validation_loss_aggregation": "sample_mean",
@@ -216,11 +258,15 @@ def epoch_jsonl_writer(path, params, repetition, seed=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     metadata = {
         **runtime_metadata(params),
-        "metrics_schema_version": 4,
+        "metrics_schema_version": 5,
         "repetition": repetition,
         "seed": params.get("repetition_seed", seed),
         "loss_objective_version": "eprop_monitoring" if params.get("eprop") else "bptt_batch_mean_l2_v2",
         "score_type": "summed_membrane_softmax" if params.get("eprop") else "output_spike_count",
+        "training_loss_aggregation": "sample_weighted_batch_objective_mean",
+        "classification_loss_aggregation": "sample_mean",
+        "regularizer_aggregation": "sample_weighted_mean_of_batch_regularizers_not_dataset_objective",
+        "weight_telemetry_version": "v3_unmasked_legacy_and_topology_eligible",
         "training_accuracy_aggregation": "online_sample_mean_expected_accuracy",
         "class_labels": list(params.get("letters", [])),
         "evaluation_metric": params.get("evaluation_metric", "legacy_accuracy"),
@@ -231,7 +277,9 @@ def epoch_jsonl_writer(path, params, repetition, seed=None):
         pass
 
     def append(record):
-        line = json.dumps(json_safe({**metadata, **record}), allow_nan=False)
+        realized = {k: params[k] for k in ("delayed_output", "eligibility_variant", "effective_supervision_steps")
+                    if params.get(k) is not None}
+        line = json.dumps(json_safe({**metadata, **realized, **record}), allow_nan=False)
         with path.open("a", encoding="utf-8") as handle:
             handle.write(line + "\n")
             handle.flush()

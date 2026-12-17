@@ -38,6 +38,9 @@ def test_stratified_disjoint_splits(tmp_path, encoding, use_validation):
         "max_time": 8, "time_bin_size": 1, "encoding_type": encoding,
         "selected_channels": [0], "dtype_torch": torch.float64,
         "validation": use_validation, "debug": False, "split_seed": 42,
+        # This historical fixture deliberately uses one-based FA/SA row IDs.
+        "source_channel_base": 1 if encoding == "mechanoreceptor" else None,
+        "source_schema_provenance": "synthetic historical one-based fixture",
     }
     train, val, test, all_labels = load_and_extract(params, str(filename), letters)
     # Unrelated random draws must not alter fixed train/validation/test membership.
@@ -89,7 +92,9 @@ def test_accuracy_weights_unequal_batches_by_sample(monkeypatch):
     # Three known predictions, two correct in the first batch and one wrong
     # in the shorter final batch. The correct accuracy is 2/3, not 1/2.
     def known_forward(inputs, layers, params):
-        return inputs, []
+        # D27 requires complete finite hidden/readout histories.
+        hidden = torch.zeros_like(inputs)
+        return inputs, [hidden, hidden, inputs]
 
     monkeypatch.setattr(validation, "run_snn", known_forward)
     inputs = torch.tensor([[[1., 0.]], [[0., 1.]], [[1., 0.]]])

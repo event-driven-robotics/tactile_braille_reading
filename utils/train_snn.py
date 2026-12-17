@@ -961,10 +961,10 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     # Compute loss for tracking purposes (not used for gradients in e-prop)
                     class_log_probabilities = log_softmax_fn(class_scores)
                     classification_loss = loss_fn(class_log_probabilities, y_local)
-                    loss_val = classification_loss
+                    training_loss = classification_loss
                     if online_metrics is not None:
-                        spike_regularization_loss = neuron_regularization_loss = loss_val.new_zeros(())
-                        spike_count_l1 = mean_neuron_spike_count_l2 = loss_val.new_full((), float('nan'))
+                        spike_regularization_loss = neuron_regularization_loss = training_loss.new_zeros(())
+                        spike_count_l1 = mean_neuron_spike_count_l2 = training_loss.new_full((), float('nan'))
             else:
                 class_scores = temporal_sum(classification_window(
                     readout_activity, params.get("delayed_output")))
@@ -979,9 +979,9 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 regularization_loss = spike_regularization_loss + neuron_regularization_loss
                 train_logger.debug("L1: %s; L2: %s", spike_regularization_loss,
                                    neuron_regularization_loss)
-                loss_val = classification_loss + regularization_loss
+                training_loss = classification_loss + regularization_loss
                 # BPTT: standard backpropagation
-                loss_val.backward()
+                training_loss.backward()
 
             if online_metrics is not None:
                 batch_correctness = online_metrics.update(class_scores, y_local, hidden_spike_history)
@@ -999,7 +999,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             if debug_first:
                 debug_out_weights = forward_diagnostics["readout_weights"]
                 debug_h2 = forward_diagnostics["readout_projection"]
-            check_update_inputs(loss_val, class_scores, all_weights, optimizer)
+            check_update_inputs(training_loss, class_scores, all_weights, optimizer)
             optimizer.step()
             check_masters(layers, params, training=True)
             check_optimizer(optimizer, after_step=True)
@@ -1023,10 +1023,10 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     if 'step' in state:
                         train_logger.debug(f"Optimizer state {i}: step={state['step']}")
                 # Loss value anomaly check
-                if isinstance(loss_val, torch.Tensor):
-                    loss_nan = torch.isnan(loss_val).item()
-                    loss_inf = torch.isinf(loss_val).item()
-                    train_logger.debug(f"Loss value: {loss_val.item():.6e}, has_nan={loss_nan}, has_inf={loss_inf}")
+                if isinstance(training_loss, torch.Tensor):
+                    loss_nan = torch.isnan(training_loss).item()
+                    loss_inf = torch.isinf(training_loss).item()
+                    train_logger.debug(f"Loss value: {training_loss.item():.6e}, has_nan={loss_nan}, has_inf={loss_inf}")
                     if loss_nan or loss_inf:
                         train_logger.warning(f"Loss anomaly detected: nan={loss_nan}, inf={loss_inf}")
                 # Weight quantization check
@@ -1036,7 +1036,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                         train_logger.debug(f"Quantized weights for {name}: unique values = {unique_vals.cpu().numpy()}")
 
             batch_loss, batch_expected_correct = torch.stack([
-                loss_val.detach().to(torch.float64), batch_correctness.sum()
+                training_loss.detach().to(torch.float64), batch_correctness.sum()
             ]).cpu().tolist()
             loss_hist_batches.append(batch_loss)
             batch_sizes.append(len(y_local))

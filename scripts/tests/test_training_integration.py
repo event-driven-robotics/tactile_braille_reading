@@ -330,3 +330,59 @@ def test_gradient_telemetry_rejects_eprop(cpu_loaders):
     with pytest.raises(ValueError,match="requires BPTT"):
         training.build_and_train(params,_dataset(),_dataset(),resume_weights=_weights(),
                                  ds_validation=_dataset(),metric_history={})
+
+
+@pytest.mark.parametrize("mode", ["bptt", "bellec", "frenkel"])
+def test_validation_sample_capture_preserves_seeded_optimizer_and_checkpoint(cpu_loaders, monkeypatch, tmp_path, mode):
+    """Real BPTT training: no added evaluations or test access, exact same weights."""
+    import json
+    from utils.validation_samples import validation_sample_writer
+
+    train_set, val_set, test_set = _dataset(), _dataset(), _dataset()
+    from utils.data_loader import _identity
+    val_set.validation_source_rows = (9, 3, 12, 4)
+    actual_accuracy = training.compute_classification_accuracy
+    counts = {"train":0,"validation":0}
+    def observe(dataset, layers, params, **kwargs):
+        assert dataset is not test_set
+        counts["train" if dataset is train_set else "validation"] += 1
+        assert kwargs.get("sample_callback") is None or dataset is val_set
+        return actual_accuracy(dataset, layers, params, **kwargs)
+    monkeypatch.setattr(training, "compute_classification_accuracy", observe)
+    results = []
+    journal = tmp_path/"validation_samples_rep_001.jsonl"
+    for enabled in (False, True):
+        params = _params(mode, 4)
+        ordered = {"train":[0,1,2], "validation":list(val_set.validation_source_rows)}
+        params.update(epochs=3, train_eval_interval=1, evaluation_metric="expected_accuracy",
+                      random_tie_breaking=True, validation_samples=enabled,
+                      split_source_rows=ordered, dataset_identifier="sha256:"+"a"*64,
+                      preprocessing_identifier="b"*64, repetition_seed=7,
+                      split_fingerprint="ordered-source-membership-v2:"+_identity(dict(dataset="a"*64, classes=params["letters"], ordered=ordered)))
+        counts.update(train=0, validation=0)
+        history = {}
+        kwargs = {}
+        if enabled:
+            kwargs["validation_sample_callback"] = validation_sample_writer(journal,val_set,params,1)
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(7)
+            losses, accuracy, best, _, _ = training.build_and_train(
+                params, train_set, test_set, resume_weights=_weights(),
+                ds_validation=val_set, metric_history=history, **kwargs)
+        assert counts == {"train":3,"validation":3}
+        if not enabled:
+            assert not journal.exists()
+        results.append((losses, accuracy, training.save_weights(best), history))
+    np.testing.assert_array_equal(results[0][0],results[1][0])
+    np.testing.assert_array_equal(results[0][1],results[1][1])
+    for name,value in results[0][2].items():
+        np.testing.assert_array_equal(value,results[1][2][name])
+    for key,value in results[0][3].items():
+        if not key.startswith("timing_"):
+            np.testing.assert_equal(value,results[1][3][key])
+    rows = [json.loads(line) for line in journal.read_text().splitlines()]
+    assert [r["epoch"] for r in rows] == [1,2,3]
+    assert all(r["sample_ids"]==list(val_set.validation_source_rows) for r in rows)
+    assert all(r["sample_schema_version"] == 2 for r in rows)
+    assert all(r["score_type"] == ("output_spike_count" if mode == "bptt" else "summed_membrane_softmax") for r in rows)
+    np.testing.assert_array_equal([np.mean(r["expected_correctness"]) for r in rows],results[1][1][1])

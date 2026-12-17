@@ -60,9 +60,10 @@ class ClassificationMetrics:
     present in this split have equal weight). Absent classes are NaN.
     """
 
-    def __init__(self, *, eprop):
+    def __init__(self, *, eprop, capture_samples=False):
         self.eprop = eprop
         self.batches = []
+        self.sample_scores = [] if capture_samples else None
         self.num_classes = None
 
     @torch.no_grad()
@@ -97,9 +98,12 @@ class ClassificationMetrics:
             true_class_score, max_other_class_score, margin, tie, expected_correctness_per_sample, mean_hidden_spike_count, zero_score_row,
             total_other_class_score, entropy, nll, targets,
         ], dim=1).to(torch.float64))
+        if self.sample_scores is not None:
+            # Keep the accepted aggregate matrix and its reductions unchanged.
+            self.sample_scores.append(scores.clone())
         return expected_correctness_per_sample
 
-    def summarize(self):
+    def summarize(self, *, sample_callback=None):
         if not self.batches:
             raise ValueError("No samples collected for classification diagnostics.")
         sample_metric_matrix = torch.cat(self.batches).cpu().numpy()
@@ -120,7 +124,7 @@ class ClassificationMetrics:
             per_class_nll[label] = nll[mask].mean()
             per_class_median_margin[label] = np.median(margin[mask])
             per_class_positive_margin[label] = (margin[mask] > 0).mean()
-        return {
+        summary = {
             "accuracy_expected": float(expected_correctness_per_sample.mean()),
             "accuracy_expected_macro": float(np.nanmean(per_class_accuracy)),
             "accuracy_expected_per_class": per_class_accuracy.tolist(),
@@ -146,6 +150,15 @@ class ClassificationMetrics:
             "predictive_entropy_normalized": float(entropy.mean()),
             "loss_classification": float(nll.mean()),
         }
+        if sample_callback is not None:
+            if self.sample_scores is None:
+                raise ValueError("Sample capture was not enabled.")
+            sample_callback(dict(scores=torch.cat(self.sample_scores).cpu().tolist(),
+                                 targets=target_class_ids.astype(int).tolist(),
+                                 expected_correctness=expected_correctness_per_sample.tolist(),
+                                 margin=margin.tolist(), nll=nll.tolist(),
+                                 hidden_spikes_mean=mean_hidden_spike_count.tolist()))
+        return summary
 
 
 def runtime_metadata(params):
@@ -156,7 +169,7 @@ def runtime_metadata(params):
              "rng_manifest_file", "evaluation_noise", "evaluation_seed", "quantize_weights",
             "linear_decay", "lower_bound", "eprop", "eprop_mode", "nb_hidden",
             "delayed_output", "eprop_delayed_output", "eligibility_variant", "effective_supervision_steps",
-            "batch_size", "learning_rate", "epochs", "run_id", "data_steps", "weight_telemetry", "gradient_sample_interval",
+            "batch_size", "learning_rate", "epochs", "run_id", "data_steps", "weight_telemetry", "gradient_sample_interval", "validation_samples",
             "numerical_integrity_policy", "dtype", "allow_autapses")
     result = {key: params[key] for key in keys if params.get(key) is not None}
     if params.get("dtype_torch") is not None:
@@ -271,6 +284,8 @@ def epoch_jsonl_writer(path, params, repetition, seed=None):
         "class_labels": list(params.get("letters", [])),
         "evaluation_metric": params.get("evaluation_metric", "legacy_accuracy"),
         "train_eval_interval": params.get("train_eval_interval", 1),
+        "reg_spikes_coefficient": float(params.get("reg_spikes", 0.0)),
+        "reg_neurons_coefficient": float(params.get("reg_neurons", 0.0)),
     }
     # Never append to an older repetition from a previous run.
     with path.open("x"):
@@ -279,6 +294,7 @@ def epoch_jsonl_writer(path, params, repetition, seed=None):
     def append(record):
         realized = {k: params[k] for k in ("delayed_output", "eligibility_variant", "effective_supervision_steps")
                     if params.get(k) is not None}
+        realized["classification_window_steps"] = int(params.get("delayed_output") or 0)
         line = json.dumps(json_safe({**metadata, **realized, **record}), allow_nan=False)
         with path.open("a", encoding="utf-8") as handle:
             handle.write(line + "\n")

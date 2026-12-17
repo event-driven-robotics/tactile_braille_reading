@@ -37,6 +37,8 @@ def parse_arguments(argv=None):
     parser.add_argument("--nb-hidden", type=int, default=12)
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--quantize-weights", type=int, default=8)
+    parser.add_argument("--validation-samples", action="store_true",
+                        help="Opt-in per-sample validation scores and diagnostics")
     parser.add_argument("--gradient-sample-interval", type=int, default=0,
                         help="First training batch at epoch 1, multiples of N, and final scheduled epoch; 0 disables")
     parser.add_argument("--weight-telemetry", action="store_true",
@@ -128,6 +130,7 @@ def build_plan(args):
         "reg_spikes": args.reg_spikes, "evaluation_metric": "expected_accuracy",
         "train_eval_interval": args.train_eval_interval, "weight_telemetry": args.weight_telemetry,
         "gradient_sample_interval": args.gradient_sample_interval,
+        "validation_samples": args.validation_samples,
         "random_tie_breaking": True, "early_stop_epochs": 0, "validation": True,
         "eprop": False, "linear_decay": True, "lower_bound": -1.0,
         "save_artifacts_for": "none", "cuda": not args.cpu,
@@ -167,10 +170,6 @@ def worker(plan_path, trial_id):
     """Execute one full condition in a fresh process, with CUDA mask set before imports."""
     plan = json.loads(plan_path.read_text())
     condition, = [c for c in plan["conditions"] if c["trial_id"] == trial_id]
-    # Until the observational hooks are integrated, reject historical plans
-    # requesting them rather than silently running with missing diagnostics.
-    if plan["fixed_parameters"].get("validation_samples"):
-        raise ValueError("Research instrumentation is not integrated in this checkout")
     import torch
     torch.set_num_threads(plan["scheduler"]["threads_per_job"])
     torch.set_num_interop_threads(1)

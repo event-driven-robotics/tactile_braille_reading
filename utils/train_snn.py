@@ -53,6 +53,7 @@ from .snn import compute_winning_neuron, run_snn
 from .validate_snn import compute_classification_accuracy
 from .rsnn_rng import RNGStreams, VERSION as RNG_VERSION, master_seed, rng_scope, evaluation_params
 from .weight_telemetry import WeightTelemetry
+from .validation_samples import validate_sample_configuration, validation_identity
 from .gradient_telemetry import (sample_epoch, empty_gradient_record,
                                  component_gradients, summarize_gradients, validate_gradient_interval)
 from .classification_metrics import (ClassificationMetrics, append_history,
@@ -272,7 +273,7 @@ def build_and_train(
     resume_weights: dict[str, np.ndarray] | ModelCheckpoint | None = None,
     ds_validation: TensorDataset | None = None,
     model_callback: Callable[[float, float], None] | None = None,
-    *, metric_history: dict | None = None, epoch_callback=None,
+    *, metric_history: dict | None = None, epoch_callback=None, validation_sample_callback=None,
 ) -> tuple:
     """
     Build and train a recurrent spiking neural network for braille letter classification.
@@ -593,6 +594,7 @@ def build_and_train(
         model_callback=model_callback,
         metric_history=metric_history,
         epoch_callback=epoch_callback,
+        validation_sample_callback=validation_sample_callback,
     )
 
     return loss_hist_epochs, accs_hist_epochs, best_layers, eprop_decays, initial_weights
@@ -603,7 +605,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
           dataset_test: TensorDataset | None = None,
           dataset_validation: TensorDataset | None = None,
           model_callback: Callable[[float, float], None] | None = None,
-          *, metric_history: dict | None = None, epoch_callback=None) -> tuple:
+          *, metric_history: dict | None = None, epoch_callback=None, validation_sample_callback=None) -> tuple:
     """
     Train a spiking neural network and evaluate on the model-selection split.
 
@@ -845,6 +847,13 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     best_selection_acc_per_epoch = float("-inf")
     best_acc_layers = []
 
+    sample_enabled = validate_sample_configuration(params)
+    if sample_enabled != (validation_sample_callback is not None):
+        raise ValueError('Validation sample capture requires matching flag and callback.')
+    if sample_enabled:
+        if metric_history is None or dataset_validation is None or not callable(validation_sample_callback):
+            raise ValueError('Validation samples require metric history, validation membership and a writer.')
+        validation_identity(dataset_validation, params)
     gradient_interval = validate_gradient_interval(params)
     if gradient_interval and metric_history is None:
         raise ValueError("Gradient telemetry requires BPTT and metric history.")
@@ -1217,10 +1226,12 @@ def train(params: dict, dataset: TensorDataset, layers: list,
 
         if dataset_validation is not None:
             validation_metrics = {} if metric_history is not None else None
+            sample_kwargs = ({"sample_callback": lambda sample: validation_sample_callback(count_epoch, sample)}
+                             if sample_enabled else {})
             if validation_metrics is not None or params.get("evaluation_metric") == "expected_accuracy":
                 selection_acc_per_epoch, _, _ = compute_classification_accuracy(
                     dataset=dataset_validation, layers=layers, params=evaluation_params(params, "selection"),
-                    diagnostics=validation_metrics, return_predictions=False)
+                    diagnostics=validation_metrics, return_predictions=False, **sample_kwargs)
             else:
                 selection_acc_per_epoch, _, _ = compute_classification_accuracy(
                     dataset=dataset_validation, layers=layers, params=evaluation_params(params, "selection"))

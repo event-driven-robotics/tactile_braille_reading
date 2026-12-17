@@ -184,6 +184,10 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
         evaluations.clear()
         train_split, validation_split = kwargs["ds_train"], kwargs["ds_validation"]
         params = kwargs["params"]
+        if params["validation_samples"]:
+            assert list(validation_split.validation_source_rows) == params["split_source_rows"]["validation"]
+            assert not hasattr(train_split, "validation_source_rows")
+            assert not hasattr(kwargs["ds_test"], "validation_source_rows")
         # More than one optimization batch, so this catches accidental M^2 evaluation.
         assert math.ceil(len(train_split) / params["batch_size"]) > 1
         result = actual(**kwargs)
@@ -220,7 +224,9 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                                "train_eval_interval": 0 if eprop_mode == "bellec" else (1 if evaluation_metric == "legacy_accuracy" else 5),
                                "eprop": eprop_mode is not None, "eprop_mode": eprop_mode or "frenkel",
                                "linear_decay": eprop_mode is None, "synapse": False,
-                               "quantize_weights": quantize_weights},
+                               "quantize_weights": quantize_weights,
+                               "validation_samples": evaluation_metric == "expected_accuracy",
+                               "gradient_sample_interval": 1 if evaluation_metric == "expected_accuracy" and eprop_mode is None else 0},
                 )
                 summary = json.loads((tmp_path / "results/actual" / trial /
                                       "hpo_summary.json").read_text())
@@ -266,6 +272,20 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                         assert rows[0]["acc_train"] == pytest.approx(metrics["acc_train"][0])
                         assert rows[0]["acc_validation"] == pytest.approx(metrics["acc_validation"][0])
                         assert "test_accuracy" not in rows[0]
+                        sample_path = file.parent / f"validation_samples_rep_{int(metrics[\x27repetition\x27]):03d}.jsonl"
+                        if evaluation_metric == "expected_accuracy":
+                            captured = [json.loads(line) for line in sample_path.read_text().splitlines()]
+                            assert [r["epoch"] for r in captured] == [1, 2]
+                            assert all(r["sample_schema_version"] == 2 and r["preprocessing_identifier"] == metrics["preprocessing_identifier"].item() for r in captured)
+                            assert all(r["split_fingerprint"] == metrics["split_fingerprint"].item() for r in captured)
+                            np.testing.assert_array_equal([np.mean(r["expected_correctness"]) for r in captured], metrics["acc_validation"])
+                        else:
+                            assert not sample_path.exists()
+                        if evaluation_metric == "expected_accuracy" and eprop_mode is None:
+                            assert metrics["gradient_sampled"].tolist() == [True, True]
+                            assert all(r["gradient_sampled"] is True for r in rows)
+                        else:
+                            assert "gradient_sampled" not in metrics
                         assert metrics["class_labels"].tolist() == ["G", "H", "I"]
                         assert metrics["validation_accuracy_expected_per_class"].shape == (2, 3)
                         assert metrics["train_online_margin_mean_per_class"].shape == (2, 3)

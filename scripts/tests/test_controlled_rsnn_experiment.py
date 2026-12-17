@@ -181,12 +181,16 @@ def test_invalid_joint_l1(extra):
         controlled.parse_arguments(["--letters","G","H","I",*extra])
 
 
-@pytest.mark.parametrize("flag,value", [("validation_samples", True)])
-def test_worker_rejects_pending_research_instrumentation(tmp_path, flag, value):
-    plan = controlled.build_plan(controlled.parse_arguments(["--letters", "G", "H", "--cpu"]))
+def test_worker_wires_validation_capture(monkeypatch, tmp_path):
+    plan = controlled.build_plan(controlled.parse_arguments(
+        ["--letters", "G", "H", "--cpu", "--validation-samples"]))
     assert plan["metrics_schema_version"] == 5
-    plan["fixed_parameters"][flag] = value
+    assert plan["fixed_parameters"]["validation_samples"] is True
+    monkeypatch.setattr(torch, "set_num_threads", lambda _: None)
+    monkeypatch.setattr(torch, "set_num_interop_threads", lambda _: None)
+    calls = []
+    monkeypatch.setattr(backbone, "train_and_evaluate", lambda **kw: calls.append(kw))
     path = tmp_path / "experiment_plan.json"
     controlled.write_json(path, plan)
-    with pytest.raises(ValueError, match="Research instrumentation is not integrated"):
-        controlled.worker(path, plan["conditions"][0]["trial_id"])
+    controlled.worker(path, plan["conditions"][0]["trial_id"])
+    assert calls[0]["overrides"]["validation_samples"] is True

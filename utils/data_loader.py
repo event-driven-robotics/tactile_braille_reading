@@ -301,6 +301,8 @@ def load_and_extract(params: dict, file_name: str, letter_written: list) -> tupl
         selected_taxels=selected, feature_map=fmap, expanded_feature_map=expanded,
         class_map=[dict(class_id=i, letter=s) for i,s in enumerate(letters)])
     ordered = {"train": source_ids[tr].tolist(), "validation": source_ids[va].tolist()}
+    if params.get("validation_samples") and ds_validation is not None:
+        ds_validation.validation_source_rows = tuple(ordered["validation"])
     params.update(dataset_identifier="sha256:"+checksum,
                   preprocessing=preprocessing, preprocessing_identifier=_identity(preprocessing),
                   split_fingerprint="ordered-source-membership-v2:"+_identity(

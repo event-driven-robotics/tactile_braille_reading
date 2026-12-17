@@ -188,12 +188,12 @@ def _rasterize(streams, nchan, base, selected, layout, duration, dt, legacy_empt
 
 def _feature_maps(layout, selected, copies):
     streams = STREAMS[layout]
-    pairs = ([(s, ch) for s in streams for ch in selected] if layout == "fa-sa-rows"
-             else [(s, ch) for ch in selected for s in streams])
-    feature_map = [dict(feature_id=i, stream=s, taxel_id=ch)
-                   for i, (s, ch) in enumerate(pairs)]
-    expanded = [dict(feature_id=c * len(pairs) + i, copy_id=c, stream=s, taxel_id=ch)
-                for c in range(copies) for i, (s, ch) in enumerate(pairs)]
+    pairs = ([(stream, taxel_id) for stream in streams for taxel_id in selected] if layout == "fa-sa-rows"
+             else [(stream, taxel_id) for taxel_id in selected for stream in streams])
+    feature_map = [dict(feature_id=base_feature_index, stream=stream, taxel_id=taxel_id)
+                   for base_feature_index, (stream, taxel_id) in enumerate(pairs)]
+    expanded = [dict(feature_id=copy_index * len(pairs) + base_feature_index, copy_id=copy_index, stream=stream, taxel_id=taxel_id)
+                for copy_index in range(copies) for base_feature_index, (stream, taxel_id) in enumerate(pairs)]
     return feature_map, expanded
 
 

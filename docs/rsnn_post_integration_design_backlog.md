@@ -46,7 +46,7 @@ Candidate validation budget to propose, not execute: tiny independent scalar ora
 ## Remaining read-only work
 
 - [x] Initial feasibility, memory model, S01–S10 inventory, preliminary CI02 and P6 review.
-- [ ] Detailed timestep state contract (companion note).
+- [x] [Detailed Bellec/Frenkel timestep state contract](rsnn_streaming_eprop_timestep_contract.md) (static source derivation; no executable oracle or validation yet).
 - [ ] Independent scalar/finite-sum derivation and worked oracle fixtures (no execution yet).
 - [ ] Detailed P6 graph-break/source inventory and prospective test budget.
 - [ ] Reconcile after research follow-up integration; audit new consumers and freeze a unified comparison checkpoint.

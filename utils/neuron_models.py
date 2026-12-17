@@ -516,8 +516,8 @@ class feedforward_layer:
         Returns
         -------
         tuple
-            (spk_rec, pre_reset_membrane_history) where:
-            - spk_rec : torch.Tensor
+            (spike_history, pre_reset_membrane_history) where:
+            - spike_history : torch.Tensor
                 Spike recordings [batch, timesteps, nb_neurons]
             - pre_reset_membrane_history : torch.Tensor
                 Membrane potential recordings [batch, timesteps, nb_neurons]
@@ -550,7 +550,7 @@ class feedforward_layer:
             self.reset_refractory_perdiod_counter()
 
         pre_reset_membrane_history = []
-        spk_rec = []
+        spike_history = []
         syn_rec = [] if return_syn else None
         synaptic_finite_flags = [] if not return_syn and self.use_synapse else None
         integrity_flags = []
@@ -620,7 +620,7 @@ class feedforward_layer:
                 integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
                                                     (unclamped_membrane_drive, threshold_relative_membrane, next_post_reset_membrane)]).all())
             pre_reset_membrane_history.append(membrane_drive)
-            spk_rec.append(spikes)
+            spike_history.append(spikes)
             if syn_rec is not None:
                 syn_rec.append(synaptic_drive)
             elif synaptic_finite_flags is not None:
@@ -635,7 +635,7 @@ class feedforward_layer:
 
         # Now we merge the recorded membrane potentials into a single tensor
         pre_reset_membrane_history = torch.stack(pre_reset_membrane_history, dim=1)
-        spk_rec = torch.stack(spk_rec, dim=1)
+        spike_history = torch.stack(spike_history, dim=1)
         if syn_rec is not None:
             syn_rec = torch.stack(syn_rec, dim=1)
         if not bool(torch.stack(integrity_flags).all()):
@@ -655,8 +655,8 @@ class feedforward_layer:
         self.threshold_rec = (torch.stack(threshold_rec).to(pre_reset_membrane_history.device)
                               if threshold_rec is not None else None)
         if return_syn:
-            return spk_rec, pre_reset_membrane_history, syn_rec
-        return spk_rec, pre_reset_membrane_history
+            return spike_history, pre_reset_membrane_history, syn_rec
+        return spike_history, pre_reset_membrane_history
 
 
 class recurrent_layer:
@@ -911,8 +911,8 @@ class recurrent_layer:
         Returns
         -------
         tuple
-            (spk_rec, pre_reset_membrane_history) where:
-            - spk_rec : torch.Tensor
+            (spike_history, pre_reset_membrane_history) where:
+            - spike_history : torch.Tensor
                 Spike recordings [batch, timesteps, nb_neurons]
             - pre_reset_membrane_history : torch.Tensor
                 Membrane potential recordings [batch, timesteps, nb_neurons]
@@ -948,7 +948,7 @@ class recurrent_layer:
             self.reset_refractory_perdiod_counter()
 
         pre_reset_membrane_history = []
-        spk_rec = []
+        spike_history = []
         syn_rec = [] if return_syn else None
         synaptic_finite_flags = [] if not return_syn else None
         integrity_flags = []
@@ -1027,7 +1027,7 @@ class recurrent_layer:
                 integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
                                                     (unclamped_membrane_drive, threshold_relative_membrane, next_post_reset_membrane)]).all())
             pre_reset_membrane_history.append(membrane_drive)
-            spk_rec.append(spikes)
+            spike_history.append(spikes)
             if syn_rec is not None:
                 syn_rec.append(synaptic_drive)
             elif synaptic_finite_flags is not None:
@@ -1042,7 +1042,7 @@ class recurrent_layer:
 
         # Now we merge the recorded membrane potentials into a single tensor
         pre_reset_membrane_history = torch.stack(pre_reset_membrane_history, dim=1)
-        spk_rec = torch.stack(spk_rec, dim=1)
+        spike_history = torch.stack(spike_history, dim=1)
         if syn_rec is not None:
             syn_rec = torch.stack(syn_rec, dim=1)
         if not bool(torch.stack(integrity_flags).all()):
@@ -1059,8 +1059,8 @@ class recurrent_layer:
         self.threshold_rec = (torch.stack(threshold_rec).to(pre_reset_membrane_history.device)
                               if threshold_rec is not None else None)
         if return_syn:
-            return spk_rec, pre_reset_membrane_history, syn_rec
-        return spk_rec, pre_reset_membrane_history
+            return spike_history, pre_reset_membrane_history, syn_rec
+        return spike_history, pre_reset_membrane_history
 
 
 class RA_I_mechanoreceptor():

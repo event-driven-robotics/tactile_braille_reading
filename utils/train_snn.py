@@ -1347,9 +1347,9 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
         raise ValueError("Expected one realized scalar threshold per timestep")
     K = resolve_supervision(params, T)
     start = 0 if K is None else T-K
-    targets = (w_in,w_rec,w_out) if grad_targets is None else grad_targets
-    active = tuple(w.requires_grad for w in targets)
-    for w, enabled in zip(targets,active):
+    gradient_targets = (w_in,w_rec,w_out) if grad_targets is None else grad_targets
+    active = tuple(w.requires_grad for w in gradient_targets)
+    for w, enabled in zip(gradient_targets,active):
         if enabled and w.grad is None:
             w.grad = torch.zeros_like(w)
         elif not enabled:
@@ -1419,23 +1419,23 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                 if mode == "frenkel":
                     surrogate_weighted_learning_signal = psi * hidden_learning_signal
                     if active[0]:
-                        targets[0].grad += lr_in * torch.einsum(
+                        gradient_targets[0].grad += lr_in * torch.einsum(
                             "br,bi->ri" if factorized else "br,bri->ri",surrogate_weighted_learning_signal,state_derivative_traces[0])
                     if active[1]:
-                        targets[1].grad += lr_rec * torch.einsum(
+                        gradient_targets[1].grad += lr_rec * torch.einsum(
                             "br,bj->rj" if factorized else "br,brj->rj",surrogate_weighted_learning_signal,state_derivative_traces[1])
                 else:
                     if active[0]:
-                        targets[0].grad += lr_in * torch.einsum("br,bri->ri",hidden_learning_signal,filtered_eligibility_traces[0])
+                        gradient_targets[0].grad += lr_in * torch.einsum("br,bri->ri",hidden_learning_signal,filtered_eligibility_traces[0])
                     if active[1]:
-                        targets[1].grad += lr_rec * torch.einsum("br,brj->rj",hidden_learning_signal,filtered_eligibility_traces[1])
+                        gradient_targets[1].grad += lr_rec * torch.einsum("br,brj->rj",hidden_learning_signal,filtered_eligibility_traces[1])
             if active[2]:
-                targets[2].grad += lr_out * torch.einsum("bo,br->or",class_error,filtered_hidden_spikes)
+                gradient_targets[2].grad += lr_out * torch.einsum("bo,br->or",class_error,filtered_hidden_spikes)
         if allow_autapses and (active[0] or active[1]):
             psi_prev = psi
         z_prev = z_t
     if active[1] and not allow_autapses:
-        targets[1].grad.fill_diagonal_(0.)
+        gradient_targets[1].grad.fill_diagonal_(0.)
 
 
 def save_weights(

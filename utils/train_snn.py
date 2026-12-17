@@ -1330,8 +1330,8 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
     soft = bool(params.get("soft_reset", False))
     beta = float(params["beta_mem_rec"])
     kappa = float(params["beta_mem"])
-    nominal = float(thr)
-    if not np.isfinite(nominal) or nominal <= 0:
+    nominal_threshold = float(thr)
+    if not np.isfinite(nominal_threshold) or nominal_threshold <= 0:
         raise ValueError("Nominal e-prop threshold must be positive and finite")
     if v.shape != z.shape or z.shape[:2] != (T,B) or yo.shape[:2] != (T,B):
         raise ValueError("Incompatible time/batch histories")
@@ -1387,7 +1387,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
         if trainable_families[0] or trainable_families[1]:
             realized_threshold_t = None if realized_threshold is None else realized_threshold[t]
             refractory_mask_t = None if refractory_mask is None else refractory_mask[t]
-            psi = _eprop_spike_derivative(v[t],nominal,params,mode,refractory_mask_t,realized_threshold_t)
+            psi = _eprop_spike_derivative(v[t],nominal_threshold,params,mode,refractory_mask_t,realized_threshold_t)
             # P5c: the receiver-specific coefficient is shared by the input
             # and recurrent eligibility families at this timestep.
             if not factorized:

@@ -146,7 +146,7 @@ def test_native_batch_reuse_master_targets_and_release(device,mode,bits,monkeypa
         assert active and not active["grad"]
         assert active["sink"]==[]
         w=active["masters"]
-        mathematical=(kw["w_in"],kw["w_rec"],kw["w_out"])
+        mathematical=(kw["input_math_weights"],kw["w_rec"],kw["w_out"])
         for master,proxy,ref in zip(w,mathematical,active["refs"]):
             assert proxy is ref()
             assert torch.equal(proxy,oracle(master,bits))

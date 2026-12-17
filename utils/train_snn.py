@@ -946,7 +946,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                                 nominal_threshold=params["spike_threshold"],
                                 hidden_pre_reset_membrane_history=mem_rec_hidden.permute(1, 0, 2),
                                 hidden_spike_history=spk_rec_hidden.permute(1, 0, 2),
-                                w_in=w_in_math,
+                                input_math_weights=w_in_math,
                                 w_rec=w_rec_math,
                                 w_out=w_out_math,
                                 params=params,
@@ -1305,7 +1305,7 @@ def eprop_eligibility_variant(params):
 
 @torch.no_grad()
 def grads_batch(expanded_input_history: torch.Tensor, readout_probability_history: torch.Tensor, one_hot_targets: torch.Tensor, nominal_threshold: float,
-                hidden_pre_reset_membrane_history: torch.Tensor, hidden_spike_history: torch.Tensor, w_in: torch.Tensor,
+                hidden_pre_reset_membrane_history: torch.Tensor, hidden_spike_history: torch.Tensor, input_math_weights: torch.Tensor,
                 w_rec: torch.Tensor, w_out: torch.Tensor, params: dict,
                 grad_targets: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None,
                 refractory_mask: torch.Tensor | None = None,
@@ -1347,7 +1347,7 @@ def grads_batch(expanded_input_history: torch.Tensor, readout_probability_histor
         raise ValueError("Expected one realized scalar threshold per timestep")
     supervision_steps = resolve_supervision(params, T)
     supervision_start = 0 if supervision_steps is None else T-supervision_steps
-    gradient_targets = (w_in,w_rec,w_out) if grad_targets is None else grad_targets
+    gradient_targets = (input_math_weights,w_rec,w_out) if grad_targets is None else grad_targets
     trainable_families = tuple(w.requires_grad for w in gradient_targets)
     for w, enabled in zip(gradient_targets,trainable_families):
         if enabled and w.grad is None:

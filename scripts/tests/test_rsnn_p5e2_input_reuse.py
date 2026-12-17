@@ -98,7 +98,7 @@ def test_native_same_forward_expansion_and_release(device,dtype,mode,copies,monk
         assert tuple(x.shape)==(active["shape"][1],active["shape"][0],active["shape"][2])
         assert x.stride()==(active["stride"][1],active["stride"][0],active["stride"][2])
         assert torch.equal(x,tile.permute(1,0,2))
-        assert kw["w_in"].shape[-1]==2*copies
+        assert kw["input_math_weights"].shape[-1]==2*copies
         original_grad(**kw)
         active["grad"]=True
     def step(opt,*a,**kw):

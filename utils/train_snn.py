@@ -1370,11 +1370,11 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
             raise ValueError("Invalid recurrent mathematical weights")
         self_weight = w_rec.diagonal()
         psi_prev = x.new_zeros((B,H))
-    pre = [None,None]
+    state_derivative_traces = [None,None]
     filtered = [None,None]
     for i, width in enumerate((I,H)):
         if active[i]:
-            pre[i] = x.new_zeros((B,width) if factorized else (B,H,width))
+            state_derivative_traces[i] = x.new_zeros((B,width) if factorized else (B,H,width))
             if mode == "bellec":
                 filtered[i] = x.new_zeros((B,H,width))
     bar_z = x.new_zeros((B,H)) if active[2] else None
@@ -1404,13 +1404,13 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                 if not active[i]:
                     continue
                 if factorized:
-                    pre[i] = beta * pre[i] + q
+                    state_derivative_traces[i] = beta * state_derivative_traces[i] + q
                 else:
-                    pre[i] = local_coefficient * pre[i] + q.unsqueeze(1)
+                    state_derivative_traces[i] = local_coefficient * state_derivative_traces[i] + q.unsqueeze(1)
                     if clamp_gate is not None:
-                        pre[i] = pre[i] * clamp_gate[t].unsqueeze(-1)
+                        state_derivative_traces[i] = state_derivative_traces[i] * clamp_gate[t].unsqueeze(-1)
                 if mode == "bellec":
-                    local = pre[i].unsqueeze(1) if factorized else pre[i]
+                    local = state_derivative_traces[i].unsqueeze(1) if factorized else state_derivative_traces[i]
                     filtered[i] = kappa * filtered[i] + psi.unsqueeze(-1) * local
         if t >= start:
             err = yo[t].to(dtype) - yt_float
@@ -1420,10 +1420,10 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                     post = psi * learning
                     if active[0]:
                         targets[0].grad += lr_in * torch.einsum(
-                            "br,bi->ri" if factorized else "br,bri->ri",post,pre[0])
+                            "br,bi->ri" if factorized else "br,bri->ri",post,state_derivative_traces[0])
                     if active[1]:
                         targets[1].grad += lr_rec * torch.einsum(
-                            "br,bj->rj" if factorized else "br,brj->rj",post,pre[1])
+                            "br,bj->rj" if factorized else "br,brj->rj",post,state_derivative_traces[1])
                 else:
                     if active[0]:
                         targets[0].grad += lr_in * torch.einsum("br,bri->ri",learning,filtered[0])

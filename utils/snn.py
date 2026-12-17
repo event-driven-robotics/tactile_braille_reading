@@ -140,11 +140,11 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
     Returns
     -------
     tuple
-        (readout_activity, other_recs) where:
+        (readout_activity, auxiliary_histories) where:
         - readout_activity : torch.Tensor
             Emitted readout spikes (BPTT) or class probabilities (e-prop)
             [batch, time, output_neurons]
-        - other_recs : list
+        - auxiliary_histories : list
             [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history] recordings from layers
             - hidden_pre_reset_membrane_history : torch.Tensor [batch, time, hidden_neurons]
             - hidden_spike_history : torch.Tensor [batch, time, hidden_neurons]
@@ -243,16 +243,16 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
                 readout_projection, params['data_steps'], params["lower_bound"], return_syn=return_syn)
 
     if return_syn:
-        other_recs = [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history,
+        auxiliary_histories = [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history,
                       hidden_synaptic_history, syn_rec_readout]
     else:
-        other_recs = [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history]
+        auxiliary_histories = [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history]
 
-    check_activity(readout_activity, other_recs, inputs, params, layers)
+    check_activity(readout_activity, auxiliary_histories, inputs, params, layers)
     if _eprop_weight_sink is not None:
         # Keep the actual pre-mask mathematical recurrent matrix (including
         # its diagonal for autapses), not a newly quantized or cloned tensor.
         _eprop_weight_sink.append((input_math_weights, recurrent_math_weights, readout_math_weights))
     if _eprop_input_sink is not None:
         _eprop_input_sink.append(expanded_inputs)
-    return readout_activity, other_recs
+    return readout_activity, auxiliary_histories

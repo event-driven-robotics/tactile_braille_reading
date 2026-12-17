@@ -943,7 +943,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     grads_batch(expanded_input_history=eprop_input.permute(1, 0, 2),
                                 readout_probability_history=readout_probabilities.permute(1, 0, 2),
                                 one_hot_targets=one_hot_encoded,
-                                thr=params["spike_threshold"],
+                                nominal_threshold=params["spike_threshold"],
                                 hidden_pre_reset_membrane_history=mem_rec_hidden.permute(1, 0, 2),
                                 hidden_spike_history=spk_rec_hidden.permute(1, 0, 2),
                                 w_in=w_in_math,
@@ -1304,7 +1304,7 @@ def eprop_eligibility_variant(params):
 
 
 @torch.no_grad()
-def grads_batch(expanded_input_history: torch.Tensor, readout_probability_history: torch.Tensor, one_hot_targets: torch.Tensor, thr: float,
+def grads_batch(expanded_input_history: torch.Tensor, readout_probability_history: torch.Tensor, one_hot_targets: torch.Tensor, nominal_threshold: float,
                 hidden_pre_reset_membrane_history: torch.Tensor, hidden_spike_history: torch.Tensor, w_in: torch.Tensor,
                 w_rec: torch.Tensor, w_out: torch.Tensor, params: dict,
                 grad_targets: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None,
@@ -1330,8 +1330,8 @@ def grads_batch(expanded_input_history: torch.Tensor, readout_probability_histor
     soft_reset = bool(params.get("soft_reset", False))
     beta = float(params["beta_mem_rec"])
     kappa = float(params["beta_mem"])
-    nominal_threshold = float(thr)
-    if not np.isfinite(nominal_threshold) or nominal_threshold <= 0:
+    nominal_threshold_float = float(nominal_threshold)
+    if not np.isfinite(nominal_threshold_float) or nominal_threshold_float <= 0:
         raise ValueError("Nominal e-prop threshold must be positive and finite")
     if hidden_pre_reset_membrane_history.shape != hidden_spike_history.shape or hidden_spike_history.shape[:2] != (T,B) or readout_probability_history.shape[:2] != (T,B):
         raise ValueError("Incompatible time/batch histories")
@@ -1387,7 +1387,7 @@ def grads_batch(expanded_input_history: torch.Tensor, readout_probability_histor
         if trainable_families[0] or trainable_families[1]:
             realized_threshold_t = None if realized_threshold is None else realized_threshold[t]
             refractory_mask_t = None if refractory_mask is None else refractory_mask[t]
-            psi = _eprop_spike_derivative(hidden_pre_reset_membrane_history[t],nominal_threshold,params,mode,refractory_mask_t,realized_threshold_t)
+            psi = _eprop_spike_derivative(hidden_pre_reset_membrane_history[t],nominal_threshold_float,params,mode,refractory_mask_t,realized_threshold_t)
             # P5c: the receiver-specific coefficient is shared by the input
             # and recurrent eligibility families at this timestep.
             if not use_factorized_traces:

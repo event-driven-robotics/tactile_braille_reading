@@ -1372,11 +1372,11 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
         psi_prev = x.new_zeros((B,H))
     state_derivative_traces = [None,None]
     filtered_eligibility_traces = [None,None]
-    for family_index, width in enumerate((I,H)):
+    for family_index, presynaptic_width in enumerate((I,H)):
         if trainable_families[family_index]:
-            state_derivative_traces[family_index] = x.new_zeros((B,width) if use_factorized_traces else (B,H,width))
+            state_derivative_traces[family_index] = x.new_zeros((B,presynaptic_width) if use_factorized_traces else (B,H,presynaptic_width))
             if mode == "bellec":
-                filtered_eligibility_traces[family_index] = x.new_zeros((B,H,width))
+                filtered_eligibility_traces[family_index] = x.new_zeros((B,H,presynaptic_width))
     filtered_hidden_spikes = x.new_zeros((B,H)) if trainable_families[2] else None
     previous_hidden_spikes = x.new_zeros((B,H))
     one_hot_targets = yt.to(dtype)

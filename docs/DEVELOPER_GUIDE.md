@@ -2,7 +2,7 @@
 
 ## Research branch status and reading guide
 
-P3 is closed (33/33 scientific decisions accepted). Start with [P3 closure and evidence index](rsnn_performance_p3_closure.md), [model conventions](rsnn_model_conventions.md), and [P4 reference specification](rsnn_performance_p4_reference.md) and [local pilot execution](rsnn_performance_p4_execution.md). The [roadmap](rsnn_performance_plan.md) and [decision register](rsnn_performance_p3_correction_register.md) provide the chronological record. The final validated implementation is e49821c; P4 is closed and R1 is approved and frozen at e49821c; see [accepted baseline and registry](rsnn_performance_p4_results.md). [P5 plan](rsnn_performance_p5_plan.md): P5.0–P5e.2 individually accepted within documented scope; bounded cumulative assessment approved, validation pending. Other production changes remain gated. Older work-package descriptions below retain their historical context.
+P3 is closed (33/33 scientific decisions accepted). Start with [P3 closure and evidence index](rsnn_performance_p3_closure.md), [model conventions](rsnn_model_conventions.md), and [P4 reference specification](rsnn_performance_p4_reference.md) and [local pilot execution](rsnn_performance_p4_execution.md). The [roadmap](rsnn_performance_plan.md) and [decision register](rsnn_performance_p3_correction_register.md) provide the chronological record. The final validated implementation is e49821c; P4 is closed and R1 is approved and frozen at e49821c; see [accepted baseline and registry](rsnn_performance_p4_results.md). [P5 plan](rsnn_performance_p5_plan.md): P5 formally closed 2026-12-17, including the accepted cumulative assessment; see [closure and evidence register](rsnn_performance_p5_closure.md) and [post-P5 review](rsnn_post_p5_work_packages.md). Other production changes remain gated. Older work-package descriptions below retain their historical context.
 
 This guide captures operational details for contributors maintaining and extending the RSNN training pipeline.
 
@@ -240,3 +240,8 @@ P5e.2 closure: 1935/1935 distinct tests passed, zero failures/errors/skips; clea
 ## Cumulative P5 assessment — approved 2026-12-16
 
 See the [fixed cumulative protocol](rsnn_performance_p5_cumulative_protocol.md). 28 exact short pairs, 10 exact real capture pairs before clean measurements, 24 timing pairs, two clean two-copy CUDA e-prop memory pairs. 144 training executions / 264 updates, conditional W0 only. R1 frozen; no automatic extensions or acceptance. Local results pending.
+
+
+## Formal cumulative P5 closure — 2026-12-17
+
+User accepted the cumulative assessment with all documented caveats. [Evidence register](rsnn_performance_p5_closure.md) and [post-P5 review](rsnn_post_p5_work_packages.md). 144 executions, 264 updates, 72 exact matched pairs, 1935 verified regression records; scoped CUDA BPTT and two-copy CUDA e-prop memory improvements. No additional experiments or P6 implementation; R1 and P5 pins unchanged. Historical status descriptions above are retained as chronological records.

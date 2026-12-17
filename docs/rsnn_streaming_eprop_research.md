@@ -1,6 +1,6 @@
 # Future research — streaming (online-in-time) e-prop
 
-**Opened 2026-12-16 at the user's request.** Research opportunity only: no implementation, scientific reference change, or experimental campaign authorized by this document. R1 remains e49821cb75b5a862a5d229a7efc80fb40e5a36eb; P5a is a separate low-risk optimization. [P5.0 memory evidence](rsnn_performance_p5_memory_protocol.md), [R1 model conventions](rsnn_model_conventions.md), [R1 contract](rsnn_performance_p4_reference.md).
+**Opened 2026-12-16 at the user's request.** Research opportunity only: no implementation, scientific reference change, or experimental campaign authorized by this document. R1 remains e49821cb75b5a862a5d229a7efc80fb40e5a36eb; P5 is now [closed and accepted](rsnn_performance_p5_closure.md) as of 2026-12-17; accepted P5 production bf71ca9397a97c00e30552bf85658324b04344da is the immediate eager predecessor. [P5.0 memory evidence](rsnn_performance_p5_memory_protocol.md), [R1 model conventions](rsnn_model_conventions.md), [R1 contract](rsnn_performance_p4_reference.md).
 
 ## Motivation
 
@@ -52,4 +52,4 @@ First derive a tiny scalar streaming oracle against the approved finite-sum loca
 
 Then use a small H12/T64 synthetic pair and the audited W2 H12/T3700 case to discriminate sequence-length memory effects, plus short H50 to distinguish eligibility scaling. Start with a minimally instrumented and a phase-resolved run; paired repeat timing only for promising variants. Increase H or T separately if useful and feasible. No H450 campaign, real held-out data or remote jobs by default. Preserve all raw evidence and report limitations.
 
-**Disposition:** separate future research opportunity after the low-risk P5 queue, with its own design approval, implementation and validation gate. Do not conflate an online learning-policy change with exact-preserving streaming state computation.
+**Disposition:** separate future research opportunity after P5 closure; see [post-P5 work-package review](rsnn_post_p5_work_packages.md). Own design approval, implementation and validation gate; no implementation or experiments authorized. Do not conflate an online learning-policy change with exact-preserving streaming state computation.

@@ -85,3 +85,8 @@ Reopened archive: both algorithms have exactly 224017920 allocated and 297795584
 
 
 P5.0 follow-up accepted 2026-12-16: [measured phase attribution](rsnn_performance_p5_memory_protocol.md) verifies that H12 forward peak dominates both algorithms, H50 Bellec gradient peak dominates and Frenkel's whole peak is 10.3% lower in the short synthetic fixture. Additional gradient peaks are ~39–40% lower for Frenkel. These are separate-session results, not changes to this frozen P4 baseline. [Future streaming e-prop proposal](rsnn_streaming_eprop_research.md) documents a potential way to reduce shared temporal-history memory; no implementation or measured benefit yet.
+
+
+## Subsequent cumulative P5 acceptance (2026-12-17)
+
+R1 remains unchanged. Accepted optimized production pin bf71ca9397a97c00e30552bf85658324b04344da; see [P5 closure and evidence register](rsnn_performance_p5_closure.md) for contemporaneous comparisons and limitations. Historical P4 evidence is not replaced or pooled. P5 is not a new scientific reference.

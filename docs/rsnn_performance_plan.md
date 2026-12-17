@@ -1,9 +1,9 @@
 # RSNN performance research — roadmap and progress tracker
 
-Updated: 2026-12-16 | Branch: research/rsnn-performance
+Updated: 2026-12-17 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
-Approved reference: **R1 = e49821cb75b5a862a5d229a7efc80fb40e5a36eb**. P3 and P4 closed 2026-12-16. [Accepted W0–W2 baseline and registry](rsnn_performance_p4_results.md); [P5 plan](rsnn_performance_p5_plan.md): P5.0–P5e.2 accepted; bounded cumulative assessment approved, validation pending. A16/A24 deferred.
-Read [AGENTS.md](../AGENTS.md) before proceeding. Bounded cumulative P5 local exact-first assessment only; no further optimization, workload expansion, remote jobs, W3–W6 or merge without explicit approval.
+Approved reference: **R1 = e49821cb75b5a862a5d229a7efc80fb40e5a36eb**. P3 and P4 closed 2026-12-16. [Accepted W0–W2 baseline and registry](rsnn_performance_p4_results.md); [P5 plan](rsnn_performance_p5_plan.md): P5 closed and accepted 2026-12-17; [cumulative closure](rsnn_performance_p5_closure.md). A16/A24 deferred.
+Read [AGENTS.md](../AGENTS.md) before proceeding. Post-P5 static work-package review only; no further experiments, production rename, P6 implementation, workload expansion, remote jobs or merge without explicit approval.
 
 ## Objective
 
@@ -18,8 +18,9 @@ Reduce end-to-end training time and memory consumption of the existing framework
 | P2 | P2a approved; P2b closed and D01–D08 approved; P2c closed and D09–D11 approved; P2d closed and D12–D17 approved; P2e initial measurements complete including real train/validation binned-input impact; D18–D24 approved; P2e closed; P2f authorized; primitive quantization/connectivity/precision measurements complete; learning-path precision complete; D25 FP32 standard approved; checkpoint and monitoring initial measurements complete; D26–D31 approved; P2f closed; P2g complete in revised scope, P2 closed 2026-12-15 | Establish reproducible legacy measurements | Synthetic oracle comparisons plus matched realistic timing; immutable L0 manifests, profiles and discrepancies |
 | P3 | Closed and accepted 2026-12-16 (D01–D33) | Resolve correctness discrepancies | [Closure and evidence index](rsnn_performance_p3_closure.md); 1636 full regression tests passed at e49821c |
 | P4 | Closed and accepted 2026-12-16 | Freeze R1 scientific reference | [Accepted results](rsnn_performance_p4_results.md): 1636 tests, 28 exact W1 and 32 exact W2 comparisons |
-| P5 | P5.0–P5e.2 individually accepted; bounded cumulative assessment approved, validation pending | Low-risk eager optimizations | [Plan](rsnn_performance_p5_plan.md) · [P5e.2 closure](rsnn_performance_p5e2_protocol.md) |
-| P6 | Blocked by P5 review | Compilation and launch reduction | Functional core, graph-break analysis, compile amortization, matched forward/backward and complete feature tests |
+| P5 | Closed and accepted 2026-12-17 | Low-risk eager optimizations | [Cumulative closure](rsnn_performance_p5_closure.md): 72 exact pairs, 1935 verified tests, scoped CUDA BPTT and two-copy memory benefits |
+| N1 (separate) | Static preliminary review; inventory recommended, no rename authorized | Semantic naming/readability | [Post-P5 review](rsnn_post_p5_work_packages.md); prioritized inventory and compatibility proposal |
+| P6 | Design review pending separate approval; implementation blocked | Compilation and launch reduction | Functional core, graph-break analysis, compile amortization, matched forward/backward and complete feature tests |
 | P7 | Blocked by P6 review | Specialized recurrent kernels if justified | Evidence of remaining bottleneck; compare CUDA/Triton or compiled scan only if warranted; preserve fallback |
 | P8 | Blocked by prior gates | End-to-end and HPO evaluation | Matched multi-seed validation, throughput, memory, full monitoring, resume, both e-prop modes, CPU/GPU regression |
 | P9 | Blocked by P8 review | Integration decision | User approves changes, documentation and any merge; no automatic merge |
@@ -784,3 +785,8 @@ Final archive run_20261216_180451_1cCkhM.zip, SHA256 f231fde0e761d6251808f3437cd
 ## Cumulative P5 assessment — approved 2026-12-16
 
 See the [fixed cumulative protocol](rsnn_performance_p5_cumulative_protocol.md). 28 exact short pairs, 10 exact real capture pairs before clean measurements, 24 timing pairs, two clean two-copy CUDA e-prop memory pairs. 144 training executions / 264 updates, conditional W0 only. R1 frozen; no automatic extensions or acceptance. Local results pending.
+
+
+## Formal cumulative P5 closure — 2026-12-17
+
+User accepted the cumulative assessment with all documented caveats. [Evidence register](rsnn_performance_p5_closure.md) and [post-P5 review](rsnn_post_p5_work_packages.md). 144 executions, 264 updates, 72 exact matched pairs, 1935 verified regression records; scoped CUDA BPTT and two-copy CUDA e-prop memory improvements. No additional experiments or P6 implementation; R1 and P5 pins unchanged. Historical status descriptions above are retained as chronological records.

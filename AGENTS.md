@@ -3,7 +3,7 @@
 ## Scope and authority
 This branch investigates acceleration of the existing RSNN without loss of supported functionality or scientific validity. Read [the performance roadmap and tracker](docs/rsnn_performance_plan.md), [Developer Guide](docs/DEVELOPER_GUIDE.md), and [metric diagnostics plan](docs/rsnn_metric_diagnostics_plan.md) before working. The performance tracker is the branch-specific source of truth; historical plans are context, not authority to change other workstreams. Follow the user's latest explicit decisions.
 
-Current authorization (2026-12-16): **P3/P4 closed; R1 frozen at e49821cb75b5a862a5d229a7efc80fb40e5a36eb. P5.0–P5e.2 individually accepted within documented scope; P5e.2 clean two-batch CUDA Frenkel allocated peak reduced 19.276%, exact final replay and 1935/1935 regression passed.** Read [R1 contract](docs/rsnn_performance_p4_reference.md), [P5 plan](docs/rsnn_performance_p5_plan.md), [P5e.2 closure](docs/rsnn_performance_p5e2_protocol.md). No further individual P5e.2 runs. Cumulative P5 comparison approved within the fixed [protocol](docs/rsnn_performance_p5_cumulative_protocol.md); no automatic extension. Semantic naming audit, streaming, remote jobs, dependency changes, merge, P6/P7 and held-out use separately gated. Preserve all prior evidence and other jobs. A16/A24 deferred.
+Current authorization (2026-12-17): **P3/P4/P5 closed and accepted; R1 frozen at e49821cb75b5a862a5d229a7efc80fb40e5a36eb; accepted P5 production bf71ca9397a97c00e30552bf85658324b04344da.** [P5 closure and evidence register](docs/rsnn_performance_p5_closure.md): exact 72 matched pairs, 1935 verified regression records, CUDA BPTT practical runtime benefit and two-copy Bellec/Frenkel memory benefit; all caveats retained. [Post-P5 review](docs/rsnn_post_p5_work_packages.md): static naming/readability investigation first recommended; no production rename, additional experiments, P6 implementation, streaming implementation, remote jobs, dependency changes, merge or held-out use authorized. Preserve all prior evidence and other jobs. A16/A24 deferred.
 
 ## Legacy is not ground truth
 - Preserve the original main revision, raw data, run artifacts and observed outputs. Refer to it as L0 (legacy), never as verified correctness.
@@ -57,3 +57,8 @@ Use the pinned W0–W2 runner and preserve all attempts. Full regression once; n
 ## Cumulative P5 assessment — approved 2026-12-16
 
 Follow the [fixed cumulative protocol](docs/rsnn_performance_p5_cumulative_protocol.md). 28 exact short pairs, 10 exact real capture pairs before clean measurements, 24 timing pairs, two clean two-copy CUDA e-prop memory pairs. 144 training executions / 264 updates, conditional W0 only. R1 frozen; no automatic extensions or acceptance. Local results pending.
+
+
+## Formal cumulative P5 closure — 2026-12-17
+
+User accepted the cumulative assessment with all documented caveats. [Evidence register](docs/rsnn_performance_p5_closure.md) and [post-P5 review](docs/rsnn_post_p5_work_packages.md). 144 executions, 264 updates, 72 exact matched pairs, 1935 verified regression records; scoped CUDA BPTT and two-copy CUDA e-prop memory improvements. No additional experiments or P6 implementation; R1 and P5 pins unchanged. Historical status descriptions above are retained as chronological records.

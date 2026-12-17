@@ -1,4 +1,4 @@
-# Cumulative P5 against frozen R1 — approved bounded assessment
+# Cumulative P5 against frozen R1 — executed and accepted
 
 User approved the cumulative budget on 2026-12-16. No production modification, R1 promotion, merge, naming audit, streaming, P6/P7 or remote job authorized. R1 is e49821cb75b5a862a5d229a7efc80fb40e5a36eb; cumulative P5 is bf71ca9397a97c00e30552bf85658324b04344da. See [R1 contract](rsnn_performance_p4_reference.md), [P5 plan](rsnn_performance_p5_plan.md) and [P5e.2 closure](rsnn_performance_p5e2_protocol.md).
 
@@ -34,4 +34,9 @@ Median paired runtime reduction >=5% and >=2/3 faster pairs is an improvement sc
 
 Outputs: unique results/rsnn_performance/p5/cumulative/run_* with report.md, comparison.json, regression.json, full.xml, summary.csv, figures (runtime, paired speedup, variability, one/two-copy CUDA memory), raw per-worker records/logs, source/environment and exit status; adjacent ZIP and SHA256 sidecar. Failure paths attempt to retain partial records and package them; hard kill/power failure may prevent packaging. No automatic cleanup of evidence. Review returned archive before cumulative closure.
 
-Implementation prepared; local end-to-end CUDA validation pending. No new experimental evidence or speed claim.
+Executed 2026-12-16; accepted and closed 2026-12-17. See [closure and evidence register](rsnn_performance_p5_closure.md). The commands above are historical reproduction instructions, not authorization to rerun.
+
+
+## Formal cumulative P5 closure — 2026-12-17
+
+User accepted the cumulative assessment with all documented caveats. [Evidence register](rsnn_performance_p5_closure.md) and [post-P5 review](rsnn_post_p5_work_packages.md). 144 executions, 264 updates, 72 exact matched pairs, 1935 verified regression records; scoped CUDA BPTT and two-copy CUDA e-prop memory improvements. No additional experiments or P6 implementation; R1 and P5 pins unchanged. Historical status descriptions above are retained as chronological records.

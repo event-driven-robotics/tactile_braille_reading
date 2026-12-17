@@ -1,6 +1,6 @@
 # P5 — Resource-efficient eager optimization plan (review required)
 
-**Updated 2026-12-16: P5.0–P5e.2 individually accepted within documented scope; cumulative assessment approved; validation pending.** R1 frozen at `e49821cb75b5a862a5d229a7efc80fb40e5a36eb`. P5e.2 final clean memory gate and 1935 tests passed; [closure](rsnn_performance_p5e2_protocol.md). Cumulative comparison, naming audit, streaming, remote jobs, precision/dependency change, merge and P6/P7 remain gated. [R1 contract](rsnn_performance_p4_reference.md) remains binding.
+**Updated 2026-12-17: P5 closed and accepted, including cumulative assessment.** R1 frozen at `e49821cb75b5a862a5d229a7efc80fb40e5a36eb`. P5e.2 final clean memory gate and 1935 tests passed; [closure](rsnn_performance_p5e2_protocol.md). See [cumulative closure and register](rsnn_performance_p5_closure.md) and [post-P5 review](rsnn_post_p5_work_packages.md). No further P5 runs; naming implementation, streaming, remote jobs, precision/dependency change, merge and P6/P7 remain gated. [R1 contract](rsnn_performance_p4_reference.md) remains binding.
 
 ## Objective and evidence
 
@@ -38,7 +38,7 @@ The user approved the resource-efficient screening methodology on 2026-12-16; th
 
 New measurements (when authorized) go to unique permanent `results/rsnn_performance/p5/<candidate>/run_*/` directories; preserve raw logs, source and environment manifests, correctness diffs, phase memory, timing samples, report, exit status, ZIP and SHA256. No overwrites of P4/P3, raw real data in archives, dependency changes, or remote jobs. Commit harnesses, specifications and summarized evidence. The original R1 data remains immutable.
 
-**Current gate:** P5e.2 accepted; bounded cumulative comparison against R1 approved, execution pending. See [protocol](rsnn_performance_p5_cumulative_protocol.md). No further individual P5e.2 runs.
+**Current gate:** P5 closed; naming/readability static inventory recommended. No further P5 experiments or P6 implementation. See [post-P5 review](rsnn_post_p5_work_packages.md).
 
 
 ### P5d preliminary review — historical design, now authorized
@@ -82,3 +82,8 @@ P5e.2 subsequently authorized and implemented in bf71ca9. See [separate protocol
 ## Cumulative P5 assessment — approved 2026-12-16
 
 See the [fixed cumulative protocol](rsnn_performance_p5_cumulative_protocol.md). 28 exact short pairs, 10 exact real capture pairs before clean measurements, 24 timing pairs, two clean two-copy CUDA e-prop memory pairs. 144 training executions / 264 updates, conditional W0 only. R1 frozen; no automatic extensions or acceptance. Local results pending.
+
+
+## Formal cumulative P5 closure — 2026-12-17
+
+User accepted the cumulative assessment with all documented caveats. [Evidence register](rsnn_performance_p5_closure.md) and [post-P5 review](rsnn_post_p5_work_packages.md). 144 executions, 264 updates, 72 exact matched pairs, 1935 verified regression records; scoped CUDA BPTT and two-copy CUDA e-prop memory improvements. No additional experiments or P6 implementation; R1 and P5 pins unchanged. Historical status descriptions above are retained as chronological records.

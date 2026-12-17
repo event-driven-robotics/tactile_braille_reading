@@ -86,18 +86,18 @@ class ClassificationMetrics:
         total_other_class_score = scores.sum(1) - true_class_score
         margin = true_class_score - max_other_class_score
         tie = (scores == scores.amax(1, keepdim=True)).sum(1) > 1
-        expected = expected_correctness(scores, targets)
+        expected_correctness_per_sample = expected_correctness(scores, targets)
         log_probs = F.log_softmax(scores, dim=1)
         probabilities = log_probs.exp()
         entropy = -(probabilities * log_probs).sum(1) / math.log(c)
         nll = -log_probs.gather(1, targets[:, None]).squeeze(1)
-        hidden = temporal_sum(hidden_spikes.detach()).to(torch.float64).mean(1)
-        silent = (scores == 0).all(1)
+        mean_hidden_spike_count = temporal_sum(hidden_spikes.detach()).to(torch.float64).mean(1)
+        zero_score_row = (scores == 0).all(1)
         self.batches.append(torch.stack([
-            true_class_score, max_other_class_score, margin, tie, expected, hidden, silent,
+            true_class_score, max_other_class_score, margin, tie, expected_correctness_per_sample, mean_hidden_spike_count, zero_score_row,
             total_other_class_score, entropy, nll, targets,
         ], dim=1).to(torch.float64))
-        return expected
+        return expected_correctness_per_sample
 
     def summarize(self):
         if not self.batches:
@@ -105,7 +105,7 @@ class ClassificationMetrics:
         a = torch.cat(self.batches).cpu().numpy()
         if not np.isfinite(a).all():
             raise FloatingPointError("Non-finite classification diagnostics.")
-        true_class_score, max_other_class_score, margin, tie, expected, hidden, silent, total_other_class_score, entropy, nll, target = a.T
+        true_class_score, max_other_class_score, margin, tie, expected_correctness_per_sample, mean_hidden_spike_count, zero_score_row, total_other_class_score, entropy, nll, target = a.T
         c = self.num_classes
         counts = np.bincount(target.astype(int), minlength=c)
         per_class_accuracy = np.full(c, np.nan)
@@ -115,13 +115,13 @@ class ClassificationMetrics:
         per_class_positive_margin = np.full(c, np.nan)
         for label in np.flatnonzero(counts):
             mask = target == label
-            per_class_accuracy[label] = expected[mask].mean()
+            per_class_accuracy[label] = expected_correctness_per_sample[mask].mean()
             per_class_margin[label] = margin[mask].mean()
             per_class_nll[label] = nll[mask].mean()
             per_class_median_margin[label] = np.median(margin[mask])
             per_class_positive_margin[label] = (margin[mask] > 0).mean()
         return {
-            "accuracy_expected": float(expected.mean()),
+            "accuracy_expected": float(expected_correctness_per_sample.mean()),
             "accuracy_expected_macro": float(np.nanmean(per_class_accuracy)),
             "accuracy_expected_per_class": per_class_accuracy.tolist(),
             "margin_mean_per_class": per_class_margin.tolist(),
@@ -141,8 +141,8 @@ class ClassificationMetrics:
             "score_incorrect_mean": float(total_other_class_score.mean() / (c - 1)),
             "score_incorrect_total_mean": float(total_other_class_score.mean()),
             "tie_fraction": float(tie.mean()),
-            "output_silent_fraction": float("nan") if self.eprop else float(silent.mean()),
-            "hidden_spikes_mean": float(hidden.mean()),
+            "output_silent_fraction": float("nan") if self.eprop else float(zero_score_row.mean()),
+            "hidden_spikes_mean": float(mean_hidden_spike_count.mean()),
             "predictive_entropy_normalized": float(entropy.mean()),
             "loss_classification": float(nll.mean()),
         }

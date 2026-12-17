@@ -574,7 +574,7 @@ class feedforward_layer:
             else:
                 membrane_drive = self.beta*post_reset_membrane + syn_drive
 
-            raw_drive = membrane_drive
+            unclamped_membrane_drive = membrane_drive
             if lower_bound is not None:
                 membrane_drive = torch.clamp_min(
                     membrane_drive, float(lower_bound))
@@ -618,7 +618,7 @@ class feedforward_layer:
 
             with torch.no_grad():
                 integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
-                                                    (raw_drive, mthr, next_post_reset_membrane)]).all())
+                                                    (unclamped_membrane_drive, mthr, next_post_reset_membrane)]).all())
             mem_rec.append(membrane_drive)
             spk_rec.append(out)
             if syn_rec is not None:
@@ -985,7 +985,7 @@ class recurrent_layer:
 
             if clamp_rec is not None:
                 clamp_rec.append((membrane_drive >= float(lower_bound)).detach())
-            raw_drive = membrane_drive
+            unclamped_membrane_drive = membrane_drive
             if lower_bound is not None:
                 membrane_drive = torch.clamp_min(
                     membrane_drive, float(lower_bound))
@@ -1025,7 +1025,7 @@ class recurrent_layer:
 
             with torch.no_grad():
                 integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
-                                                    (raw_drive, mthr, next_post_reset_membrane)]).all())
+                                                    (unclamped_membrane_drive, mthr, next_post_reset_membrane)]).all())
             mem_rec.append(membrane_drive)
             spk_rec.append(out)
             if syn_rec is not None:

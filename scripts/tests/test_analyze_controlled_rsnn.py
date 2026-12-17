@@ -221,3 +221,21 @@ def test_failed_full_budget_repetition_excluded_from_exploratory_analysis(tmp_pa
     assert report["excluded_repetitions"] == [{
         "repetition_id": repetitions[0]["repetition_id"],
         "reason": "failed repetition", "epochs": 2}]
+
+
+def test_v5_fp32_loss_decomposition_uses_two_addition_roundoff_bound():
+    import struct
+    fp32 = lambda v: struct.unpack("f", struct.pack("f", v))[0]
+    cls, l1, l2 = map(fp32, (1.0, 0.000001, 0.000001))
+    total = fp32(cls + fp32(l1+l2))
+    terms = [total, cls, l1, l2]
+    row = {"metrics_schema_version":5, "realized_dtype":"torch.float32",
+           "training_loss_aggregation":"sample_weighted_batch_objective_mean"}
+    assert analysis.loss_decomposition_matches(row, terms)
+    assert not analysis.loss_decomposition_matches({}, terms)
+    assert not analysis.loss_decomposition_matches(row, [total+1e-4, cls, l1, l2])
+    with pytest.raises(ValueError, match="aggregation"):
+        analysis.loss_decomposition_matches({**row, "training_loss_aggregation":"unknown"}, terms)
+    with pytest.raises(ValueError, match="dtype"):
+        analysis.loss_decomposition_matches({**row, "realized_dtype":None}, terms)
+    assert not analysis.loss_decomposition_matches({**row, "realized_dtype":"torch.float64"}, terms)

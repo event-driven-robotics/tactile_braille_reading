@@ -132,6 +132,31 @@ def pareto_summary(summaries, phase, complete):
     return {"available": True, "frontier": frontier, "accuracy_tolerances": choices}
 
 
+def loss_decomposition_matches(row, terms):
+    """Check the recorded total, not a reconstruction of the training objective.
+
+    Historical rows keep their original check. In v5 the native FP32 batch
+    objective contains two rounded additions; the separately recorded
+    components and total are each sample-weighted in float64. Bound the
+    native addition roundoff only for explicitly declared FP32 v5 rows.
+    This is an archive consistency check, not a trajectory tolerance.
+    """
+    if row.get("metrics_schema_version") == 5:
+        require(row.get("training_loss_aggregation") == "sample_weighted_batch_objective_mean",
+                "Unknown v5 training loss aggregation")
+        dtype = row.get("realized_dtype")
+        require(dtype in ("torch.float32", "torch.float64"), "Missing or unknown v5 loss dtype")
+        if dtype == "torch.float32":
+            require(all(v >= 0 for v in terms), "Negative v5 loss term")
+            # Two additions, with unit roundoff 2^-24; gamma_2 bounds
+            # their accumulated relative error for nonnegative terms.
+            u = 2.0**-24
+            gamma2 = (2*u)/(1-2*u)
+            component_sum = math.fsum(terms[1:])
+            return abs(terms[0]-component_sum) <= gamma2*component_sum + 1e-10
+    return math.isclose(terms[0], sum(terms[1:]), rel_tol=1e-9, abs_tol=1e-10)
+
+
 def analyze(path, allow_incomplete=False):
     manifest, plan, conditions, repetitions, rows, issues = load_archive(path)
     exp = manifest["experiment_id"]
@@ -209,7 +234,7 @@ def analyze(path, allow_incomplete=False):
             terms = [exact_value(r,k) for k in loss_keys]
             require(all(number(v) for v in terms), f"Missing loss decomposition: {r['epoch_id']}")
             residual = abs(terms[0]-sum(terms[1:]))
-            require(math.isclose(terms[0],sum(terms[1:]),rel_tol=1e-9,abs_tol=1e-10),
+            require(loss_decomposition_matches(r, terms),
                     f"Loss decomposition mismatch: {r['epoch_id']}")
             loss_residuals.append(residual)
             online, frozen = (exact_value(r,k) for k in ("train_online_accuracy_expected","train_epoch_accuracy_expected"))

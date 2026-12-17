@@ -1,5 +1,11 @@
 # Sparse BPTT component-gradient diagnostics
 
+**Integration status:** Current main-based implementation is opt-in and awaits the
+consolidated exact CPU/CUDA acceptance gates in [the integration tracker](rsnn_research_integration_plan.md).
+The dated GPU verification and proposed grids below concern the historical
+research source and input semantics, not the corrected main-based implementation.
+They do not authorize a new experiment or establish corrected-input equivalence.
+
 Opt-in research instrumentation for determining how classification and hidden-spike
 penalties contribute to the raw master-weight gradient. See the [metrics
 reference](RSNN_METRICS.md) for the objective and [research

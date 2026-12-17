@@ -12,7 +12,7 @@ E-prop is not necessarily more computationally or memory intensive than BPTT ove
 
 ## Exact algorithmic opportunity in this repository
 
-The scientific baseline remains R1 and accepted eager P5. The prospective state names below now follow the [N1 code naming reference](rsnn_code_naming_reference.md), whose numerical validation is pending. This is a terminology update to the design, not an implementation or change to the recurrence.
+The scientific baseline remains R1 and accepted eager P5. The prospective state names below now follow the [N1 code naming reference](rsnn_code_naming_reference.md), whose exact numerical validation and regression were accepted on 2026-12-17 ([closure](rsnn_n1_closure.md)). This is a terminology update to the design, not an implementation or change to the recurrence.
 
 R1's manual e-prop uses per-timestep `class_error` = current probability minus one-hot target, with fixed mathematical weights within the batch (current N1 names). It does NOT use the derivative of the separately reported NLL of summed readout probabilities as its manual learning signal. Because targets are known at batch start and the current probability is causal, its manual gradient contribution is available immediately at each timestep in the supervision window. This is specific to the accepted R1 learning rule; other loss functions may require future information.
 

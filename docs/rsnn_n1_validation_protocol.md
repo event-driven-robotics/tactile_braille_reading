@@ -25,3 +25,8 @@ poetry run python scripts/research/rsnn_n1_validation.py
 ```
 
 Use a clean checkout and the accepted Poetry lock. CUDA is mandatory; no fallback. Evidence is written under results/rsnn_performance/n1/run_* and archived with a SHA256 sidecar, including failed attempts. Expected final status COMPLETE / READY_FOR_REVIEW, exact gate PASS, 36/36 pairs, 72 executions, 216 updates, 1935 distinct tests with zero failures/errors/skips, unchanged source and stable environment. Review the ZIP before N1 acceptance. No automatic R1 or P5 promotion, merge, P6 or streaming implementation. Runner prepared, not executed.
+
+
+## Executed and accepted — 2026-12-17
+
+The above fixed protocol was executed at 13452c778aa00cd35f93835ac54238bbb5dddf74; final status COMPLETE, READY_FOR_REVIEW, exit 0. Independent evidence inspection confirmed 36 exact pairs, 72 executions, 216 updates and 1935 distinct tests with no failures, errors or skips. User explicitly approved N1. See [closure and evidence](rsnn_n1_closure.md). The earlier command is retained for reproducing the original pinned checkout; it is not an instruction to rerun from a later documentation-only head (the historical harness deliberately rejects such differences).

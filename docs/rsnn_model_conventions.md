@@ -2,7 +2,7 @@
 
 Decisions D32 and D33 approved by the user on 2026-12-16. D32 validated at e49821c and accepted with caveats; D33 retains existing equations and is formally recorded. P3 closed 2026-12-16; R1 promotion remains separate.
 
-The mathematical notation here is unchanged. For the statically verified N1 implementation identifiers and argument axes see the [code naming reference](rsnn_code_naming_reference.md). R1 and accepted P5 remain frozen; N1 numerical acceptance is pending.
+The mathematical notation here is unchanged. For the statically verified N1 implementation identifiers and argument axes see the [code naming reference](rsnn_code_naming_reference.md). R1 and accepted P5 remain frozen; N1 exact numerical validation and regression passed and were accepted on 2026-12-17 ([closure](rsnn_n1_closure.md)).
 
 ## D32 — Delayed recurrent self-connections (autapses)
 

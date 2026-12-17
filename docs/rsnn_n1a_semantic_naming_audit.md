@@ -544,3 +544,8 @@ F08b names the mode-dependent readout_drive_history, not a necessarily filtered 
 ### Local full-source static verification checkpoint — C01–C20
 
 2026-12-17: user supplied successful stdout from the grouped Poetry runner. All 12 rename commits (121 executable Name references and 2 docstring occurrences) and one trace documentation-only source commit passed. Cumulative source comparisons for validate_snn.py, classification_metrics.py, train_snn.py, data_loader.py and rsnn_connectivity.py passed; the runner's final success indicates changed-file scope and counts also passed. Cumulative E31–C20: 48/48 rename commits, 348 executable + 3 comment + 16 docstring substitutions = 367, plus three documentation-only source commits (51 total). All naming decisions resolved; no runtime or numerical evidence inferred. Corrected malformed C20 inventory row only; no production changes in this checkpoint. Next N1 exact numerical comparison to accepted P5 and full regression; no timing campaigns.
+
+
+## Final N1 acceptance — 2026-12-17
+
+The user explicitly approved N1 after independent archive review. All E/F/D/C naming decisions are complete; the historical pending-runtime labels above describe the individual static checkpoints, not the current disposition. Static-verified production candidate 802c237bcb6ebb146d28eb0417038035d4bf228b; tested checkout 13452c778aa00cd35f93835ac54238bbb5dddf74. 36/36 exact scientific pairs against accepted P5, 72 native executions, 216 updates, 1935 distinct full regression tests, no failures/errors/skips. See [final closure and evidence](rsnn_n1_closure.md) and [current naming reference](rsnn_code_naming_reference.md). No new performance claim, scientific reference promotion or production changes in closure.

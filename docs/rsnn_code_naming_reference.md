@@ -1,6 +1,6 @@
 # RSNN code naming reference — N1
 
-Current source: the statically verified N1 production checkpoint `802c237bcb6ebb146d28eb0417038035d4bf228b`. Naming review E/F/D/C is complete; numerical acceptance is pending the [N1 validation protocol](rsnn_n1_validation_protocol.md). This guide describes actual identifiers at that checkpoint, not a new algorithm or a new reference. [Living naming inventory](rsnn_n1a_semantic_naming_audit.md) preserves the full decisions, commits and historical spellings.
+Current source: the statically verified N1 production checkpoint `802c237bcb6ebb146d28eb0417038035d4bf228b`. Naming review E/F/D/C is complete; the [N1 validation protocol](rsnn_n1_validation_protocol.md) passed and the user accepted N1 on 2026-12-17. See [closure and evidence](rsnn_n1_closure.md). This guide describes actual identifiers at that checkpoint, not a new algorithm or a new reference. [Living naming inventory](rsnn_n1a_semantic_naming_audit.md) preserves the full decisions, commits and historical spellings.
 
 ## Dimensions and conventions
 

@@ -6,7 +6,7 @@ P5 is [accepted and closed](rsnn_performance_p5_closure.md). R1 remains the immu
 
 | Priority | Package | Reason | Next deliverable / gate |
 |---|---|---|---|
-| 1 | N1 semantic naming/readability (implemented, static-verified) | Improve reviewability before changing execution architecture; prevent scientific distinctions being obscured | [Current code naming reference](rsnn_code_naming_reference.md) · [Inventory](rsnn_n1a_semantic_naming_audit.md) · [Final validation](rsnn_n1_validation_protocol.md); numerical acceptance pending |
+| 1 | N1 semantic naming/readability (accepted) | Improve reviewability before changing execution architecture; prevent scientific distinctions being obscured | [Current code naming reference](rsnn_code_naming_reference.md) · [Inventory](rsnn_n1a_semantic_naming_audit.md) · [Final validation](rsnn_n1_validation_protocol.md); numerical acceptance complete; [closure](rsnn_n1_closure.md) |
 | 2 | P6 compilation and launch reduction design | CUDA BPTT improved but backward remains expensive in R1 profiles; H12 CUDA e-prop still slower than CPU | Static candidate boundaries, graph-break/synchronization hypotheses, capability/fallback and exact-first budget proposal; no P6 code or experiments yet |
 | Parallel design option | Streaming e-prop | Common time-history storage is large; opportunity distinct from launch overhead | Revisit existing design with accepted P5 handoffs; decide exact-first staged history removal versus P6 order based on memory or runtime priority |
 | Later | P7 specialized kernels | Higher maintenance and numerical-order risks | Only if evidence from P6/streaming warrants |
@@ -16,7 +16,7 @@ N1 is a proposed label for the separate maintainability task; it is not a new nu
 
 ## N1 scope and initial source observations (historical P5 anchors)
 
-The table below is the original pre-N1 audit. Its old identifiers and locations refer to accepted P5, not current source. N1 implementation and static verification are complete; use the [current identifier crosswalk](rsnn_code_naming_reference.md) for actual names and signatures. The final validation is still pending review.
+The table below is the original pre-N1 audit. Its old identifiers and locations refer to accepted P5, not current source. N1 implementation and static verification are complete; use the [current identifier crosswalk](rsnn_code_naming_reference.md) for actual names and signatures. Final exact validation and regression passed; N1 accepted on 2026-12-17.
 
 Use accepted P5 pin as audit target. Begin with utils/neuron_models.py, utils/snn.py, utils/train_snn.py, utils/validate_snn.py, classification_metrics.py, then inspect data/CLI/checkpoint/trace/telemetry consumers and tests where necessary. Avoid blanket style churn, historic notebook changes, or opportunistic mathematical refactoring.
 
@@ -56,3 +56,8 @@ Recommend N1 static inventory first, then decide P6 versus streaming priority. F
 ## N1a static naming audit — 2026-12-17
 
 [N1a audit](rsnn_n1a_semantic_naming_audit.md) documents the prioritized semantic inventory, glossary, caller/schema compatibility boundaries and one-identifier-at-a-time e-prop-first proposal. First candidate E01: pre -> state_derivative_traces inside grads_batch only. No production code, experiments, historical evidence or P6 implementation changed. Review each rename and agree validation budget separately.
+
+
+## N1 acceptance and integration gate — 2026-12-17
+
+[N1 closure](rsnn_n1_closure.md) records the user-approved exact CPU/CUDA replay and 1935-test regression. Integrate documentation and prepare PR to main; final merge separately approved after CI. Start P6 or streaming design from integrated main only after separate authorization. No additional experiments or implementation authorized.

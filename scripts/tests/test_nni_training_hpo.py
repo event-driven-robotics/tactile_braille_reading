@@ -136,7 +136,7 @@ def test_strict_evaluation_does_not_hide_nonfinite_outputs(monkeypatch):
     ("expected_accuracy", "bellec", None),
 ])
 def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evaluation_metric,
-                                                  eprop_mode, quantize_weights):
+                                                  eprop_mode, quantize_weights, *, instrumentation=False):
     """Run two tiny actual CPU trials to check repeatability across LRs."""
     from utils import nni_braille_reading_rsnn as pipeline
     from utils import train_snn as training
@@ -225,8 +225,8 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                                "eprop": eprop_mode is not None, "eprop_mode": eprop_mode or "frenkel",
                                "linear_decay": eprop_mode is None, "synapse": False,
                                "quantize_weights": quantize_weights,
-                               "validation_samples": evaluation_metric == "expected_accuracy",
-                               "gradient_sample_interval": 1 if evaluation_metric == "expected_accuracy" and eprop_mode is None else 0},
+                               "validation_samples": instrumentation,
+                               "gradient_sample_interval": 1 if instrumentation and eprop_mode is None else 0},
                 )
                 summary = json.loads((tmp_path / "results/actual" / trial /
                                       "hpo_summary.json").read_text())
@@ -273,7 +273,7 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                         assert rows[0]["acc_validation"] == pytest.approx(metrics["acc_validation"][0])
                         assert "test_accuracy" not in rows[0]
                         sample_path = file.parent / f"validation_samples_rep_{int(metrics['repetition']):03d}.jsonl"
-                        if evaluation_metric == "expected_accuracy":
+                        if instrumentation:
                             captured = [json.loads(line) for line in sample_path.read_text().splitlines()]
                             assert [r["epoch"] for r in captured] == [1, 2]
                             assert all(r["sample_schema_version"] == 2 and r["preprocessing_identifier"] == metrics["preprocessing_identifier"].item() for r in captured)
@@ -281,7 +281,7 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
                             np.testing.assert_array_equal([np.mean(r["expected_correctness"]) for r in captured], metrics["acc_validation"])
                         else:
                             assert not sample_path.exists()
-                        if evaluation_metric == "expected_accuracy" and eprop_mode is None:
+                        if instrumentation and eprop_mode is None:
                             assert metrics["gradient_sampled"].tolist() == [True, True]
                             assert all(r["gradient_sampled"] is True for r in rows)
                         else:
@@ -323,3 +323,11 @@ def test_real_hpo_pipeline_reuses_splits_and_seeds(tmp_path, monkeypatch, evalua
     for _, splits in observations[1:]:
         for first, later in zip(observations[0][1], splits):
             assert all(torch.equal(a, b) for a, b in zip(first, later))
+
+
+@pytest.mark.parametrize("eprop_mode,quantize_weights", [(None, 8), ("frenkel", 8), ("bellec", None)])
+def test_real_hpo_pipeline_optional_instrumentation(tmp_path, monkeypatch, eprop_mode, quantize_weights):
+    # Keep every accepted baseline case disabled; add separate opt-in coverage.
+    test_real_hpo_pipeline_reuses_splits_and_seeds(
+        tmp_path, monkeypatch, "expected_accuracy", eprop_mode, quantize_weights,
+        instrumentation=True)

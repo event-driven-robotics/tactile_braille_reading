@@ -334,7 +334,7 @@ def test_gradient_telemetry_rejects_eprop(cpu_loaders):
 
 @pytest.mark.parametrize("mode", ["bptt", "bellec", "frenkel"])
 def test_validation_sample_capture_preserves_seeded_optimizer_and_checkpoint(cpu_loaders, monkeypatch, tmp_path, mode):
-    """Real BPTT training: no added evaluations or test access, exact same weights."""
+    """Real synthetic training: no added evaluations or test access, exact same weights."""
     import json
     from utils.validation_samples import validation_sample_writer
 
@@ -367,7 +367,7 @@ def test_validation_sample_capture_preserves_seeded_optimizer_and_checkpoint(cpu
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(7)
             losses, accuracy, best, _, _ = training.build_and_train(
-                params, train_set, test_set, resume_weights=_weights(),
+                params, train_set, test_set,
                 ds_validation=val_set, metric_history=history, **kwargs)
         assert counts == {"train":3,"validation":3}
         if not enabled:

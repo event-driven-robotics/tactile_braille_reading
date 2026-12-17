@@ -1372,11 +1372,11 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
         psi_prev = x.new_zeros((B,H))
     state_derivative_traces = [None,None]
     filtered_eligibility_traces = [None,None]
-    for i, width in enumerate((I,H)):
-        if trainable_families[i]:
-            state_derivative_traces[i] = x.new_zeros((B,width) if use_factorized_traces else (B,H,width))
+    for family_index, width in enumerate((I,H)):
+        if trainable_families[family_index]:
+            state_derivative_traces[family_index] = x.new_zeros((B,width) if use_factorized_traces else (B,H,width))
             if mode == "bellec":
-                filtered_eligibility_traces[i] = x.new_zeros((B,H,width))
+                filtered_eligibility_traces[family_index] = x.new_zeros((B,H,width))
     filtered_hidden_spikes = x.new_zeros((B,H)) if trainable_families[2] else None
     previous_hidden_spikes = x.new_zeros((B,H))
     one_hot_targets = yt.to(dtype)
@@ -1400,18 +1400,18 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                     local_jacobian_factor = beta
                 else:
                     local_jacobian_factor = beta * (1.-previous_hidden_spikes).unsqueeze(-1)
-            for i, presynaptic_activity in enumerate((x[t],previous_hidden_spikes)):
-                if not trainable_families[i]:
+            for family_index, presynaptic_activity in enumerate((x[t],previous_hidden_spikes)):
+                if not trainable_families[family_index]:
                     continue
                 if use_factorized_traces:
-                    state_derivative_traces[i] = beta * state_derivative_traces[i] + presynaptic_activity
+                    state_derivative_traces[family_index] = beta * state_derivative_traces[family_index] + presynaptic_activity
                 else:
-                    state_derivative_traces[i] = local_jacobian_factor * state_derivative_traces[i] + presynaptic_activity.unsqueeze(1)
+                    state_derivative_traces[family_index] = local_jacobian_factor * state_derivative_traces[family_index] + presynaptic_activity.unsqueeze(1)
                     if clamp_gate is not None:
-                        state_derivative_traces[i] = state_derivative_traces[i] * clamp_gate[t].unsqueeze(-1)
+                        state_derivative_traces[family_index] = state_derivative_traces[family_index] * clamp_gate[t].unsqueeze(-1)
                 if mode == "bellec":
-                    local_state_derivative = state_derivative_traces[i].unsqueeze(1) if use_factorized_traces else state_derivative_traces[i]
-                    filtered_eligibility_traces[i] = kappa * filtered_eligibility_traces[i] + psi.unsqueeze(-1) * local_state_derivative
+                    local_state_derivative = state_derivative_traces[family_index].unsqueeze(1) if use_factorized_traces else state_derivative_traces[family_index]
+                    filtered_eligibility_traces[family_index] = kappa * filtered_eligibility_traces[family_index] + psi.unsqueeze(-1) * local_state_derivative
         if t >= supervision_start:
             class_error = yo[t].to(dtype) - one_hot_targets
             if trainable_families[0] or trainable_families[1]:

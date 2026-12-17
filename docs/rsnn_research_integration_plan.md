@@ -147,3 +147,56 @@ Protected files: utils/snn.py, neuron_models.py, rsnn_rng.py, rsnn_integrity.py,
 - [ ] Carry forward E04/E07 explicit consumer review, R03 broader NNI/status/provenance, I01/I02 historical mapping/identity and I03 checkpoint compatibility. N01–N06 new experiments remain approval-gated. PR #11 and joint LR/hidden-neuron HPO separate.
 
 Evidence log: 2026-12-17 initial GitHub read-only assessment and user-approved fresh branch. Documentation-only tracker; no tests/experiments, no production edits, no main merge, no force push, no change to source PR. Update each entry with commit, actual validation and archive checksum as work proceeds.
+
+
+## Batch A implementation checkpoint — 2026-12-17
+
+User requested fast grouped continuation. Read-only source review followed by selective ports on integration/rsnn-research-followup. All commit trees verified against their parent before fast-forward updates; only intended paths changed. All reference/source pins remain unchanged.
+
+| Commit | RI | Implementation disposition |
+|---|---|---|
+| aa0a5733a33e3c2aadb0bbec0cba20196c6f5fb7 | RI-010/011 | Original controlled archive analyzer, preview-only benchmark planner, focused tests |
+| 57454d7d730e6c610d30e4f02ec7bd830d5fd57f | RI-006/011 | Original historical campaign/companion v1 reader, report/plot/extended tools and tests; historical BPTT only |
+| e8c55946e4aeb6821ab54350ea62ba1fac1dcdf9 | RI-011/012/013 | Original cost, sample difficulty, offline replay, consumer and overlap audits plus tests; pinned external dependencies remain |
+| f76fcadf67577b29efc538a26b1bd92fa205050c | RI-007/009 | Monitor three-way line hunk reconciliation: eight main hunks preserved, fourteen nonoverlapping research hunks applied, two metadata conflicts resolved by union; five additive original tests |
+| 28f68a2e996fa9717b89b57af60f92261583fba1 | RI-007/013/016 | Historical HPO scope audit and 16 original documentation blobs; original evidence untouched, not corrected-main results |
+| 0d6da71c0ebccaff0d9ae91dc0517ce355402561 | RI-009/010 | Joint LR/L1/L2 runner and benchmark orchestrator; plan declares actual producer schema v5; original instrumentation options deferred and worker rejects old enabled plans rather than silently ignoring them; focused joint grid test isolates coefficients, restore instrumentation wiring tests when hooks arrive |
+| 9e839bff2d6f1f83328fc1cce8e970dcd265985f | RI-007 | Scoped discovered exporter issue: failed markers dominate earlier complete artifacts in controlled/non-grid status; exact_full_budget remains coverage only, failed repetitions excluded from paired/strict exploratory comparisons. Added three focused cases |
+
+48/67 research-changed paths now represented in integration diff (some adapted, not fully accepted); 19 not yet changed. No utils/ source or ordinary training entrypoint modified. Existing monitor/runner baseline tests verified as prefixes of additions; original offline code and historical docs copied by exact blob SHA where not adapted. Imports/dependency graph inspected, not exhaustive AST verification. No runtime tests executed; local container git clone failed DNS resolution, GitHub workflow runs only on main pushes or pull_request. Use early draft integration PR as CI gate, not final merge approval. No real-data training, timing campaigns, HPO, or early-stopping experiments launched.
+
+**Remaining source compatibility issues before acceptance:** current main epoch producer v5 vs HPO backbone summary still declaring v4 (shared controlled backend dependency, scope metadata only; no search changes); strict historical analyzer loss decomposition tolerances need a prospective FP32-compatible contract for new v5 outputs, not retrospective relaxation; benchmark preview matching historical pilot raw dataset path does not certify corrected-input equivalence; current v1 companion reader is historical full-window BPTT only, new ID schema must be separately explicit; original research documents remain historical and live instructions will be reconciled in W5. External pinned engine/reader/adapter and original workstation archive checks remain operator-local. Existing accepted N1/1935 test IDs still require collection and exact gates.
+
+### Remaining paths at batch A checkpoint
+
+- `README.md`
+- `docs/DEVELOPER_GUIDE.md`
+- `docs/RSNN_METRICS.md`
+- `docs/RSNN_RESEARCH_GUIDE.md`
+- `docs/gradient_diagnostics.md`
+- `docs/research_export_schema.md`
+- `docs/validation_sample_schema.md`
+- `scripts/braille_reading_rsnn.py`
+- `scripts/tests/test_gradient_telemetry.py`
+- `scripts/tests/test_nni_training_hpo.py`
+- `scripts/tests/test_training_integration.py`
+- `scripts/tests/test_validation_samples.py`
+- `utils/classification_metrics.py`
+- `utils/data_loader.py`
+- `utils/gradient_telemetry.py`
+- `utils/nni_braille_reading_rsnn.py`
+- `utils/train_snn.py`
+- `utils/validate_snn.py`
+- `utils/validation_samples.py`
+
+### Remaining tasks (supersedes earlier queue for progress, not acceptance)
+
+- [x] Batch A source ports above, each independently reversible.
+- [ ] Batch A focused CPU tests / CI; fix any failures without weakening checks.
+- [ ] W0 remaining AST/caller verification and baseline identity collection; protect all main mathematical functions.
+- [ ] W3 gradient telemetry and entrypoint hooks; enable gradient CLI only after integration.
+- [ ] W4 explicit sample identity and schema, collector, writer, readers, both entrypoints and tests; enable sample CLI only after integration.
+- [ ] Reconcile live README/developer/metrics/research/export and instrumentation docs; preserve historical text/source pins.
+- [ ] Prepare exact-first workstation runner, case matrix and evidence archive; execute G2/G3/G4 after approval.
+- [ ] Full regression with baseline identities, CI at final candidate, final diff review and explicit merge approval.
+- [ ] Preserve E04/E07 outstanding review, broader R03, I01/I02/I03 and approval-gated N work; keep PR #11 and joint LR/hidden-neuron HPO separate.

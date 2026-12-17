@@ -3,7 +3,7 @@
 Updated: 2026-12-17 | Branch: research/rsnn-performance
 Original legacy L0: main at `608fb6de34eff2f132d0db0d27b1baa0d6dfa2c7`.
 Approved reference: **R1 = e49821cb75b5a862a5d229a7efc80fb40e5a36eb**. P3 and P4 closed 2026-12-16. [Accepted W0–W2 baseline and registry](rsnn_performance_p4_results.md); [P5 plan](rsnn_performance_p5_plan.md): P5 closed and accepted 2026-12-17; [cumulative closure](rsnn_performance_p5_closure.md). A16/A24 deferred.
-Read [AGENTS.md](../AGENTS.md) before proceeding. Post-P5 static work-package review only; no further experiments, production rename, P6 implementation, workload expansion, remote jobs or merge without explicit approval.
+Read [AGENTS.md](../AGENTS.md) before proceeding. N1 naming implementation and static verification are complete; the bounded final exact replay and regression remain pending review. No further production rename, additional experiments, P6 implementation, workload expansion, remote jobs or merge without explicit approval.
 
 ## Objective
 
@@ -19,7 +19,7 @@ Reduce end-to-end training time and memory consumption of the existing framework
 | P3 | Closed and accepted 2026-12-16 (D01–D33) | Resolve correctness discrepancies | [Closure and evidence index](rsnn_performance_p3_closure.md); 1636 full regression tests passed at e49821c |
 | P4 | Closed and accepted 2026-12-16 | Freeze R1 scientific reference | [Accepted results](rsnn_performance_p4_results.md): 1636 tests, 28 exact W1 and 32 exact W2 comparisons |
 | P5 | Closed and accepted 2026-12-17 | Low-risk eager optimizations | [Cumulative closure](rsnn_performance_p5_closure.md): 72 exact pairs, 1935 verified tests, scoped CUDA BPTT and two-copy memory benefits |
-| N1 (separate) | N1a static audit documented; individual rename sequence proposed, no production changes in N1a | Semantic naming/readability | [N1a inventory and compatibility register](rsnn_n1a_semantic_naming_audit.md); E01 first |
+| N1 (separate) | E/F/D/C implemented and static-verified; final numerical acceptance pending | Semantic naming/readability | [Current code naming reference](rsnn_code_naming_reference.md) · [Inventory and compatibility register](rsnn_n1a_semantic_naming_audit.md) · [Final validation protocol](rsnn_n1_validation_protocol.md) |
 | P6 | Design review pending separate approval; implementation blocked | Compilation and launch reduction | Functional core, graph-break analysis, compile amortization, matched forward/backward and complete feature tests |
 | P7 | Blocked by P6 review | Specialized recurrent kernels if justified | Evidence of remaining bottleneck; compare CUDA/Triton or compiled scan only if warranted; preserve fallback |
 | P8 | Blocked by prior gates | End-to-end and HPO evaluation | Matched multi-seed validation, throughput, memory, full monitoring, resume, both e-prop modes, CPU/GPU regression |
@@ -795,3 +795,8 @@ User accepted the cumulative assessment with all documented caveats. [Evidence r
 ## N1a static naming audit — 2026-12-17
 
 [N1a audit](rsnn_n1a_semantic_naming_audit.md) documents the prioritized semantic inventory, glossary, caller/schema compatibility boundaries and one-identifier-at-a-time e-prop-first proposal. First candidate E01: pre -> state_derivative_traces inside grads_batch only. No production code, experiments, historical evidence or P6 implementation changed. Review each rename and agree validation budget separately.
+
+
+## N1 naming implementation and documentation alignment — 2026-12-17
+
+The E/F/D/C decisions are complete at the static verification level (802c237); [living inventory](rsnn_n1a_semantic_naming_audit.md) records the approved scope and local results. Use the [current code naming reference](rsnn_code_naming_reference.md) for actual identifiers, nine migrated `grads_batch` keywords, dimensions and unchanged persisted keys. The [bounded final exact-first protocol](rsnn_n1_validation_protocol.md) compares against accepted P5 and requires a fresh 1,935-test regression; evidence review and formal N1 acceptance remain pending. Current documentation uses the new vocabulary or a labeled crosswalk; historical roadmap entries, measured source anchors, equations and references are preserved. No additional production or experiment changes in the documentation review.

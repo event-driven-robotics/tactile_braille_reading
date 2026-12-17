@@ -2,6 +2,8 @@
 
 Decisions D32 and D33 approved by the user on 2026-12-16. D32 validated at e49821c and accepted with caveats; D33 retains existing equations and is formally recorded. P3 closed 2026-12-16; R1 promotion remains separate.
 
+The mathematical notation here is unchanged. For the statically verified N1 implementation identifiers and argument axes see the [code naming reference](rsnn_code_naming_reference.md). R1 and accepted P5 remain frozen; N1 numerical acceptance is pending.
+
 ## D32 — Delayed recurrent self-connections (autapses)
 
 The default remains disabled, preserving all prior model and learning behavior. Both the CLI and NNI training entrypoints accept:
@@ -73,3 +75,8 @@ All evidence is written to unique local results/rsnn_performance/p3/autapses/run
 ## Acceptance evidence — 2026-12-16
 
 User explicitly accepted D32 with documented caveats and confirmed D33 unchanged ordering. Clean measured revision e49821cb75b5a862a5d229a7efc80fb40e5a36eb; archive results/rsnn_performance/p3/autapses/run_20261216_110522_sVo94s.zip, SHA256 f5ac83638ba8c809ece4c5555dcc3c66e3e0112b5bac73b73996258041dc3afa (previously verified). Dedicated 275/275 in 13.77 s: 2 parser, 48 BPTT, 192 independent local e-prop oracle, 8 diagonal/frozen feedback, 24 copy/checkpoint/connectivity, 1 legacy checkpoint. Full suite 1636/1636 in 69.73 s. CPU/CUDA COMPLETE, exit 0. Eight matched default-off comparisons exact in all recorded scientific fields; 16 enabled production configurations passed. Enabled vs disabled: matched initial weights/RNG, different forward histories and selected masters in all eight comparisons, different gradients/optimizer records in all 16 updates, identical reported loss, accuracy and training RNG in these small fixtures. All 24 connectivity exports and 32 per-repetition metrics archives independently inspected in prior review; topology/masks and eligibility labels consistent. All four CUDA e-prop best-model configurations selected rep2. No measured real-data accuracy or speed benefit. Enabled e-prop is local, not global BPTT; receiver-specific cost may be large. Matched predecessor uses shared current forward path, not two independent checkouts. Production BPTT probes use unfiltered inputs; filtered exponential dynamics covered by dedicated forward/checkpoint tests. No actual hardware certification. D33 documentary decision, no equation change. See [P3 closure](rsnn_performance_p3_closure.md).
+
+
+## N1 code crosswalk (documentation only)
+
+In both spiking-layer `compute_activity` methods, the carried state u is `post_reset_membrane`, its next value is `next_post_reset_membrane`, the raw pre-clamp drive is `unclamped_membrane_drive`, and `membrane_drive` spans the optional clamp. The threshold-relative value is `threshold_relative_membrane`; `spikes` is the candidate and then refractory-masked emission, while `detached_reset_spikes` feeds the stopped reset. `pre_reset_membrane_history` records v and `spike_history` records z. In the recurrent method the structural mask is `recurrent_connectivity_mask` and the combined input projection is `total_input_projection`. The code names corresponding to epsilon, q and the local Jacobian recurrence are `state_derivative_traces`, `presynaptic_activity`, `jacobian` and `local_jacobian_factor`; `psi` and `psi_prev` remain conventional names. The existing public attributes, topology fields, recurrence and scientific definitions above are unchanged.

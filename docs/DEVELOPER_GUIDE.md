@@ -4,6 +4,8 @@
 
 P3 is closed (33/33 scientific decisions accepted). Start with [P3 closure and evidence index](rsnn_performance_p3_closure.md), [model conventions](rsnn_model_conventions.md), and [P4 reference specification](rsnn_performance_p4_reference.md) and [local pilot execution](rsnn_performance_p4_execution.md). The [roadmap](rsnn_performance_plan.md) and [decision register](rsnn_performance_p3_correction_register.md) provide the chronological record. The final validated implementation is e49821c; P4 is closed and R1 is approved and frozen at e49821c; see [accepted baseline and registry](rsnn_performance_p4_results.md). [P5 plan](rsnn_performance_p5_plan.md): P5 formally closed 2026-12-17, including the accepted cumulative assessment; see [closure and evidence register](rsnn_performance_p5_closure.md) and [post-P5 review](rsnn_post_p5_work_packages.md). Other production changes remain gated. Older work-package descriptions below retain their historical context.
 
+**Current N1 source vocabulary:** [Code naming reference](rsnn_code_naming_reference.md) is the authoritative crosswalk for the statically verified naming changes, including the nine deliberately renamed `grads_batch` keywords (no backward aliases), batch-major forward versus time-major e-prop histories, master versus mathematical weights, pre/post-reset membrane and score/probability distinctions. Existing persisted keys and other public interfaces are retained. The [final validation protocol](rsnn_n1_validation_protocol.md) remains pending review; do not treat static verification as numerical acceptance.
+
 This guide captures operational details for contributors maintaining and extending the RSNN training pipeline.
 
 ## Primary Entry Points

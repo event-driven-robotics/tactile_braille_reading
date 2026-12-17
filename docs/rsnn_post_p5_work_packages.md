@@ -6,7 +6,7 @@ P5 is [accepted and closed](rsnn_performance_p5_closure.md). R1 remains the immu
 
 | Priority | Package | Reason | Next deliverable / gate |
 |---|---|---|---|
-| 1 | N1 semantic naming/readability audit (N1a documented) | Improve reviewability before changing execution architecture; prevent scientific distinctions being obscured | [N1a inventory](rsnn_n1a_semantic_naming_audit.md) documented; e-prop first, individual renames with separate review |
+| 1 | N1 semantic naming/readability (implemented, static-verified) | Improve reviewability before changing execution architecture; prevent scientific distinctions being obscured | [Current code naming reference](rsnn_code_naming_reference.md) · [Inventory](rsnn_n1a_semantic_naming_audit.md) · [Final validation](rsnn_n1_validation_protocol.md); numerical acceptance pending |
 | 2 | P6 compilation and launch reduction design | CUDA BPTT improved but backward remains expensive in R1 profiles; H12 CUDA e-prop still slower than CPU | Static candidate boundaries, graph-break/synchronization hypotheses, capability/fallback and exact-first budget proposal; no P6 code or experiments yet |
 | Parallel design option | Streaming e-prop | Common time-history storage is large; opportunity distinct from launch overhead | Revisit existing design with accepted P5 handoffs; decide exact-first staged history removal versus P6 order based on memory or runtime priority |
 | Later | P7 specialized kernels | Higher maintenance and numerical-order risks | Only if evidence from P6/streaming warrants |
@@ -14,7 +14,9 @@ P5 is [accepted and closed](rsnn_performance_p5_closure.md). R1 remains the immu
 
 N1 is a proposed label for the separate maintainability task; it is not a new numbered optimization stage. The user previously requested a post-optimization investigation. The review below is preliminary, not a complete caller inventory or authorization to change production.
 
-## N1 scope and initial source observations
+## N1 scope and initial source observations (historical P5 anchors)
+
+The table below is the original pre-N1 audit. Its old identifiers and locations refer to accepted P5, not current source. N1 implementation and static verification are complete; use the [current identifier crosswalk](rsnn_code_naming_reference.md) for actual names and signatures. The final validation is still pending review.
 
 Use accepted P5 pin as audit target. Begin with utils/neuron_models.py, utils/snn.py, utils/train_snn.py, utils/validate_snn.py, classification_metrics.py, then inspect data/CLI/checkpoint/trace/telemetry consumers and tests where necessary. Avoid blanket style churn, historic notebook changes, or opportunistic mathematical refactoring.
 

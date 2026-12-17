@@ -782,6 +782,9 @@ def run_training(
         merged_params["resume_model_name"] = cli_params.get(
             "resume_model_name", "")
         merged_params["inference_only"] = cli_params.get("inference_only", False)
+        # Observational flags are per invocation, not saved model configuration.
+        merged_params["gradient_sample_interval"] = cli_params.get("gradient_sample_interval", 0)
+        merged_params["validation_samples"] = cli_params.get("validation_samples", False)
         merged_params["_explicit_cli_dests"] = cli_params.get(
             "_explicit_cli_dests", [])
 

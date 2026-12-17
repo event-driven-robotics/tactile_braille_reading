@@ -386,3 +386,48 @@ def test_validation_sample_capture_preserves_seeded_optimizer_and_checkpoint(cpu
     assert all(r["sample_schema_version"] == 2 for r in rows)
     assert all(r["score_type"] == ("output_spike_count" if mode == "bptt" else "summed_membrane_softmax") for r in rows)
     np.testing.assert_array_equal([np.mean(r["expected_correctness"]) for r in rows],results[1][1][1])
+
+
+@pytest.mark.parametrize("backend", ["ordinary", "nni"])
+@pytest.mark.parametrize("explicit", [False, True])
+def test_resume_research_instrumentation_is_per_invocation(tmp_path, monkeypatch, backend, explicit):
+    """Saved instrumentation must not unexpectedly enable capture on a new invocation."""
+    import json
+    import runpy
+    import sys
+    from utils import gradient_telemetry
+    from utils import nni_braille_reading_rsnn as pipeline
+
+    model = tmp_path / "models" / "old"
+    results = tmp_path / "results" / "old"
+    model.mkdir(parents=True)
+    results.mkdir(parents=True)
+    (model/"best_model_fixture.pt").touch()
+    (results/"experiment_parameters.json").write_text(json.dumps({
+        "gradient_sample_interval": 7, "validation_samples": True,
+        "eprop": False, "validation": True, "evaluation_metric": "expected_accuracy"}))
+    argv = ["--model_path", str(model.parent), "--results_path", str(results.parent),
+            "--resume-run-id", "old"]
+    if explicit:
+        argv += ["--gradient-sample-interval", "3", "--validation-samples"]
+    else:
+        argv += ["--inference-only"]
+
+    class ObservedConfiguration(Exception):
+        pass
+
+    def observe(params):
+        assert params["gradient_sample_interval"] == (3 if explicit else 0)
+        assert params["validation_samples"] is explicit
+        assert params["inference_only"] is (not explicit)
+        raise ObservedConfiguration()
+
+    monkeypatch.setattr(gradient_telemetry, "validate_gradient_interval", observe)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    monkeypatch.setenv("PYTORCH_ALLOC_CONF", "")
+    with pytest.raises(ObservedConfiguration):
+        if backend == "ordinary":
+            monkeypatch.setattr(sys, "argv", [str(cli.__file__), *argv])
+            runpy.run_path(str(cli.__file__), run_name="__main__")
+        else:
+            pipeline.run_training(argv=argv)

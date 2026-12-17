@@ -909,7 +909,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     eprop_mode = _normalize_eprop_mode(
                         params.get("eprop_mode", "frenkel")
                     )
-                    one_hot_encoded = torch.nn.functional.one_hot(
+                    one_hot_targets = torch.nn.functional.one_hot(
                         y_local, num_classes=len(params['letters']))
                     # E-prop: manual gradient computation via eligibility traces
                     mem_rec_hidden, spk_rec_hidden, _readout_membrane_history = recs[:3]
@@ -942,7 +942,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
     
                     grads_batch(expanded_input_history=same_forward_expanded_inputs.permute(1, 0, 2),
                                 readout_probability_history=readout_probabilities.permute(1, 0, 2),
-                                one_hot_targets=one_hot_encoded,
+                                one_hot_targets=one_hot_targets,
                                 nominal_threshold=params["spike_threshold"],
                                 hidden_pre_reset_membrane_history=mem_rec_hidden.permute(1, 0, 2),
                                 hidden_spike_history=spk_rec_hidden.permute(1, 0, 2),

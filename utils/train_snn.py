@@ -959,8 +959,8 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     del input_math_weights, recurrent_math_weights, readout_math_weights, same_forward_expanded_inputs
     
                     # Compute loss for tracking purposes (not used for gradients in e-prop)
-                    log_p_y = log_softmax_fn(class_scores)
-                    classification_loss = loss_fn(log_p_y, y_local)
+                    class_log_probabilities = log_softmax_fn(class_scores)
+                    classification_loss = loss_fn(class_log_probabilities, y_local)
                     loss_val = classification_loss
                     if online_metrics is not None:
                         spike_regularization_loss = neuron_regularization_loss = loss_val.new_zeros(())
@@ -968,12 +968,12 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             else:
                 class_scores = temporal_sum(classification_window(
                     readout_activity, params.get("delayed_output")))
-                log_p_y = log_softmax_fn(class_scores)
+                class_log_probabilities = log_softmax_fn(class_scores)
 
                 # Regularize hidden spike counts over the full sequence.
                 spike_count_l1, mean_neuron_spike_count_l2 = hidden_spike_regularizers(
                     hidden_spike_history)
-                classification_loss = loss_fn(log_p_y, y_local)
+                classification_loss = loss_fn(class_log_probabilities, y_local)
                 spike_regularization_loss = params['reg_spikes'] * spike_count_l1
                 neuron_regularization_loss = params['reg_neurons'] * mean_neuron_spike_count_l2
                 reg_loss = spike_regularization_loss + neuron_regularization_loss
@@ -1128,7 +1128,7 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             # Free up memory by deleting large intermediate tensors
             # del readout_activity, recs, hidden_spike_history, m, am
             # if not params["eprop"]:
-            # del log_p_y, reg_loss
+            # del class_log_probabilities, reg_loss
         optimization_seconds = time.perf_counter() - optimization_started
         if epoch_samples == 0 or epoch_samples != len(dataset):
             raise RuntimeError('Incomplete training epoch')

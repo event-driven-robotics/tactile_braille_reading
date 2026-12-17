@@ -191,7 +191,7 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
     # - use quantized proxy tensors only in the forward pass
     bits = params.get("quantize_weights")
     input_math_weights = quantize_weight(rec_layer.ff_weights, bits)
-    rec_rec_weights = quantize_weight(rec_layer.rec_weights, bits)
+    recurrent_math_weights = quantize_weight(rec_layer.rec_weights, bits)
     out_ff_weights = quantize_weight(ff_layer.ff_weights, bits)
 
     expanded_inputs = expand_input_copies(
@@ -202,10 +202,10 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
     finite_tensors([('input projection', input_projection)], 'forward')
     if return_syn:
         spk_rec_hidden, mem_rec_hidden, syn_rec_hidden = rec_layer.compute_activity(
-            input_projection, params['data_steps'], params["lower_bound"], rec_weights=rec_rec_weights, return_syn=return_syn)
+            input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
     else:
         spk_rec_hidden, mem_rec_hidden = rec_layer.compute_activity(
-            input_projection, params['data_steps'], params["lower_bound"], rec_weights=rec_rec_weights, return_syn=return_syn)
+            input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
     
     # Readout layer
     readout_projection = torch.einsum("abc,cd->abd", (spk_rec_hidden, out_ff_weights.t()))
@@ -252,7 +252,7 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
     if _eprop_weight_sink is not None:
         # Keep the actual pre-mask mathematical recurrent matrix (including
         # its diagonal for autapses), not a newly quantized or cloned tensor.
-        _eprop_weight_sink.append((input_math_weights, rec_rec_weights, out_ff_weights))
+        _eprop_weight_sink.append((input_math_weights, recurrent_math_weights, out_ff_weights))
     if _eprop_input_sink is not None:
         _eprop_input_sink.append(expanded_inputs)
     return readout_activity, other_recs

@@ -1346,7 +1346,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
     if realized_threshold is not None and realized_threshold.shape != (T,):
         raise ValueError("Expected one realized scalar threshold per timestep")
     supervision_steps = resolve_supervision(params, T)
-    start = 0 if supervision_steps is None else T-supervision_steps
+    supervision_start = 0 if supervision_steps is None else T-supervision_steps
     gradient_targets = (w_in,w_rec,w_out) if grad_targets is None else grad_targets
     trainable_families = tuple(w.requires_grad for w in gradient_targets)
     for w, enabled in zip(gradient_targets,trainable_families):
@@ -1412,7 +1412,7 @@ def grads_batch(x: torch.Tensor, yo: torch.Tensor, yt: torch.Tensor, thr: float,
                 if mode == "bellec":
                     local_state_derivative = state_derivative_traces[i].unsqueeze(1) if use_factorized_traces else state_derivative_traces[i]
                     filtered_eligibility_traces[i] = kappa * filtered_eligibility_traces[i] + psi.unsqueeze(-1) * local_state_derivative
-        if t >= start:
+        if t >= supervision_start:
             class_error = yo[t].to(dtype) - one_hot_targets
             if trainable_families[0] or trainable_families[1]:
                 hidden_learning_signal = torch.einsum("bo,or->br",class_error,w_out)

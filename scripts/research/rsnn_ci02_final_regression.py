@@ -107,6 +107,21 @@ def sources(expected_head):
                 protected=PROTECTED,probe_sha=sha(Path(__file__)))
 
 
+def junit_identity(nodeid):
+    # Match pytest xunit1 addresses, preserving class-qualified identities
+    # and parameter strings (including any :: inside parameters).
+    address,sep,parameters=nodeid.partition("[")
+    parts=address.split("::")
+    require(len(parts)>=2 and parts[0].endswith(".py"),"Invalid pytest nodeid: "+nodeid)
+    file=parts[0]
+    classname=".".join([file[:-3].replace("/","."),*parts[1:-1]])
+    return (file,classname,parts[-1]+sep+parameters)
+
+
+def junit_case_identity(case):
+    return (case.get("file",""),case.get("classname",""),case.get("name",""))
+
+
 def expected_inventory(args,out):
     for path,expected in ((args.integration_archive,RI_SHA),(args.focused_archive,FOCUSED_SHA),
                           (args.cpu_archive,CPU_SHA)):
@@ -133,8 +148,8 @@ def expected_inventory(args,out):
                 "CI02 focused identities differ")
         junit=ET.fromstring(member(args.focused_archive,group+"/junit.xml"))
         cases=junit.findall(".//testcase")
-        executed=[c.get("file","")+"::"+c.get("name","") for c in cases]
-        require(len(cases)==count and sorted(executed)==sorted(group_ids) and
+        executed=[junit_case_identity(c) for c in cases]
+        require(len(cases)==count and sorted(executed)==sorted(map(junit_identity,group_ids)) and
                 all(c.find(k) is None for c in cases for k in ("failure","error","skipped")),
                 "CI02 historical focused outcomes differ")
         groups[group]=group_ids
@@ -243,9 +258,11 @@ def controller(args):
         counts={k:sum(int(s.get(k,0)) for s in suites)
                 for k in ("tests","failures","errors","skipped")}
         cases=junit.findall(".//testcase")
-        executed=sorted(c.get("file","")+"::"+c.get("name","") for c in cases)
+        executed=sorted(map(junit_case_identity,cases))
+        expected_junit=sorted(map(junit_identity,expected))
+        require(len(set(expected_junit))==2103,"Ambiguous expected JUnit identities")
         require(counts==dict(tests=2103,failures=0,errors=0,skipped=0) and
-                executed==expected and all(c.find(k) is None for c in cases
+                executed==expected_junit and all(c.find(k) is None for c in cases
                                           for k in ("failure","error","skipped")),
                 "JUnit outcomes or identities differ")
         report["regression"]=dict(counts=counts,exact_nodeids=True,all_phases_passed=True,

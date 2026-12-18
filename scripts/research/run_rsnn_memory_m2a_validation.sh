@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# M2a static, exact cumulative regression, then four bounded memory arms.
+set -euo pipefail
+export LC_ALL=C MPLBACKEND=Agg
+umask 077
+cd "$(git rev-parse --show-toplevel)"
+BASE=99ee952b299eef1e6d49642a4a6b1a32a3661ee8
+M1=4b4b7f822baebb7f4de40c3204d72927a40bb72e
+S1=8399ade0d3d003c6725fddbf8401756081274f1d
+S2=3d744700818b87180de984a0be6a34cc0b9c9c57
+PY="$HOME/.local/share/rsnn-envs/integration-ri-qualified/.venv/bin/python"
+test -x "$PY"
+for cmd in git mktemp zip sha256sum; do command -v "$cmd" >/dev/null; done
+test "$(git rev-parse "$BASE^{tree}")" = 88f9faf3aa506305b75c457f52c8ca5b3228643d
+test "$(git rev-parse "$M1^{tree}")" = aa66488aa907ed12a09a8b654f034ebc1195f23a
+test "$(git rev-parse "$S1^{tree}")" = 20e2c9d2831f580f8df43f53b3bbaa5e3a94ecf9
+test "$(git rev-parse "$S2^{tree}")" = fb22e17ae9cb3a870499fb766a99c8dac47758d1
+git merge-base --is-ancestor "$BASE" HEAD
+test -z "$(git status --porcelain --untracked-files=all)"
+ROOT="$PWD/results/rsnn_memory_m2a"
+git check-ignore -q "$ROOT/probe"
+mkdir -p "$ROOT"
+OUT="$(mktemp -d "$ROOT/validation_$(date -u +%Y%m%dT%H%M%SZ)_XXXXXX")"
+ARCHIVE="$OUT.zip"
+finish() {
+    rc=$?
+    trap - EXIT
+    printf '%s\n' "$rc" > "$OUT/exit_status.txt"
+    (cd "$OUT" && shopt -s nullglob && files=(./*.txt ./*.log ./*.py ./*.xml ./*.json) && sha256sum "${files[@]}" > SHA256SUMS && zip -q "$ARCHIVE" "${files[@]}" SHA256SUMS && zip -T "$ARCHIVE") || exit 1
+    sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
+    printf '\nEvidence archive: %s\n' "$ARCHIVE"
+    exit "$rc"
+}
+trap finish EXIT
+git show -s --format='%H%n%T%n%s' HEAD > "$OUT/candidate_identity.txt"
+git show -s --format='%H%n%T%n%s' "$BASE" > "$OUT/baseline_identity.txt"
+git show -s --format='%H%n%T%n%s' "$S1" > "$OUT/s1_baseline_identity.txt"
+git show -s --format='%H%n%T%n%s' "$S2" > "$OUT/s2_baseline_identity.txt"
+git show "$S1:utils/train_snn.py" > "$OUT/baseline_train_snn.py"
+git show "$S2:utils/neuron_models.py" > "$OUT/baseline_neuron_models.py"
+git show "$S2:utils/snn.py" > "$OUT/baseline_snn.py"
+git show -s --format='%H%n%T%n%s' "$M1" > "$OUT/m1_baseline_identity.txt"
+git show "$M1:utils/train_snn.py" > "$OUT/baseline_m1_train_snn.py"
+git show "$BASE:utils/neuron_models.py" > "$OUT/baseline_m2a_neuron_models.py"
+git show "$BASE:utils/snn.py" > "$OUT/baseline_m2a_snn.py"
+test "$(git hash-object "$OUT/baseline_train_snn.py")" = c7ce2319108529041aff9affa52ce57083c924f0
+test "$(git hash-object "$OUT/baseline_neuron_models.py")" = eb69f863221ff937ca9bcbb70b5c350ee37df642
+test "$(git hash-object "$OUT/baseline_snn.py")" = 8743141870e4cc4dcf7d7314f04dab7455161ab1
+test "$(git hash-object "$OUT/baseline_m1_train_snn.py")" = c3f126333a94f0992c3bd8934a02c485f3784ae0
+test "$(git hash-object "$OUT/baseline_m2a_neuron_models.py")" = a390ba10ea0a60e4c9fdcf77c729c76165598033
+test "$(git hash-object "$OUT/baseline_m2a_snn.py")" = 380f4d1b212a80457226cbcefe226643bae92ee3
+git diff --stat "$BASE" HEAD > "$OUT/delta.txt"
+printf '%s\n' "$PY" > "$OUT/environment.txt"
+"$PY" -m pip freeze >> "$OUT/environment.txt"
+"$PY" -m pip check 2>&1 | tee "$OUT/pip_check.log"
+"$PY" -c 'import sys, torch; print(sys.version); print(torch.__version__, torch.version.cuda); assert sys.version_info[:3] == (3,11,15); assert torch.__version__ == "2.13.0+cu130"; assert torch.version.cuda == "13.0"; assert torch.cuda.is_available(); print(torch.cuda.get_device_properties(0))' 2>&1 | tee "$OUT/runtime.log"
+bash -n scripts/research/run_rsnn_memory_m2a_validation.sh
+"$PY" scripts/research/rsnn_memory_m2a_static.py 2>&1 | tee "$OUT/static.log"
+export RSNN_S1_BASELINE="$OUT/baseline_train_snn.py"
+export RSNN_S2_BASELINE_NEURON="$OUT/baseline_neuron_models.py"
+export RSNN_S2_BASELINE_SNN="$OUT/baseline_snn.py"
+export RSNN_M1_BASELINE="$OUT/baseline_m1_train_snn.py"
+export RSNN_M2A_BASELINE_NEURON="$OUT/baseline_m2a_neuron_models.py"
+export RSNN_M2A_BASELINE_SNN="$OUT/baseline_m2a_snn.py"
+check_junit() {
+    "$PY" - "$1" "$2" <<'PYCODE'
+import sys
+import xml.etree.ElementTree as ET
+cases=ET.parse(sys.argv[1]).getroot().findall(".//testcase")
+expected=int(sys.argv[2])
+bad=[c.attrib.get("name") for c in cases if any(c.find(t) is not None for t in ("failure","error","skipped"))]
+assert len(cases)==expected and len({(c.attrib.get("classname"),c.attrib.get("name")) for c in cases})==expected and not bad,(len(cases),expected,bad)
+print(f"Verified {expected}/{expected} passing tests, no failures or skips")
+PYCODE
+}
+"$PY" -m pytest -q scripts/tests/test_rsnn_memory_m2a.py --junitxml="$OUT/m2a_focused.xml" 2>&1 | tee "$OUT/m2a_focused.log"
+check_junit "$OUT/m2a_focused.xml" 182 2>&1 | tee "$OUT/m2a_count.log"
+"$PY" -m pytest -q scripts/tests --junitxml="$OUT/full_regression.xml" 2>&1 | tee "$OUT/full_regression.log"
+check_junit "$OUT/full_regression.xml" 2757 2>&1 | tee "$OUT/full_count.log"
+for mode in bellec frenkel; do
+    for arm in baseline candidate; do
+        "$PY" -m scripts.research.rsnn_memory_m2a_probe --mode "$mode" --arm "$arm" --out "$OUT/memory_${mode}_${arm}.json" 2>&1 | tee "$OUT/memory_${mode}_${arm}.log"
+    done
+done
+"$PY" - "$OUT" <<'PYCODE' | tee "$OUT/memory_summary.log"
+import json,sys
+from pathlib import Path
+p=Path(sys.argv[1])
+summary={}
+for mode in ("bellec","frenkel"):
+    a,b=[json.loads((p/f"memory_{mode}_{arm}.json").read_text()) for arm in ("baseline","candidate")]
+    assert a["scientific"]==b["scientific"],f"{mode}: memory-arm scientific mismatch"
+    assert a["batches"][1]["prior_alive"]==b["batches"][1]["prior_alive"]==[False]*4
+    assert len(a["hidden_phases"])==len(b["hidden_phases"])==2
+    assert all(v["writes"]==0 for v in a["hidden_phases"])
+    assert all(v["writes"]==7400 for v in b["hidden_phases"])
+    assert all(x["logical_bytes"]==y["logical_bytes"] and x["distinct_storage_bytes"]==y["distinct_storage_bytes"]
+               for x,y in zip(a["hidden_phases"],b["hidden_phases"]))
+    ae,be=[x["batches"][1]["entry"]["allocated"] for x in (a,b)]
+    ap,bp=[x["measurements"]["train_exit"]["peak_allocated"] for x in (a,b)]
+    ar,br=[x["measurements"]["train_exit"]["peak_reserved"] for x in (a,b)]
+    summary[mode]=dict(scientific_exact=True,second_forward_entry_allocated=[ae,be],
+                       second_forward_entry_saving_bytes=ae-be,train_peak_allocated=[ap,bp],
+                       train_peak_reserved=[ar,br],peak_reduction_fraction=(ap-bp)/ap,
+                       prior_logical_bytes=sum(a["batches"][0]["logical_bytes"]),
+                       prior_distinct_storage_bytes=a["batches"][0]["distinct_storage_bytes"],
+                       hidden_logical_bytes=sum(a["hidden_phases"][0]["logical_bytes"]),
+                       hidden_phase_allocated_peak_bounds=[[v["allocated_peak_bounds"] for v in x["hidden_phases"]] for x in (a,b)],
+                       hidden_phase_reserved_peak_bounds=[[v["reserved_peak_bounds"] for v in x["hidden_phases"]] for x in (a,b)])
+screen=any(v["peak_reduction_fraction"]>=.05 for v in summary.values()) and all(v["peak_reduction_fraction"]>=-.05 for v in summary.values())
+result=dict(modes=summary,practical_screen_pass=screen,disposition="review required; one pair per mode, no timing claim")
+(p/"memory_summary.json").write_text(json.dumps(result,indent=2)+"\n")
+print(json.dumps(result,indent=2))
+PYCODE

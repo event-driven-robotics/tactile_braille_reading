@@ -40,6 +40,23 @@ logger = logging.getLogger(__name__)
 # NOTE: one can use device=self.device, dtype=input.dtype to infer the device and dtype from the input tensor
 
 
+class _MembraneClampMin(torch.autograd.Function):
+    """Native membrane clamp with the accepted inclusive backward gate."""
+
+    @staticmethod
+    def forward(ctx, membrane_drive, lower_bound):
+        ctx.save_for_backward(membrane_drive)
+        ctx.lower_bound = lower_bound
+        return torch.clamp_min(membrane_drive, lower_bound)
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        (membrane_drive,) = ctx.saved_tensors
+        return torch.where(
+            membrane_drive >= ctx.lower_bound, grad_output, 0.0
+        ), None
+
+
 def _saturating_linear_leak(mem: torch.Tensor, decrement: float) -> torch.Tensor:
     """Signed linear leak that stops at zero (D09).
 
@@ -575,7 +592,7 @@ class feedforward_layer:
 
             unclamped_membrane_drive = membrane_drive
             if lower_bound is not None:
-                membrane_drive = torch.clamp_min(
+                membrane_drive = _MembraneClampMin.apply(
                     membrane_drive, float(lower_bound))
 
             realized_threshold = _realized_spike_threshold(
@@ -1004,7 +1021,7 @@ class recurrent_layer:
                 clamp_rec.append((membrane_drive >= float(lower_bound)).detach())
             unclamped_membrane_drive = membrane_drive
             if lower_bound is not None:
-                membrane_drive = torch.clamp_min(
+                membrane_drive = _MembraneClampMin.apply(
                     membrane_drive, float(lower_bound))
 
             realized_threshold = _realized_spike_threshold(

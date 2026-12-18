@@ -270,3 +270,164 @@ def test_expected_accuracy_train_evaluation_cadence_preserves_optimization(cpu_l
         np.testing.assert_array_equal(accuracy, results[0][1])
         for name, value in weights.items():
             np.testing.assert_array_equal(value, results[0][2][name])
+
+
+@pytest.mark.parametrize("bits,train_recurrent", [(None,False),(4,True)])
+def test_gradient_telemetry_preserves_actual_bptt_updates(cpu_loaders, monkeypatch, bits, train_recurrent):
+    train_set, val_set, test_set = _dataset(), _dataset(), _dataset()
+    results = []
+    actual_step = torch.optim.Adamax.step
+    steps = []
+    def observe(optimizer, *args, **kwargs):
+        steps.append([w.grad.detach().clone() for g in optimizer.param_groups for w in g["params"]])
+        return actual_step(optimizer,*args,**kwargs)
+    monkeypatch.setattr(torch.optim.Adamax,"step",observe)
+    for interval in (0, 3):
+        params = _params("bptt",bits)
+        params.update(epochs=4, batch_size=2, train_eval_interval=0,
+                      evaluation_metric="expected_accuracy", random_tie_breaking=True,
+                      reg_spikes=.0015, reg_neurons=.01, train_rec_rec=train_recurrent,
+                      gradient_sample_interval=interval)
+        history = {}
+        steps.clear()
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(7)
+            losses, accuracy, best, _, _ = training.build_and_train(
+                params, train_set,test_set,resume_weights=_weights(),
+                ds_validation=val_set,metric_history=history)
+        results.append((losses,accuracy,training.save_weights(best),list(steps),history))
+    a,b=results
+    np.testing.assert_array_equal(a[0],b[0])
+    np.testing.assert_array_equal(a[1],b[1])
+    for key in a[2]:
+        np.testing.assert_array_equal(a[2][key],b[2][key])
+    assert len(a[3])==len(b[3])==8
+    for step_a,step_b in zip(a[3],b[3]):
+        for ga,gb in zip(step_a,step_b):
+            torch.testing.assert_close(ga,gb,rtol=0,atol=0)
+    for key in a[4]:
+        if not key.startswith("timing_"):
+            np.testing.assert_equal(a[4][key],b[4][key])
+    hist=b[4]
+    assert hist["gradient_sampled"]==[True,False,True,True]
+    assert "gradient_sampled" not in a[4]
+    mask=np.array(hist["gradient_sampled"])
+    assert np.isnan(np.asarray(hist["gradient_batch_index"])[~mask]).all()
+    assert np.asarray(hist["gradient_batch_index"])[mask].tolist()==[1,1,1]
+    assert np.asarray(hist["gradient_batch_size"])[mask].tolist()==[2,2,2]
+    if not train_recurrent:
+        assert np.isnan(hist["gradient_recurrent_total_l2_norm"]).all()
+    for matrix in (("input","recurrent","output") if train_recurrent else ("input","output")):
+        total=np.asarray(hist[f"gradient_{matrix}_total_l2_norm"])[mask]
+        residual=np.asarray(hist[f"gradient_{matrix}_sum_residual_l2_norm"])[mask]
+        assert np.all(residual <= 1e-10 + 1e-8 * total)
+    assert np.asarray(hist["gradient_output_l2_l2_norm"])[mask].tolist()==[0,0,0]
+
+
+def test_gradient_telemetry_rejects_eprop(cpu_loaders):
+    params=_params("bellec",None)
+    params["gradient_sample_interval"]=1
+    with pytest.raises(ValueError,match="requires BPTT"):
+        training.build_and_train(params,_dataset(),_dataset(),resume_weights=_weights(),
+                                 ds_validation=_dataset(),metric_history={})
+
+
+@pytest.mark.parametrize("mode", ["bptt", "bellec", "frenkel"])
+def test_validation_sample_capture_preserves_seeded_optimizer_and_checkpoint(cpu_loaders, monkeypatch, tmp_path, mode):
+    """Real synthetic training: no added evaluations or test access, exact same weights."""
+    import json
+    from utils.validation_samples import validation_sample_writer
+
+    train_set, val_set, test_set = _dataset(), _dataset(), _dataset()
+    from utils.data_loader import _identity
+    val_set.validation_source_rows = (9, 3, 12, 4)
+    actual_accuracy = training.compute_classification_accuracy
+    counts = {"train":0,"validation":0}
+    def observe(dataset, layers, params, **kwargs):
+        assert dataset is not test_set
+        counts["train" if dataset is train_set else "validation"] += 1
+        assert kwargs.get("sample_callback") is None or dataset is val_set
+        return actual_accuracy(dataset, layers, params, **kwargs)
+    monkeypatch.setattr(training, "compute_classification_accuracy", observe)
+    results = []
+    journal = tmp_path/"validation_samples_rep_001.jsonl"
+    for enabled in (False, True):
+        params = _params(mode, 4)
+        ordered = {"train":[0,1,2], "validation":list(val_set.validation_source_rows)}
+        params.update(epochs=3, train_eval_interval=1, evaluation_metric="expected_accuracy",
+                      random_tie_breaking=True, validation_samples=enabled,
+                      split_source_rows=ordered, dataset_identifier="sha256:"+"a"*64,
+                      preprocessing_identifier="b"*64, repetition_seed=7,
+                      split_fingerprint="ordered-source-membership-v2:"+_identity(dict(dataset="a"*64, classes=params["letters"], ordered=ordered)))
+        counts.update(train=0, validation=0)
+        history = {}
+        kwargs = {}
+        if enabled:
+            kwargs["validation_sample_callback"] = validation_sample_writer(journal,val_set,params,1)
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(7)
+            losses, accuracy, best, _, _ = training.build_and_train(
+                params, train_set, test_set,
+                ds_validation=val_set, metric_history=history, **kwargs)
+        assert counts == {"train":3,"validation":3}
+        if not enabled:
+            assert not journal.exists()
+        results.append((losses, accuracy, training.save_weights(best), history))
+    np.testing.assert_array_equal(results[0][0],results[1][0])
+    np.testing.assert_array_equal(results[0][1],results[1][1])
+    for name,value in results[0][2].items():
+        np.testing.assert_array_equal(value,results[1][2][name])
+    for key,value in results[0][3].items():
+        if not key.startswith("timing_"):
+            np.testing.assert_equal(value,results[1][3][key])
+    rows = [json.loads(line) for line in journal.read_text().splitlines()]
+    assert [r["epoch"] for r in rows] == [1,2,3]
+    assert all(r["sample_ids"]==list(val_set.validation_source_rows) for r in rows)
+    assert all(r["sample_schema_version"] == 2 for r in rows)
+    assert all(r["score_type"] == ("output_spike_count" if mode == "bptt" else "summed_membrane_softmax") for r in rows)
+    np.testing.assert_array_equal([np.mean(r["expected_correctness"]) for r in rows],results[1][1][1])
+
+
+@pytest.mark.parametrize("backend", ["ordinary", "nni"])
+@pytest.mark.parametrize("explicit", [False, True])
+def test_resume_research_instrumentation_is_per_invocation(tmp_path, monkeypatch, backend, explicit):
+    """Saved instrumentation must not unexpectedly enable capture on a new invocation."""
+    import json
+    import runpy
+    import sys
+    from utils import gradient_telemetry
+    from utils import nni_braille_reading_rsnn as pipeline
+
+    model = tmp_path / "models" / "old"
+    results = tmp_path / "results" / "old"
+    model.mkdir(parents=True)
+    results.mkdir(parents=True)
+    (model/"best_model_fixture.pt").touch()
+    (results/"experiment_parameters.json").write_text(json.dumps({
+        "gradient_sample_interval": 7, "validation_samples": True,
+        "eprop": False, "validation": True, "evaluation_metric": "expected_accuracy"}))
+    argv = ["--model_path", str(model.parent), "--results_path", str(results.parent),
+            "--resume-run-id", "old"]
+    if explicit:
+        argv += ["--gradient-sample-interval", "3", "--validation-samples"]
+    else:
+        argv += ["--inference-only"]
+
+    class ObservedConfiguration(Exception):
+        pass
+
+    def observe(params):
+        assert params["gradient_sample_interval"] == (3 if explicit else 0)
+        assert params["validation_samples"] is explicit
+        assert params["inference_only"] is (not explicit)
+        raise ObservedConfiguration()
+
+    monkeypatch.setattr(gradient_telemetry, "validate_gradient_interval", observe)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    monkeypatch.setenv("PYTORCH_ALLOC_CONF", "")
+    with pytest.raises(ObservedConfiguration):
+        if backend == "ordinary":
+            monkeypatch.setattr(sys, "argv", [str(cli.__file__), *argv])
+            runpy.run_path(str(cli.__file__), run_name="__main__")
+        else:
+            pipeline.run_training(argv=argv)

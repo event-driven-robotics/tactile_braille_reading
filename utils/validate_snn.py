@@ -38,11 +38,13 @@ from .rsnn_integrity import (check_masters, check_batch, check_activity, finite_
                              temporal_sum, probability_softmax, require_accuracy)
 from .rsnn_rng import current_generator, evaluation_scope, evaluation_streams, derive_seed
 from .classification_metrics import ClassificationMetrics, classification_window, expected_correctness, resolve_supervision
+from .validation_samples import IndexedValidationDataset, validation_identity, validate_sample_configuration
 
 
 def compute_classification_accuracy(dataset: TensorDataset, layers: list, params: dict,
                                     *, diagnostics: dict | None = None,
-                                    return_predictions: bool = True, capture: dict | None = None) -> tuple:
+                                    return_predictions: bool = True, capture: dict | None = None,
+                                    sample_callback=None) -> tuple:
     """Evaluate once, optionally collecting detached multiclass diagnostics.
 
     Legacy accuracy is discrete prediction accuracy; expected accuracy is the
@@ -63,26 +65,46 @@ def compute_classification_accuracy(dataset: TensorDataset, layers: list, params
         if capture or not return_predictions:
             raise ValueError("Capture requires an empty destination and predictions")
         params = dict(params, return_extended_recs=True)
+    if sample_callback is not None:
+        validate_sample_configuration(params, enabled=True)
+        if diagnostics is None or params.get("rng_evaluation_purpose") != "selection" or capture is not None:
+            raise ValueError("Sample capture requires validation selection diagnostics only.")
     with evaluation_scope(params, "classification"):
         return _evaluate_classification(dataset, layers, params, diagnostics,
-                                        return_predictions, mode, capture)
+                                        return_predictions, mode, capture, sample_callback=sample_callback)
 
 
 @torch.no_grad()
 def _evaluate_classification(dataset, layers, params, diagnostics,
-                             return_predictions, mode, capture=None):
+                             return_predictions, mode, capture=None, sample_callback=None):
     logger = logging.getLogger('braille_training')
-    generator = DataLoader(dataset=dataset, batch_size=params["batch_size"], pin_memory=True,
+    sample_ids = [] if sample_callback is not None else None
+    if sample_callback is not None:
+        expected_ids = validation_identity(dataset, params)
+        loader_dataset = IndexedValidationDataset(dataset, expected_ids)
+    else:
+        loader_dataset = dataset
+    generator = DataLoader(dataset=loader_dataset, batch_size=params["batch_size"], pin_memory=True,
                            shuffle=False, num_workers=4, generator=current_generator("loader"))
     if len(dataset) == 0:
         raise ValueError("Empty evaluation dataset")
     if layers:
         check_masters(layers, params, training=False)
-    collector = ClassificationMetrics(eprop=params["eprop"]) if diagnostics is not None else None
+    collector = (ClassificationMetrics(eprop=params["eprop"], capture_samples=True)
+                 if sample_callback is not None else
+                 ClassificationMetrics(eprop=params["eprop"]) if diagnostics is not None else None)
     trues, preds, pending_scores, expected_batches = [], [], [], []
     seen = correct = 0
-    for batch_count, (x_local, y_local) in enumerate(generator, 1):
+    for batch_count, batch in enumerate(generator, 1):
         try:
+            if sample_callback is not None:
+                x_local, y_local, row_ids = batch
+                ids = row_ids.tolist()
+                if ids != expected_ids[seen:seen + len(y_local)]:
+                    raise ValueError("Validation evaluation source-row order changed.")
+                sample_ids.extend(ids)
+            else:
+                x_local, y_local = batch
             if x_local.numel() == 0 or y_local.numel() == 0:
                 raise ValueError("Empty evaluation batch.")
             x_local, y_local = x_local.to(params["device"]), y_local.to(params["device"])
@@ -130,7 +152,13 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
             predictions = predictions.numpy()
             preds.append(predictions)
             correct += int(np.sum(targets == predictions))
-    metrics = collector.summarize() if collector is not None else {}
+    captured_samples = [] if sample_callback is not None else None
+    if sample_callback is not None:
+        if sample_ids != expected_ids:
+            raise RuntimeError("Incomplete validation source-row coverage.")
+        metrics = collector.summarize(sample_callback=captured_samples.append)
+    else:
+        metrics = collector.summarize() if collector is not None else {}
     if diagnostics is not None:
         diagnostics.update(metrics)
         if return_predictions or mode == "legacy_accuracy":
@@ -144,6 +172,8 @@ def _evaluate_classification(dataset, layers, params, diagnostics,
     require_accuracy(accuracy, "evaluation")
     if return_predictions and (sum(map(len,trues)) != seen or sum(map(len,preds)) != seen):
         raise RuntimeError("Incomplete evaluation predictions")
+    if sample_callback is not None:
+        sample_callback({**captured_samples[0], "sample_ids": sample_ids})
     return float(accuracy), trues, preds
 
 

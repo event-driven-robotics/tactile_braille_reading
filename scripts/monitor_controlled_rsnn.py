@@ -48,6 +48,14 @@ METRICS = {
 } | {prefix + field for prefix in ("train_online_", "train_epoch_", "validation_")
      for field in CLASSIFICATION_FIELDS} | {f"weight_{matrix}_{field}" for matrix in ("input","recurrent","output")
      for field in ("master_relative_l2_change","master_mean_abs_change","effective_changed_fraction","effective_mean_abs_change")}
+# Explicit allowlist; only scalar summaries, never gradient tensors.
+METRICS |= {"gradient_sampled", "gradient_batch_index", "gradient_batch_size",
+            "gradient_measurement_seconds"} | {
+    f"gradient_{matrix}_{suffix}" for matrix in ("input","recurrent","output")
+    for suffix in ("classification_l2_norm","l1_l2_norm","l2_l2_norm","total_l2_norm",
+                   "classification_l1_cosine","classification_l2_cosine","l1_l2_cosine",
+                   "sum_residual_l2_norm")
+}
 PROVENANCE_FIELDS = {
     "metrics_schema_version", "loss_objective_version", "score_type", "evaluation_metric",
     "class_labels", "classification_window_steps", "effective_supervision_steps", "eligibility_variant", "training_accuracy_aggregation",
@@ -58,7 +66,7 @@ PROVENANCE_FIELDS = {
     "quantize_weights", "split_seed", "repository_commit", "repository_dirty", "gpu_model",
     "split_fingerprint", "dataset_identifier", "preprocessing_identifier", "data_manifest_file", "linear_decay", "lower_bound",
     "repetition_seed", "rng_run_seed", "rng_master_seed", "rng_policy", "rng_manifest_file",
-    "numerical_integrity_policy", "realized_dtype", "evaluation_noise", "evaluation_seed", "epochs", "run_id", "data_steps", "weight_telemetry",
+    "numerical_integrity_policy", "realized_dtype", "evaluation_noise", "evaluation_seed", "epochs", "run_id", "data_steps", "weight_telemetry", "validation_samples", "gradient_sample_interval",
 }
 
 
@@ -248,6 +256,16 @@ def collect(run):
                         rows[key] = merge_epoch(rows.get(key, {}), record, issues, f"{trial}/{key[0]}/{key[1]}")
                 except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as exc:
                     issues.append(f"{path.name}: {exc}")
+        # A failed-repetition marker dominates earlier valid epoch artifacts.
+        failed_reps = set()
+        failures = sorted((run / trial).glob("failed_rep_*.json"))
+        for failure in failures:
+            try:
+                failure_status = json.loads(failure.read_text())
+                failed_reps.add(int(failure_status["repetition"]) + 1)
+                issues.append(f"{trial}/{failure.name}: {failure_status.get('stage')}: {failure_status.get('error')}")
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                issues.append(f"{trial}/{failure.name}: unreadable failure marker: {exc}")
         valid = []
         for (rep, epoch), row in sorted(rows.items()):
             if epoch > budget:
@@ -255,13 +273,23 @@ def collect(run):
                 continue
             row.update(trial_id=trial, gpu=state.get("device"),
                        learning_rate=condition["learning_rate"], reg_neurons=condition["reg_neurons"])
+            if "reg_spikes" in condition:
+                l1 = condition["reg_spikes"]
+                row["reg_spikes"] = l1
+                if row.get("source") in {"npz", "journal"}:
+                    for key, expected in (("reg_spikes_coefficient", l1),
+                                          ("reg_neurons_coefficient", condition["reg_neurons"])):
+                        if row.get(key) != expected:
+                            issues.append(f"{trial} rep {rep} epoch {epoch}: {key} mismatch")
+            if failures:
+                row["repetition_failed"] = rep in failed_reps
             valid.append(row)
         all_rows.extend(valid)
         measured = [r["timing_epoch_seconds"] for r in valid if r.get("timing_source") == "measured_epoch" and r.get("timing_epoch_seconds") is not None]
         duration = median(measured[-5:]) if measured else (median(et[-5:]) if et else None)
         measured_batches = [r["timing_batch_median_seconds"] for r in valid if r.get("timing_batch_median_seconds") is not None]
         latest = valid[-1] if valid else {}
-        conditions.append({**condition, "status": state["status"], "gpu": state.get("device"),
+        conditions.append({**condition, "status": "FAILED" if failures else state["status"], "gpu": state.get("device"),
                            "completed_epochs": len(valid), "planned_epochs": budget*len(seeds),
                            "seed": latest.get("seed"), "latest_validation": latest.get("acc_validation"),
                            "latest_loss": latest.get("loss_train"),
@@ -304,11 +332,13 @@ def repetition_summary(rows, plan):
         best = max(values, key=lambda r: (r["acc_validation"], r["epoch"]))
         final = curve[-1]
         complete = [r["epoch"] for r in curve] == list(range(1, budget+1))
-        record = {k: final.get(k) for k in ("trial_id", "repetition", "seed", "gpu", "learning_rate", "reg_neurons")}
+        record = {k: final.get(k) for k in ("trial_id", "repetition", "seed", "gpu", "learning_rate", "reg_neurons", "reg_spikes")}
         record.update(epochs_observed=len(curve), full_budget=complete,
                       exact_full_budget=complete and all(r["source"] in {"journal", "npz"} and not r.get("exact_conflict") and r.get("acc_validation") is not None and r.get("metric_sources", {}).get("acc_validation", r["source"]) in {"journal", "npz"} for r in curve),
                       best_epoch=best["epoch"], best_validation=best["acc_validation"],
                       latest_validation=final.get("acc_validation"))
+        if any(r.get("repetition_failed") for r in curve):
+            record["repetition_failed"] = True
         for k in ("loss_validation_classification", "validation_margin_mean",
                   "validation_tie_fraction", "validation_output_silent_fraction",
                   "validation_hidden_spikes_mean", "validation_accuracy_expected_per_class",
@@ -323,18 +353,18 @@ def paired_comparisons(repetitions):
     """Within-LR L2 contrasts using only shared exact full-budget seeds."""
     groups = {}
     for row in repetitions:
-        if row["exact_full_budget"]:
-            groups.setdefault((row["learning_rate"], row["reg_neurons"]), {})[row["seed"]] = row
+        if row["exact_full_budget"] and not row.get("repetition_failed"):
+            groups.setdefault((row["learning_rate"], row.get("reg_spikes"), row["reg_neurons"]), {})[row["seed"]] = row
     contrasts = []
-    for (lr, l2), treated in sorted(groups.items()):
+    for (lr, l1, l2), treated in sorted(groups.items(), key=lambda item: (item[0][0], -1 if item[0][1] is None else item[0][1], item[0][2])):
         if l2 == 0:
             continue
-        baseline = groups.get((lr, 0), {})
+        baseline = groups.get((lr, l1, 0), {})
         shared = sorted(set(treated) & set(baseline))
         if not shared:
             continue
         deltas = [treated[s]["best_validation"] - baseline[s]["best_validation"] for s in shared]
-        contrasts.append({"learning_rate": lr, "reg_neurons": l2, "baseline_reg_neurons": 0,
+        contrasts.append({"learning_rate": lr, "reg_spikes": l1, "reg_neurons": l2, "baseline_reg_neurons": 0,
                           "shared_seeds": shared, "paired_count": len(shared),
                           "mean_best_validation_delta": mean(deltas), "seed_deltas": deltas,
                           "different_gpu_seeds": [s for s in shared if treated[s]["gpu"] != baseline[s]["gpu"]]})
@@ -351,7 +381,7 @@ PARAM_FIELDS = {
     "dataset_identifier", "preprocessing_identifier", "data_manifest_file",
     "preprocessing", "split_source_rows", "encoding_import", "event_counts", "record_provenance",
     "rng_run_seed", "rng_master_seed", "rng_policy", "rng_manifest_file",
-    "evaluation_noise", "evaluation_seed", "eprop_delayed_output", "delayed_output", "eligibility_variant", "run_id", "timestamp", "repetition_seeds", "weight_telemetry",
+    "evaluation_noise", "evaluation_seed", "eprop_delayed_output", "delayed_output", "eligibility_variant", "run_id", "timestamp", "repetition_seeds", "weight_telemetry", "validation_samples", "gradient_sample_interval",
 }
 
 
@@ -364,6 +394,19 @@ def read_parameters(folder):
     quantization = raw.get("weight_quantization")
     result["weight_quantization"] = {k:v for k,v in quantization.items() if k in {"scheme","bits","nominal_levels","range","nominal_step","rounding","includes_zero"}} if isinstance(quantization,dict) else None
     return result
+
+
+def non_grid_log_folder(run, folder):
+    """Mirror original results/<run> or results/<group>/<trial> under logs.
+
+    Scope IDs are unchanged. For nonstandard layouts retain the historical
+    lookup rather than search unrelated log directories by trial name.
+    """
+    for results_root in (folder.parent, folder.parent.parent):
+        if results_root.name == "results":
+            return results_root.parent / "logs" / folder.relative_to(results_root)
+    log_root = run.parents[1] / "logs" / run.name
+    return log_root if folder == run else log_root / folder.name
 
 
 def discover_non_grid(run):
@@ -397,8 +440,7 @@ def discover_non_grid(run):
                 n = max([int(params.get("repetitions") or 0), *rep_numbers, 0])
                 # Ordinary runs may seed once for all repetitions. Do not invent independent seeds.
                 seeds = [None] * n
-            log_root = run.parents[1] / "logs" / run.name
-            log_folder = log_root if folder == run else log_root / trial
+            log_folder = non_grid_log_folder(run, folder)
             try:
                 records, _, _ = read_log(log_folder / f"training_log_{trial}.txt", seeds)
             except (OSError,ValueError) as exc:
@@ -480,6 +522,10 @@ def export_research(run, output):
                 observed_params = {}
             condition["parameters"] = {**safe_plan["fixed_parameters"], **observed_params,
                                        "learning_rate":condition["learning_rate"], "reg_neurons":condition["reg_neurons"]}
+            if "reg_spikes" in condition:
+                if observed_params.get("reg_spikes") != condition["reg_spikes"] and condition["status"] == "SUCCEEDED":
+                    issues.append(f"{condition['trial_id']}: executed L1 does not match plan")
+                condition["parameters"]["reg_spikes"] = condition["reg_spikes"]
             condition["seeds"] = plan["seeds"]
             condition["split_seed"] = plan.get("split_seed")
         timing_path = run / "scheduler_timing.json"
@@ -491,7 +537,7 @@ def export_research(run, output):
         conditions, rows, issues = discover_non_grid(run)
         safe_plan = {}
         kind = "ordinary_or_grouped_hpo"
-    safe_condition_fields = {"trial_id","learning_rate","reg_neurons","status","gpu",
+    safe_condition_fields = {"trial_id","learning_rate","reg_spikes","reg_neurons","status","gpu",
         "completed_epochs","planned_epochs","seed","latest_validation","latest_loss",
         "latest_margin","latest_tie","seconds_per_batch","seconds_per_epoch",
         "epoch_timing_source","batch_timing_source","remaining_hours_at_current_rate",
@@ -527,7 +573,7 @@ def export_research(run, output):
         repetitions.append({"repetition_id":rid,"trial_id":first["trial_id"],"repetition":first["repetition"],
                             "seed":first.get("seed"),"planned_epochs":budget,"observed_epochs":len(curve),
                             "full_budget":full,"exact_full_budget":exact,"condition_status":condition["status"],
-                            "repetition_status":"FINALIZED" if timing else ("ARTIFACT_PRESENT" if any(r["source"]=="npz" for r in curve) else "UNKNOWN"),
+                            "repetition_status":"FAILED" if any(r.get("repetition_failed") for r in curve) else ("FINALIZED" if timing else ("ARTIFACT_PRESENT" if any(r["source"]=="npz" for r in curve) else "UNKNOWN")),
                             "timing":timing, "completed_epochs":len(curve),
                             "measured_epoch_count":len(measured),
                             "measured_epoch_core_seconds":sum(measured) if len(measured)==len(curve) and measured else None,
@@ -628,15 +674,16 @@ def main(argv=None):
         print(json.dumps(export_research(run,args.research_zip),indent=2))
         return
     plan, conditions, rows, issues = collect(run)
-    print(f"{'Trial':<12} {'GPU':<4} {'Status':<10} {'Epochs':<9} {'s/batch':>8} {'s/epoch':>8} {'Val %':>8} {'ETA h':>8}")
+    print(f"{'Trial':<12} {'GPU':<4} {'Status':<10} {'Epochs':<9} {'s/batch':>8} {'s/epoch':>8} {'Val %':>8} {'ETA min':>8}")
     def fmt(x):
         return "-" if x is None else f"{x:.2f}"
     for c in conditions:
         v = c["latest_validation"]
+        eta_hours = c["remaining_hours_at_current_rate"]
         print(f"{c['trial_id']:<12} {str(c['gpu'] or '-'):<4} {c['status']:<10} "
               f"{c['completed_epochs']}/{c['planned_epochs']:<6} {fmt(c['seconds_per_batch']):>8} "
               f"{fmt(c['seconds_per_epoch']):>8} {fmt(100*v if v is not None else None):>8} "
-              f"{fmt(c['remaining_hours_at_current_rate']):>8}")
+              f"{fmt(60 * eta_hours if eta_hours is not None else None):>8}")
     print(f"Progress: {len(rows)}/{plan['planned_epochs']} epochs")
     rates = throughput(rows,args.window_minutes)
     print(f"Observed epochs/min over last {args.window_minutes:g} min: {rates}; total={sum(rates.values()):.2f}")

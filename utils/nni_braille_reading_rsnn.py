@@ -321,6 +321,10 @@ def parse_arguments(argv: Sequence[str] | None = None):
                         help='Symmetric weight quantization (1-64 bits; 1 is binary). '
                              'Default: None (disabled); bare flag means 8. '
                              'Use None to disable when resuming.')
+    parser.add_argument('--validation-samples', action='store_true', default=False,
+                        help='Opt-in per-sample validation scores and diagnostics')
+    parser.add_argument('--gradient-sample-interval', type=int, default=0,
+                        help='Opt-in first-batch BPTT component gradients at epoch 1, multiples of N, and final epoch; 0 disables')
     parser.add_argument('--weight-telemetry', action='store_true', default=False,
                         help='Opt-in epoch master/effective weight-change diagnostics')
     parser.add_argument('--train-eval-interval', '--train_eval_interval', dest='train_eval_interval',
@@ -778,6 +782,9 @@ def run_training(
         merged_params["resume_model_name"] = cli_params.get(
             "resume_model_name", "")
         merged_params["inference_only"] = cli_params.get("inference_only", False)
+        # Observational flags are per invocation, not saved model configuration.
+        merged_params["gradient_sample_interval"] = cli_params.get("gradient_sample_interval", 0)
+        merged_params["validation_samples"] = cli_params.get("validation_samples", False)
         merged_params["_explicit_cli_dests"] = cli_params.get(
             "_explicit_cli_dests", [])
 
@@ -856,6 +863,12 @@ def run_training(
     if params.get('inference_only', False) and not params.get("resume_run_id"):
         print("--inference-only requires --resume-run-id to load an existing model.")
         raise RuntimeError("Invalid training configuration; see the preceding error message.")
+
+    # Validate observational configuration before any run allocation.
+    from utils.gradient_telemetry import validate_gradient_interval
+    validate_gradient_interval(params)
+    from utils.validation_samples import validate_sample_configuration, validation_sample_writer
+    validate_sample_configuration(params)
 
     # Resolve refractory settings after all parameter merging/overrides
     _resolve_refractory_params(params)
@@ -1416,6 +1429,11 @@ def run_training(
                 epoch_writer = epoch_jsonl_writer(
                     os.path.join(results_dir, f"epoch_metrics_rep_{repetition + 1:03d}.jsonl"),
                     params, repetition + 1, params['repetition_seed'])
+                sample_kwargs = {}
+                if params.get('validation_samples'):
+                    sample_kwargs['validation_sample_callback'] = validation_sample_writer(
+                        os.path.join(results_dir, f'validation_samples_rep_{repetition + 1:03d}.jsonl'),
+                        ds_validation, params, repetition + 1)
                 loss_hist_epochs, accs_hist, best_layers, _eprop_decays, initial_weights = build_and_train(
                     params=params,
                     ds_train=ds_train,
@@ -1424,6 +1442,7 @@ def run_training(
                     ds_validation=ds_validation if params["validation"] else None,
                     metric_history=metric_history,
                     epoch_callback=epoch_writer,
+                    **sample_kwargs,
                     model_callback=_report_model,
                 )
             except Exception as e:

@@ -36,6 +36,18 @@ Original publication:
 Additional maintainer notes:
 - [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)
 
+## Research follow-up integration
+
+The main-based research follow-up was scientifically accepted on 2026-12-18 (64/64 exact CPU/CUDA pairs; 2051/2051 regression tests including all 1935 baseline identities). See the [closure and evidence register](docs/rsnn_research_integration_closure.md). PR #16 remains subject to explicit merge authorization; no new experiments are authorized. See the [living
+integration tracker](docs/rsnn_research_integration_plan.md), [metrics reference
+(v5)](docs/RSNN_METRICS.md), [research workflow](docs/RSNN_RESEARCH_GUIDE.md),
+[gradient diagnostics](docs/gradient_diagnostics.md), and [sample schema
+(v2)](docs/validation_sample_schema.md). The accepted P3/P5/N1 scientific core
+and CI01 PyTorch 2.13.0 clamp convention are retained; CI02 remains separate.
+Historical research results retain their original source/input identities
+and are not corrected-input evidence. New experiments require their own
+approval; integration is not acceptance of a new campaign.
+
 ## Braille Context
 
 Braille is a tactile writing system based on dot-cell patterns. This project
@@ -346,6 +358,8 @@ is additionally zero on refractory steps.
 | `--train_out_ff <bool>` | `true` | Train readout-layer feed-forward weights. |
 | `--reg_spikes <float>` | `0.0015` | L1 spike regularization coefficient. |
 | `--reg_neurons <float>` | `0.001` | L2 coefficient for squared batch-mean hidden spike counts per neuron. |
+| `--gradient-sample-interval N` | `0` | Opt-in BPTT first-batch component-gradient diagnostics at epoch 1, multiples of N, and final scheduled epoch. |
+| `--validation-samples` | off | Opt-in same-forward validation sample journal v2; requires expected-accuracy validation training. |
 | `--quantize_weights [BITS]` | `None` | Symmetric weight quantization, 1-64 bits (1 is binary); bare flag selects 8. |
 
 **Hidden-spike regularization (BPTT).** With hidden spike counts
@@ -606,7 +620,7 @@ choosing another HPO or changing the loss/early-stop policy.
 ### Live monitoring and offline analysis
 
 The read-only monitor supports older schema-v3 logs and completed NPZs as
-well as schema-v4 epoch journals. It does not import PyTorch or read test
+well as schema-v4/v5 epoch journals. It does not import PyTorch or read test
 metrics. Run from a second terminal. **If a scheduler is still running
 (including queued conditions), do not update its source checkout.** Instead
 fetch the new revision and use a separate detached Git worktree for analysis.
@@ -614,7 +628,7 @@ fetch the new revision and use a separate detached Git worktree for analysis.
 ```bash
 RUN="$(realpath results/controlled_rsnn_<your_run_id>)"
 git fetch origin
-git worktree add --detach /tmp/rsnn-monitor origin/feature/rsnn-metric-diagnostics
+git worktree add --detach /tmp/rsnn-monitor "$TOOL_SHA" # set TOOL_SHA to a reviewed tool revision
 watch -n 10 python /tmp/rsnn-monitor/scripts/monitor_controlled_rsnn.py "$RUN"
 python /tmp/rsnn-monitor/scripts/monitor_controlled_rsnn.py "$RUN" --output /tmp/rsnn_analysis_01 --plots
 ```
@@ -640,7 +654,7 @@ missingness, timing boundaries, provenance, known historical limitations
 and the early-stopping adapter contract. This is separate from the existing
 watch/CSV/plot command. Do not copy a newer training checkout over a live run.
 
-The additive schema-v4 metrics include per-class NLL, lower-tail margin
+The additive diagnostics introduced in schema v4 and retained in v5 include per-class NLL, lower-tail margin
 percentiles and per-class margin medians/positive fractions. Optional
 `--weight-telemetry` captures master and actual effective quantized weight
 changes once per epoch, without extra inference. It is disabled by default;
@@ -655,6 +669,30 @@ wall time in `scheduler_timing.json`. Do not launch competing benchmark
 runs while the primary grid is active. More slots do not necessarily
 increase throughput, and GPU architecture/thermal differences matter.
 Early-stopping research is deferred to a separate workstream.
+
+### Optional research instrumentation and offline tools
+
+Both optional flags are available in the ordinary CLI, controlled runner and
+shared programmatic NNI backend; HPO launcher defaults and search space remain
+unchanged. The controlled grid also supports `--reg-spikes-grid` (crosses LR,
+L1 and L2, preserving the scalar L1 default). Use `--dry-run` to review plans;
+no new campaign is authorized by this documentation.
+
+`--gradient-sample-interval N` observes actual coefficient-weighted BPTT
+master gradients without replacing the optimizer gradient. It rejects e-prop
+and inference-only runs. `--validation-samples` writes
+`validation_samples_rep_NNN.jsonl` with actual ordered encoded source-row
+IDs, dataset/preprocessing/split provenance, scores and detached statistics.
+No test records, extra forward or extra tie draws. BPTT counts and e-prop
+summed probabilities are distinct; offline sample analysis supports BPTT
+only. See the linked schemas and integration gates before use.
+
+From a separate reviewed tools checkout, export aggregate ZIP v1 with the
+monitor, run `scripts/analyze_controlled_rsnn.py` for exact complete-grid
+analysis and `scripts/analyze_validation_samples.py export/analyze` for an
+optional linked BPTT companion v2. Historical v1 companions remain readable.
+Benchmark planning/orchestration is separate, preview-only unless explicitly
+executed; do not infer corrected input equivalence from a historical pilot.
 
 ## Analysis Utilities
 

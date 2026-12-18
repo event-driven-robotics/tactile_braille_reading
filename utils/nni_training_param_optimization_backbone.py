@@ -106,7 +106,8 @@ def train_and_evaluate(*, learning_rate, encoded_data, repo_root, group, trial_i
         "learning_rate": lr, "split_seed": split_seed, "seeds": list(seeds),
         "evaluation_metric": params.get("evaluation_metric", "legacy_accuracy"),
         "loss_objective_version": "eprop_monitoring" if params.get("eprop") else "bptt_batch_mean_l2_v2",
-        "metrics_schema_version": 4,
+        # Current epoch/NPZ producer version; not a change to the HPO objective.
+        "metrics_schema_version": 5,
         "training_accuracy_aggregation": "online_sample_mean_expected_accuracy",
         "train_eval_interval": params["train_eval_interval"],
         "objective": final, "test_diagnostics_only": diagnostics,

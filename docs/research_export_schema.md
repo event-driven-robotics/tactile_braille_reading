@@ -1,4 +1,4 @@
-# RSNN research export schema v1 (draft for adapter coordination)
+# RSNN research export schema v1 (main-based research integration)
 
 ## Usage
 
@@ -6,7 +6,7 @@ Keep the active experiment checkout unchanged. Retrieve the monitor alone from t
 
 ```bash
 git fetch origin
-git show origin/feature/rsnn-metric-diagnostics:scripts/monitor_controlled_rsnn.py > /tmp/monitor_controlled_rsnn.py
+git show "$TOOL_SHA":scripts/monitor_controlled_rsnn.py > /tmp/monitor_controlled_rsnn.py # reviewed tool revision
 RUN=results/controlled_rsnn_20261210_112212_827979_545064
 python /tmp/monitor_controlled_rsnn.py "$RUN" --research-zip "/tmp/rsnn_research_$(date +%Y%m%d_%H%M%S).zip"
 ```
@@ -59,16 +59,46 @@ All new durations use monotonic perf_counter/monotonic clocks and are elapsed ho
 
 Epoch 1 has measured timing in schema-v4 runs. Older logs can estimate intervals between consecutive completed epochs within a repetition, not epoch 1. timing_source/timing_sources distinguish measured_epoch, log_interval, unavailable. Repetition and worker durations have separate measured_repetition / measured_worker labels; grid wall time is measured_grid. Condition timing includes scheduler polling granularity; no attempt to infer isolated GPU runtime. A null value in NPZ cannot erase a usable prior timing estimate or relabel it as measured. Batch and epoch rates summarize recent measurements; they are not a guarantee of future throughput.
 
-## Provenance and additive schema-v4 metrics
+## Current producer v5 and historical provenance
 
-Actual training entry points now capture Git HEAD, dirty status (including untracked files), GPU model and initial params before training. Each new repetition records split membership fingerprint and available runtime metadata in journals/NPZ, plus timing sidecar. Missing historical metadata stays unknown. Dataset identifier is basename + file size + mtime_ns (stat-v1), NOT a content hash. Split fingerprint hashes sorted train/validation indices in filtered dataset order, class order, sample count and that stat identifier; no raw samples or held-out test membership are exported. The same split calls carry indices without extra RNG draws. Copying/re-encoding a dataset may change its identifier even if membership is equivalent; stronger content-addressed provenance remains a future option. Ordinary runs may seed the RNG once, not independently per repetition; don't invent a repetition seed.
+Archive version 1 is independent of epoch metrics schema v5 and sample
+companion v2. Current main records the encoded-file SHA256 dataset identity,
+preprocessing identifier, ordered-source-membership-v2 split fingerprint,
+realized dtype, RNG policy, connectivity, classification window and numerical
+integrity policy where available. See the [data and model conventions](rsnn_model_conventions.md)
+and [metrics reference](RSNN_METRICS.md). No held-out membership, test metrics
+or raw traces are included. Historical stat-v1 and filtered-membership-v1
+identifiers stay historical; missing fields remain unknown. Do not equate
+old and corrected inputs, or infer provenance from exporter revision.
 
-Schema v4 is extended additively: existing fields retain their definitions. Per-class NLL (loss_classification_per_class) is mean score NLL among examples of that class; margin_median_per_class and margin_positive_fraction_per_class are class-specific; margin_p10/p25 use NumPy's default linear percentile of true-class minus strongest competitor score. Prefixes train_online_, train_epoch_, validation_ retain their meanings; missing classes NaN in NPZ/null in JSON. These derive from the same existing detached sample statistics, no new network pass or objective.
+Current loss_train is sample-weighted mean of actual native batch objectives;
+weighted components use the same sample weights. Historical v4
+mean-of-batch-means is distinct. The v5 FP32 archive consistency check bounds
+roundoff from the two native additions (gamma_2 for nonnegative terms);
+historical checks and exact scientific acceptance are unchanged.
+Per-class NLL/margin, lower-tail percentiles and optional weight telemetry
+retain their documented meanings. Weight telemetry v3 additionally distinguishes
+topology-eligible recurrent connections; do not mix definitions.
 
-Optional --weight-telemetry records 12 scalar fields per epoch, weight_{input,recurrent,output}_{master_relative_l2_change,master_mean_abs_change,effective_changed_fraction,effective_mean_abs_change}. Epoch 1 reference is initialized master and effective weights; later reference is previous epoch end. Relative norm is ||delta||2/||previous||2 (null when denominator zero); absolute means are elementwise; effective comparison uses the actual quantize_weight fixed symmetric grid (no dynamic scale) and representable forward values, not nominal integer codes. This distinction matters at high bit widths. Quantized-only fields are null when unquantized. Disabled by default, including HPO. No extra forward, gradients or random draws; one scalar host transfer per enabled epoch. Persistent state is O(W) master copy, plus O(W) effective copy when quantized (16 W bytes at float64; temporary current/delta arrays add more). For 1,000 weights that is about 16 kB retained, plus temporaries; actual wall-time and memory overhead need a matched benchmark before routine enabling. No stop decision follows from unchanged forward weights.
+Failure markers take precedence over earlier valid epochs, including exact
+full-budget histories. Failed repetitions are excluded from paired/strict
+exploratory comparisons; exact_full_budget describes coverage only.
+Historical direct versus nested trial logs are resolved without changing
+snapshot identities. NNI manager status is not inferred from local summaries.
 
-## Deferred instrumentation
+## Optional research instrumentation
 
-Per-sample validation telemetry is not implemented/enabled. For the six-class grid, 120 validation samples x 810 epochs = 97,200 records. A compact 32-byte/sample record (uint32 split index, uint16 true class, three float64 values for expected correctness/NLL/margin, uint16 tie count) would use about 3.1 MB before compression, or ~14.6 MB at illustrative 150 bytes/JSONL row. Six float64 scores add 4.7 MB in binary. Scale linearly in examples and epochs; require agreement on split-index identity and storage format before implementing. No test examples.
+Gradient telemetry (default off) adds 28 explicitly allowlisted scalar fields
+to sampled BPTT histories, including measurement time, sample mask, norms,
+cosines and residuals. Missing is not zero. See [gradient diagnostics](gradient_diagnostics.md).
+The aggregate ZIP retains its existing members and schema v1. The separate
+[validation companion](validation_sample_schema.md) v2 binds actual ordered
+source rows and dataset/preprocessing/split to the aggregate hash. Historical
+v1 remains supported. Local sample capture supports both score kinds; portable
+offline sample analysis is BPTT-only. No test samples. Full-trial emitted spikes
+require explicit full-window BPTT metadata.
 
-Gradient decomposition is a proposal only. Sample one prespecified optimization batch at selected epochs; for BPTT, use torch.autograd.grad on classification and weighted regularizer terms with retained graph, no writes to .grad/optimizer state, then unchanged optimizer backward/update. Measure per-matrix norms/alignment; skipping zero-weight terms reduces cost. Up to three additional backward traversals on sampled batches plus graph retention can be expensive. Need separate cost and trajectory checks, explicit approval; do not assume the same decomposition is meaningful for manual e-prop. No active stopping/replay logic implemented here.
+The controlled runner supports optional joint L1/L2/LR factors, with original
+scalar L1 behavior by default. Offline analyzer and benchmark tools are
+described in the [research guide](RSNN_RESEARCH_GUIDE.md). No live stopping
+policy, HPO search-space changes or new experiment approval follows.

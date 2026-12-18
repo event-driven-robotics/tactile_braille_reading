@@ -19,6 +19,7 @@ import rsnn_ci02_primitive_probe as primitive
 import rsnn_ci02_focused_validation as focused
 
 ROOT = primitive.ROOT
+sys.path.insert(0, str(ROOT))
 BASE = "1a6708f2ae884b0889585fb9690f9cef7b9e1482"
 TREE = "d5c810f7b5424ebf76ca6d9d910bad85b881f6ee"
 PROBE = "scripts/research/rsnn_ci02_cross_version.py"
@@ -91,10 +92,17 @@ def preflight(args,out):
     require(Path(sys.prefix).resolve()==(envdir/".venv").resolve() and
             Path(sys.executable).absolute()==envdir/".venv/bin/python" and
             sys.prefix!=sys.base_prefix,"Wrong isolated interpreter")
+    require("include-system-site-packages = false" in (envdir/".venv/pyvenv.cfg").read_text().lower(),
+            "System site packages must be disabled")
     require(platform.python_version()=="3.11.15","Python version changed")
     require(str(torch.__version__)=="2.16.0+cu132" and torch.version.cuda=="13.2",
             "Wrong PyTorch/CUDA build")
     require(torch.cuda.is_available(),"CUDA required; no fallback")
+    require("PYTHONPATH" not in os.environ and "CUDA_VISIBLE_DEVICES" not in os.environ,
+            "Unexpected import/device override")
+    for name,val in dict(PYTHONHASHSEED="0",OMP_NUM_THREADS="2",MKL_NUM_THREADS="2",
+                         MPLBACKEND="Agg",PYTHONDONTWRITEBYTECODE="1").items():
+        require(os.environ.get(name)==val,"Unexpected environment variable "+name)
     old=qualified_state()
     new=freeze(sys.executable)
     (out/"qualified_freeze_before.txt").write_bytes(old)
@@ -272,7 +280,9 @@ def main():
                 new==(out/"experimental_freeze_before.txt").read_bytes(),"Environment changed")
         require(git("rev-parse","HEAD")==args.expected_head and
                 not git("status","--porcelain","--untracked-files=all"),"Source changed")
-        report["status"]="COMPLETE_READY_FOR_REVIEW"
+        report["status"]=("COMPLETE_WITH_DIAGNOSTIC_DIFFERENCES" if
+                          report["primitive"]["diagnostic_differences"] else
+                          "COMPLETE_READY_FOR_REVIEW")
     except BaseException:
         report["failure"]=traceback.format_exc()
         raise

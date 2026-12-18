@@ -25,7 +25,7 @@ import torch
 
 from .rsnn_rng import RNGStreams, current_generator, master_seed
 
-from .neuron_models import quantize_weight
+from .neuron_models import quantize_weight, _direct_hidden_history_scope
 from .rsnn_integrity import (check_masters, check_activity, finite_tensors,
                              temporal_sum, probability_softmax)
 
@@ -200,12 +200,18 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
         "abc,cd->abd", expanded_inputs, input_math_weights.t())
 
     finite_tensors([('input projection', input_projection)], 'forward')
-    if return_syn:
-        hidden_spike_history, hidden_pre_reset_membrane_history, hidden_synaptic_history = rec_layer.compute_activity(
-            input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
-    else:
-        hidden_spike_history, hidden_pre_reset_membrane_history = rec_layer.compute_activity(
-            input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
+    # Only the existing private native-training pair of handoffs opts in.
+    # Preserve the actual public recurrent call (including instrumented callers).
+    with _direct_hidden_history_scope(rec_layer, input_projection, enabled=(
+            _eprop_weight_sink is not None and _eprop_input_sink is not None
+            and not params.get("debug", False) and not return_syn
+            and forward_diagnostics is None)):
+        if return_syn:
+            hidden_spike_history, hidden_pre_reset_membrane_history, hidden_synaptic_history = rec_layer.compute_activity(
+                input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
+        else:
+            hidden_spike_history, hidden_pre_reset_membrane_history = rec_layer.compute_activity(
+                input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
     
     # Readout layer
     readout_projection = torch.einsum("abc,cd->abd", (hidden_spike_history, readout_math_weights.t()))

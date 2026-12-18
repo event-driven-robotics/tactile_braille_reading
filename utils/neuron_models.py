@@ -24,6 +24,8 @@ Date: January 12, 2026
 """
 
 from collections import namedtuple
+from contextlib import contextmanager
+from contextvars import ContextVar
 import logging
 import math
 from typing import cast
@@ -729,6 +731,29 @@ def _step_manual_recurrent(self, input_projection_t, recurrent_weights,
             unclamped_membrane_drive, threshold_relative_membrane, refractory_mask)
 
 
+_DIRECT_HIDDEN_HISTORY = ContextVar("rsnn_direct_hidden_history", default=None)
+
+
+@contextmanager
+def _direct_hidden_history_scope(layer, input_projection, *, enabled):
+    """Private, one-forward recording selection; never persist state on a layer."""
+    token = _DIRECT_HIDDEN_HISTORY.set((layer, input_projection) if enabled else None)
+    try:
+        yield
+    finally:
+        _DIRECT_HIDDEN_HISTORY.reset(token)
+
+
+def _record_direct_hidden_step(history, t, value):
+    """Copy an observation, never substitute a history slice for carried state."""
+    # copy_ can otherwise broadcast or convert dtype silently.
+    if (value.shape != (history.shape[0], history.shape[2])
+            or value.dtype != history.dtype or value.device != history.device
+            or value.layout != torch.strided or not value.is_contiguous()):
+        raise RuntimeError("Unexpected direct hidden history observation layout, shape or dtype")
+    history[:, t, :].copy_(value)
+
+
 class recurrent_layer:
     """
     Spiking recurrent layer with Leaky Integrate-and-Fire (LIF) neurons.
@@ -1054,6 +1079,27 @@ class recurrent_layer:
         # Compute recurrent layer activity
         use_manual_step = (self.eprop and not torch.is_grad_enabled()
                            and not self.linear_decay and not self.use_synapse)
+        recording_scope = _DIRECT_HIDDEN_HISTORY.get()
+        direct_history = (
+            recording_scope is not None and recording_scope[0] is self
+            and recording_scope[1] is input_activity and type(self) is recurrent_layer
+            and use_manual_step and not return_syn
+            and type(nb_steps) is int and nb_steps > 0
+            and input_activity.ndim == 3
+            and input_activity.shape == (spikes.shape[0], nb_steps, self.nb_neurons)
+            and spikes.numel() > 0
+            and input_activity.layout == torch.strided and input_activity.is_contiguous()
+            and input_activity.device == spikes.device and input_activity.dtype == spikes.dtype
+            and recurrent_weights.shape == (self.nb_neurons, self.nb_neurons)
+            and recurrent_weights.layout == torch.strided
+            and recurrent_weights.device == spikes.device and recurrent_weights.dtype == spikes.dtype
+            and (refractory_rec is None
+                 or self.ref_per_tensor.shape[0] >= spikes.shape[0]
+                 and self.ref_per_tensor.shape[1] >= spikes.shape[1]))
+        if direct_history:
+            # Standard batch-major storage, as produced by stacking contiguous steps.
+            pre_reset_membrane_history = spikes.new_empty(input_activity.shape)
+            spike_history = spikes.new_empty(input_activity.shape)
         for t in range(nb_steps):
             if use_manual_step:
                 (next_post_reset_membrane, spikes, synaptic_drive, membrane_drive,
@@ -1120,8 +1166,12 @@ class recurrent_layer:
             with torch.no_grad():
                 integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in
                                                     (unclamped_membrane_drive, threshold_relative_membrane, next_post_reset_membrane)]).all())
-            pre_reset_membrane_history.append(membrane_drive)
-            spike_history.append(spikes)
+            if direct_history:
+                _record_direct_hidden_step(pre_reset_membrane_history, t, membrane_drive)
+                _record_direct_hidden_step(spike_history, t, spikes)
+            else:
+                pre_reset_membrane_history.append(membrane_drive)
+                spike_history.append(spikes)
             if synaptic_history is not None:
                 synaptic_history.append(synaptic_drive)
             elif synaptic_finite_flags is not None:
@@ -1134,9 +1184,10 @@ class recurrent_layer:
 
             post_reset_membrane = next_post_reset_membrane
 
-        # Now we merge the recorded membrane potentials into a single tensor
-        pre_reset_membrane_history = torch.stack(pre_reset_membrane_history, dim=1)
-        spike_history = torch.stack(spike_history, dim=1)
+        # The direct route filled every timestep; the eager route assembles lists.
+        if not direct_history:
+            pre_reset_membrane_history = torch.stack(pre_reset_membrane_history, dim=1)
+            spike_history = torch.stack(spike_history, dim=1)
         if synaptic_history is not None:
             synaptic_history = torch.stack(synaptic_history, dim=1)
         if not bool(torch.stack(integrity_flags).all()):

@@ -98,7 +98,6 @@ def load_pinned():
 
 def trace_hidden(fn, model, x, steps, lower, w, extended):
     """Observe actual wrapper locals immediately before the carried membrane assignment."""
-    import inspect
     source_path = fn.__code__.co_filename
     lines = Path(source_path).read_text(encoding="utf-8").splitlines()
     start = fn.__code__.co_firstlineno
@@ -141,6 +140,12 @@ def test_independent_hidden_steps(device,dtype,config,monkeypatch):
     expected,counters = scalar_hidden(x.cpu().numpy().astype(float),
                                       w.cpu().numpy().astype(float), THETA, config, 3)
     calls = []
+    steps = []
+    original = nm._step_manual_recurrent
+    def observe(*a,**kw):
+        steps.append(1)
+        return original(*a,**kw)
+    monkeypatch.setattr(nm,"_step_manual_recurrent",observe)
     def inject(*,mean,std,**kw):
         assert mean.ndim == std.ndim == 0 and mean.device.type == std.device.type == "cpu"
         result = mean.new_tensor(THETA[len(calls)])
@@ -149,7 +154,7 @@ def test_independent_hidden_steps(device,dtype,config,monkeypatch):
     monkeypatch.setattr(torch,"normal",inject)
     with torch.no_grad():
         trace,out = trace_hidden(nm.recurrent_layer.compute_activity,model,x,5,lower,w,True)
-    assert len(trace) == len(calls) == 5
+    assert len(trace) == len(calls) == len(steps) == 5
     for t, step in enumerate(trace):
         for k in OBS:
             np.testing.assert_array_equal(step["tensors"][k][0].cpu().numpy(), expected[k][:,t])
@@ -336,6 +341,7 @@ def test_exact_network_handoffs(device,dtype,mode,bits,monkeypatch):
     monkeypatch.setattr(snn,"_step_eprop_readout",readout)
     def arm(fn,compute):
         p,layers,x = case(mode,dtype,bits,device)
+        p["allow_autapses"] = layers[0].allow_autapses = (mode=="frenkel")
         g = torch.Generator(device="cpu").manual_seed(123)
         # Capture quantizer and expansion results to check identity of handoff.
         # Baseline function has its own globals namespace, so instrument there.
@@ -360,7 +366,7 @@ def test_exact_network_handoffs(device,dtype,mode,bits,monkeypatch):
         assert all(a is b for a,b in zip(q,sink[0])) and tile[0] is expanded[0]
         assert all((a is b)==(bits is None) for a,b in zip(q,
                    (layers[0].ff_weights,layers[0].rec_weights,layers[1].ff_weights)))
-        return ([record(t) for t in [out,*recs]],fields(layers[0]),
+        return ([record(t) for t in [out,*recs]],[fields(layer) for layer in layers],
                 [record(t) for t in q],record(tile[0]),clone(diag),g.get_state())
     a=arm(eager_run,eager_hidden)
     assert counts==[0,0]
@@ -419,3 +425,37 @@ def test_exact_native_and_trace_replay(device,mode,monkeypatch):
         arrays={k:[(str(a.dtype),a.shape,a.tobytes()) for a in values] for k,values in capture.items()}
         return result,states,batches,arrays,metadata
     exact(arm(eager_run,eager_hidden,False),arm(candidate_run,candidate_hidden,True))
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("extended", [False,True])
+def test_failed_forward_never_publishes_handoffs(device,extended,monkeypatch):
+    """Inject after the accepted input projection check, before hidden acceptance."""
+    pinned = load_pinned() if os.environ.get("RSNN_S2_BASELINE_NEURON") else None
+    candidate_hidden,candidate_run = nm.recurrent_layer.compute_activity,snn.run_snn
+    original = nm._step_manual_recurrent
+    def arm(compute,fn,candidate):
+        p,layers,x=case("frenkel",torch.float32,1,device)
+        p["return_extended_recs"]=extended
+        g=torch.Generator(device="cpu").manual_seed(123)
+        sink,tile,diag=[],[],{}
+        count=[]
+        def observe(*a,**kw):
+            count.append(1)
+            return original(*a,**kw)
+        def corrupt(model,input_activity,*a,**kw):
+            drive=input_activity.clone()
+            drive[0,2,0]=-float("inf")
+            return compute(model,drive,*a,**kw)
+        with monkeypatch.context() as m,torch.no_grad(),rng_scope(noise=g):
+            m.setattr(nm.recurrent_layer,"compute_activity",corrupt)
+            m.setattr(nm,"_step_manual_recurrent",observe)
+            with pytest.raises(FloatingPointError,match="Non-finite pre-clamp") as caught:
+                fn(x,layers,p,forward_diagnostics=diag,
+                   _eprop_weight_sink=sink,_eprop_input_sink=tile)
+        assert not sink and not tile and not diag
+        assert len(count)==(8 if candidate else 0)
+        return str(caught.value),fields(layers[0]),g.get_state()
+    got=arm(candidate_hidden,candidate_run,True)
+    if pinned is not None:
+        exact(got,arm(pinned[0],pinned[1],False))

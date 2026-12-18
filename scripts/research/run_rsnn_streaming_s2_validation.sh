@@ -21,7 +21,7 @@ finish() {
     rc=$?
     trap - EXIT
     printf '%s\n' "$rc" > "$OUT/exit_status.txt"
-    (cd "$OUT" && shopt -s nullglob && files=(./*.txt ./*.log ./*.py) && sha256sum "${files[@]}" > SHA256SUMS && zip -q "$ARCHIVE" "${files[@]}" SHA256SUMS && zip -T "$ARCHIVE") || exit 1
+    (cd "$OUT" && shopt -s nullglob && files=(./*.txt ./*.log ./*.py ./*.xml) && sha256sum "${files[@]}" > SHA256SUMS && zip -q "$ARCHIVE" "${files[@]}" SHA256SUMS && zip -T "$ARCHIVE") || exit 1
     sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
     printf '\nEvidence archive: %s\n' "$ARCHIVE"
     exit "$rc"
@@ -46,5 +46,21 @@ bash -n scripts/research/run_rsnn_streaming_s2_validation.sh
 export RSNN_S1_BASELINE="$OUT/baseline_train_snn.py"
 export RSNN_S2_BASELINE_NEURON="$OUT/baseline_neuron_models.py"
 export RSNN_S2_BASELINE_SNN="$OUT/baseline_snn.py"
-"$PY" -m pytest -q scripts/tests/test_rsnn_streaming_s2.py 2>&1 | tee "$OUT/s2_focused.log"
-"$PY" -m pytest -q scripts/tests 2>&1 | tee "$OUT/full_regression.log"
+check_junit() {
+    "$PY" - "$1" "$2" <<'PYCODE'
+import sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+cases = root.findall(".//testcase")
+expected = int(sys.argv[2])
+bad = [c.attrib.get("name") for c in cases
+       if any(c.find(tag) is not None for tag in ("failure","error","skipped"))]
+if len(cases) != expected or bad:
+    raise SystemExit(f"Unexpected test count or nonpassing cases: {len(cases)}/{expected}, {bad}")
+print(f"Verified {expected}/{expected} passing tests, no failures or skips")
+PYCODE
+}
+"$PY" -m pytest -q scripts/tests/test_rsnn_streaming_s2.py --junitxml="$OUT/s2_focused.xml" 2>&1 | tee "$OUT/s2_focused.log"
+check_junit "$OUT/s2_focused.xml" 128 2>&1 | tee "$OUT/s2_count.log"
+"$PY" -m pytest -q scripts/tests --junitxml="$OUT/full_regression.xml" 2>&1 | tee "$OUT/full_regression.log"
+check_junit "$OUT/full_regression.xml" 2531 2>&1 | tee "$OUT/full_count.log"

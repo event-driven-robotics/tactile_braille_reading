@@ -202,17 +202,22 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
     finite_tensors([('input projection', input_projection)], 'forward')
     # Only the existing private native-training pair of handoffs opts in.
     # Preserve the actual public recurrent call (including instrumented callers).
-    with _direct_hidden_history_scope(rec_layer, input_projection, enabled=(
-            _eprop_weight_sink is not None and _eprop_input_sink is not None
-            and not params.get("debug", False) and not return_syn
-            and forward_diagnostics is None)):
+    release_forward_locals = (
+        _eprop_weight_sink is not None and _eprop_input_sink is not None
+        and not params.get("debug", False) and not return_syn
+        and forward_diagnostics is None)
+    with _direct_hidden_history_scope(rec_layer, input_projection,
+                                      enabled=release_forward_locals):
         if return_syn:
             hidden_spike_history, hidden_pre_reset_membrane_history, hidden_synaptic_history = rec_layer.compute_activity(
                 input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
         else:
             hidden_spike_history, hidden_pre_reset_membrane_history = rec_layer.compute_activity(
                 input_projection, params['data_steps'], params["lower_bound"], rec_weights=recurrent_math_weights, return_syn=return_syn)
-    
+    if release_forward_locals:
+        # The hidden call and its private recording scope have finished.
+        del input_projection
+
     # Readout layer
     readout_projection = torch.einsum("abc,cd->abd", (hidden_spike_history, readout_math_weights.t()))
 
@@ -236,11 +241,18 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
             readout_membrane_state = _step_eprop_readout(
                 readout_membrane_state, readout_projection[:, t, :], beta_out, readout_bias)
             readout_membrane_steps.append(readout_membrane_state)
+        if release_forward_locals:
+            # No extended drive history is requested by this route.
+            del readout_projection
 
         readout_membrane_history = torch.stack(readout_membrane_steps, dim=1)
+        if release_forward_locals:
+            # The assembled history is independent of its timestep tensors.
+            del readout_membrane_steps, readout_membrane_state
         # E-prop readout activity is class probabilities, not emitted spikes.
         readout_activity = probability_softmax(readout_membrane_history)
-        readout_drive_history = readout_projection
+        if not release_forward_locals:
+            readout_drive_history = readout_projection
     else:
         if return_syn:
             readout_activity, readout_membrane_history, readout_drive_history = ff_layer.compute_activity(

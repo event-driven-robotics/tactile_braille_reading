@@ -20,6 +20,7 @@ if os.environ.get("CUDA_VISIBLE_DEVICES") != "":
 import torch
 
 COUNTS = {"availability_queries": 0, "device_count_queries": 0, "blocked_calls": []}
+GUARDS = []
 
 
 def unavailable(*args, **kwargs):
@@ -53,7 +54,9 @@ def install_guard():
     ):
         for name in names:
             if hasattr(owner, name):
-                setattr(owner, name, blocked(prefix+name))
+                guard = blocked(prefix+name)
+                setattr(owner, name, guard)
+                GUARDS.append((owner,name,guard,prefix+name))
 
 
 install_guard()
@@ -81,14 +84,18 @@ def guard_state():
     return dict(**COUNTS, initialized=torch.cuda.is_initialized(),
                 visible_devices=os.environ.get("CUDA_VISIBLE_DEVICES"),
                 availability_guard_intact=torch.cuda.is_available is unavailable,
-                count_guard_intact=torch.cuda.device_count is zero_devices)
+                count_guard_intact=torch.cuda.device_count is zero_devices,
+                guarded_entrypoints=[full for _,_,_,full in GUARDS],
+                changed_guards=[full for owner,name,guard,full in GUARDS
+                                if getattr(owner,name,None) is not guard])
 
 
 def assert_guard():
     state=guard_state()
     require(not state["initialized"] and not state["blocked_calls"] and
             state["visible_devices"]=="" and state["availability_guard_intact"] and
-            state["count_guard_intact"], "CUDA guard violated: "+repr(state))
+            state["count_guard_intact"] and not state["changed_guards"],
+            "CUDA guard violated: "+repr(state))
 
 
 def save(path,data):
@@ -289,7 +296,8 @@ def run_group(name,count,out):
                            result["exact_nodeids"] and not any(outcomes.values()) and
                            guard is not None and not guard["initialized"] and
                            not guard["blocked_calls"] and guard["visible_devices"]=="" and
-                           guard["availability_guard_intact"] and guard["count_guard_intact"])
+                           guard["availability_guard_intact"] and guard["count_guard_intact"] and
+                           not guard["changed_guards"])
     return result
 
 
@@ -302,6 +310,11 @@ def controller(args):
     try:
         report["provenance"]=preflight(args,out)
         groups=ids_from_archive(args,out)
+        report["selection"]=dict(existing_oracles=306,independent_boundary=2,
+            cuda_oracles_deferred=302,cuda_independent_boundary_deferred=2,
+            cpu_primitive_cases=216,cuda_primitive_cases_deferred=216,
+            existing_oracle_ids_sha=CPU_IDS_SHA,boundary_ids_sha=BOUNDARY_IDS_SHA)
+        save(out/"report.json",report)
         torch.set_num_threads(2)
         torch.set_default_dtype(torch.float32)
         torch.set_float32_matmul_precision("highest")

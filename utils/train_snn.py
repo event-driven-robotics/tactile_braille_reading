@@ -1339,6 +1339,125 @@ def eprop_eligibility_variant(params):
     return mode + ("_factorized_presynaptic" if factorized else "_extended_reset_clamp")
 
 
+class _EpropBatchState:
+    """Private, batch-local carried eligibility state; no layer ownership."""
+
+    def __init__(self, state_derivative_traces, filtered_eligibility_traces, filtered_hidden_spikes, previous_hidden_spikes,
+                 psi_prev, autaptic_math_weights, one_hot_targets_cast):
+        self.state_derivative_traces = state_derivative_traces
+        self.filtered_eligibility_traces = filtered_eligibility_traces
+        self.filtered_hidden_spikes = filtered_hidden_spikes
+        self.previous_hidden_spikes = previous_hidden_spikes
+        self.psi_prev = psi_prev
+        self.autaptic_math_weights = autaptic_math_weights
+        self.one_hot_targets_cast = one_hot_targets_cast
+
+
+def _init_eprop_state(expanded_input_history, recurrent_math_weights, one_hot_targets,
+                      B, I, H, dtype, mode, trainable_families, allow_autapses,
+                      use_factorized_traces):
+    """Allocate exactly the carried tensors required by the existing recurrence."""
+    autaptic_math_weights = psi_prev = None
+    # Include the diagonal quantized forward weight in the local state Jacobian.
+    # Off-diagonal recurrent spike paths remain outside the local e-prop trace.
+    if allow_autapses and (trainable_families[0] or trainable_families[1]):
+        if recurrent_math_weights.shape != (H, H):
+            raise ValueError("Invalid recurrent mathematical weights")
+        autaptic_math_weights = recurrent_math_weights.diagonal()
+        psi_prev = expanded_input_history.new_zeros((B,H))
+    state_derivative_traces = [None,None]
+    filtered_eligibility_traces = [None,None]
+    for family_index, presynaptic_width in enumerate((I,H)):
+        if trainable_families[family_index]:
+            state_derivative_traces[family_index] = expanded_input_history.new_zeros((B,presynaptic_width) if use_factorized_traces else (B,H,presynaptic_width))
+            if mode == "bellec":
+                filtered_eligibility_traces[family_index] = expanded_input_history.new_zeros((B,H,presynaptic_width))
+    filtered_hidden_spikes = expanded_input_history.new_zeros((B,H)) if trainable_families[2] else None
+    previous_hidden_spikes = expanded_input_history.new_zeros((B,H))
+    one_hot_targets_cast = one_hot_targets.to(dtype)
+    return _EpropBatchState(state_derivative_traces, filtered_eligibility_traces, filtered_hidden_spikes, previous_hidden_spikes,
+                            psi_prev, autaptic_math_weights, one_hot_targets_cast)
+
+
+def _step_eprop(state, t, expanded_input_history, readout_probability_history,
+                hidden_pre_reset_membrane_history, hidden_spike_history,
+                readout_math_weights, params, gradient_targets, refractory_mask,
+                clamp_gate, realized_threshold, mode, soft_reset, beta, kappa,
+                nominal_threshold_float, supervision_start, trainable_families,
+                input_grad_multiplier, recurrent_grad_multiplier,
+                readout_grad_multiplier, dtype, allow_autapses, use_factorized_traces):
+    """Advance one chronological step, accumulating directly into target grads."""
+    state_derivative_traces = state.state_derivative_traces
+    filtered_eligibility_traces = state.filtered_eligibility_traces
+    filtered_hidden_spikes = state.filtered_hidden_spikes
+    previous_hidden_spikes = state.previous_hidden_spikes
+    psi_prev = state.psi_prev
+    autaptic_math_weights = state.autaptic_math_weights
+    one_hot_targets_cast = state.one_hot_targets_cast
+    current_hidden_spikes = hidden_spike_history[t]
+    if trainable_families[2]:
+        filtered_hidden_spikes = kappa * filtered_hidden_spikes + current_hidden_spikes
+    if trainable_families[0] or trainable_families[1]:
+        realized_threshold_t = None if realized_threshold is None else realized_threshold[t]
+        refractory_mask_t = None if refractory_mask is None else refractory_mask[t]
+        psi = _eprop_spike_derivative(hidden_pre_reset_membrane_history[t],nominal_threshold_float,params,mode,refractory_mask_t,realized_threshold_t)
+        # P5c: the receiver-specific coefficient is shared by the input
+        # and recurrent eligibility families at this timestep.
+        if not use_factorized_traces:
+            if allow_autapses:
+                # Reset spikes are detached, autaptic spikes are local.
+                jacobian = beta + autaptic_math_weights * psi_prev if soft_reset else (
+                    beta * (1.-previous_hidden_spikes) + autaptic_math_weights * psi_prev)
+                local_jacobian_factor = jacobian.unsqueeze(-1)
+            elif soft_reset:
+                local_jacobian_factor = beta
+            else:
+                local_jacobian_factor = beta * (1.-previous_hidden_spikes).unsqueeze(-1)
+        for family_index, presynaptic_activity in enumerate((expanded_input_history[t],previous_hidden_spikes)):
+            if not trainable_families[family_index]:
+                continue
+            if use_factorized_traces:
+                state_derivative_traces[family_index] = beta * state_derivative_traces[family_index] + presynaptic_activity
+            else:
+                state_derivative_traces[family_index] = local_jacobian_factor * state_derivative_traces[family_index] + presynaptic_activity.unsqueeze(1)
+                if clamp_gate is not None:
+                    state_derivative_traces[family_index] = state_derivative_traces[family_index] * clamp_gate[t].unsqueeze(-1)
+            if mode == "bellec":
+                local_state_derivative = state_derivative_traces[family_index].unsqueeze(1) if use_factorized_traces else state_derivative_traces[family_index]
+                filtered_eligibility_traces[family_index] = kappa * filtered_eligibility_traces[family_index] + psi.unsqueeze(-1) * local_state_derivative
+    if t >= supervision_start:
+        class_error = readout_probability_history[t].to(dtype) - one_hot_targets_cast
+        if trainable_families[0] or trainable_families[1]:
+            hidden_learning_signal = torch.einsum("bo,or->br",class_error,readout_math_weights)
+            if mode == "frenkel":
+                surrogate_weighted_learning_signal = psi * hidden_learning_signal
+                if trainable_families[0]:
+                    gradient_targets[0].grad += input_grad_multiplier * torch.einsum(
+                        "br,bi->ri" if use_factorized_traces else "br,bri->ri",surrogate_weighted_learning_signal,state_derivative_traces[0])
+                if trainable_families[1]:
+                    gradient_targets[1].grad += recurrent_grad_multiplier * torch.einsum(
+                        "br,bj->rj" if use_factorized_traces else "br,brj->rj",surrogate_weighted_learning_signal,state_derivative_traces[1])
+            else:
+                if trainable_families[0]:
+                    gradient_targets[0].grad += input_grad_multiplier * torch.einsum("br,bri->ri",hidden_learning_signal,filtered_eligibility_traces[0])
+                if trainable_families[1]:
+                    gradient_targets[1].grad += recurrent_grad_multiplier * torch.einsum("br,brj->rj",hidden_learning_signal,filtered_eligibility_traces[1])
+        if trainable_families[2]:
+            gradient_targets[2].grad += readout_grad_multiplier * torch.einsum("bo,br->or",class_error,filtered_hidden_spikes)
+    if allow_autapses and (trainable_families[0] or trainable_families[1]):
+        psi_prev = psi
+    previous_hidden_spikes = current_hidden_spikes
+    state.filtered_hidden_spikes = filtered_hidden_spikes
+    state.previous_hidden_spikes = previous_hidden_spikes
+    state.psi_prev = psi_prev
+
+
+def _finalize_eprop(gradient_targets, trainable_families, allow_autapses):
+    """Clear structurally inactive diagonal only after a successful full loop."""
+    if trainable_families[1] and not allow_autapses:
+        gradient_targets[1].grad.fill_diagonal_(0.)
+
+
 @torch.no_grad()
 def grads_batch(expanded_input_history: torch.Tensor, readout_probability_history: torch.Tensor, one_hot_targets: torch.Tensor, nominal_threshold: float,
                 hidden_pre_reset_membrane_history: torch.Tensor, hidden_spike_history: torch.Tensor, input_math_weights: torch.Tensor,
@@ -1413,79 +1532,18 @@ def grads_batch(expanded_input_history: torch.Tensor, readout_probability_histor
     if type(allow_autapses) is not bool:
         raise ValueError("allow_autapses must be boolean")
     use_factorized_traces = soft_reset and clamp_gate is None and not allow_autapses
-    # Include the diagonal quantized forward weight in the local state Jacobian.
-    # Off-diagonal recurrent spike paths remain outside the local e-prop trace.
-    if allow_autapses and (trainable_families[0] or trainable_families[1]):
-        if recurrent_math_weights.shape != (H, H):
-            raise ValueError("Invalid recurrent mathematical weights")
-        autaptic_math_weights = recurrent_math_weights.diagonal()
-        psi_prev = expanded_input_history.new_zeros((B,H))
-    state_derivative_traces = [None,None]
-    filtered_eligibility_traces = [None,None]
-    for family_index, presynaptic_width in enumerate((I,H)):
-        if trainable_families[family_index]:
-            state_derivative_traces[family_index] = expanded_input_history.new_zeros((B,presynaptic_width) if use_factorized_traces else (B,H,presynaptic_width))
-            if mode == "bellec":
-                filtered_eligibility_traces[family_index] = expanded_input_history.new_zeros((B,H,presynaptic_width))
-    filtered_hidden_spikes = expanded_input_history.new_zeros((B,H)) if trainable_families[2] else None
-    previous_hidden_spikes = expanded_input_history.new_zeros((B,H))
-    one_hot_targets_cast = one_hot_targets.to(dtype)
+    state = _init_eprop_state(expanded_input_history, recurrent_math_weights, one_hot_targets,
+                              B, I, H, dtype, mode, trainable_families, allow_autapses,
+                              use_factorized_traces)
     for t in range(T):
-        current_hidden_spikes = hidden_spike_history[t]
-        if trainable_families[2]:
-            filtered_hidden_spikes = kappa * filtered_hidden_spikes + current_hidden_spikes
-        if trainable_families[0] or trainable_families[1]:
-            realized_threshold_t = None if realized_threshold is None else realized_threshold[t]
-            refractory_mask_t = None if refractory_mask is None else refractory_mask[t]
-            psi = _eprop_spike_derivative(hidden_pre_reset_membrane_history[t],nominal_threshold_float,params,mode,refractory_mask_t,realized_threshold_t)
-            # P5c: the receiver-specific coefficient is shared by the input
-            # and recurrent eligibility families at this timestep.
-            if not use_factorized_traces:
-                if allow_autapses:
-                    # Reset spikes are detached, autaptic spikes are local.
-                    jacobian = beta + autaptic_math_weights * psi_prev if soft_reset else (
-                        beta * (1.-previous_hidden_spikes) + autaptic_math_weights * psi_prev)
-                    local_jacobian_factor = jacobian.unsqueeze(-1)
-                elif soft_reset:
-                    local_jacobian_factor = beta
-                else:
-                    local_jacobian_factor = beta * (1.-previous_hidden_spikes).unsqueeze(-1)
-            for family_index, presynaptic_activity in enumerate((expanded_input_history[t],previous_hidden_spikes)):
-                if not trainable_families[family_index]:
-                    continue
-                if use_factorized_traces:
-                    state_derivative_traces[family_index] = beta * state_derivative_traces[family_index] + presynaptic_activity
-                else:
-                    state_derivative_traces[family_index] = local_jacobian_factor * state_derivative_traces[family_index] + presynaptic_activity.unsqueeze(1)
-                    if clamp_gate is not None:
-                        state_derivative_traces[family_index] = state_derivative_traces[family_index] * clamp_gate[t].unsqueeze(-1)
-                if mode == "bellec":
-                    local_state_derivative = state_derivative_traces[family_index].unsqueeze(1) if use_factorized_traces else state_derivative_traces[family_index]
-                    filtered_eligibility_traces[family_index] = kappa * filtered_eligibility_traces[family_index] + psi.unsqueeze(-1) * local_state_derivative
-        if t >= supervision_start:
-            class_error = readout_probability_history[t].to(dtype) - one_hot_targets_cast
-            if trainable_families[0] or trainable_families[1]:
-                hidden_learning_signal = torch.einsum("bo,or->br",class_error,readout_math_weights)
-                if mode == "frenkel":
-                    surrogate_weighted_learning_signal = psi * hidden_learning_signal
-                    if trainable_families[0]:
-                        gradient_targets[0].grad += input_grad_multiplier * torch.einsum(
-                            "br,bi->ri" if use_factorized_traces else "br,bri->ri",surrogate_weighted_learning_signal,state_derivative_traces[0])
-                    if trainable_families[1]:
-                        gradient_targets[1].grad += recurrent_grad_multiplier * torch.einsum(
-                            "br,bj->rj" if use_factorized_traces else "br,brj->rj",surrogate_weighted_learning_signal,state_derivative_traces[1])
-                else:
-                    if trainable_families[0]:
-                        gradient_targets[0].grad += input_grad_multiplier * torch.einsum("br,bri->ri",hidden_learning_signal,filtered_eligibility_traces[0])
-                    if trainable_families[1]:
-                        gradient_targets[1].grad += recurrent_grad_multiplier * torch.einsum("br,brj->rj",hidden_learning_signal,filtered_eligibility_traces[1])
-            if trainable_families[2]:
-                gradient_targets[2].grad += readout_grad_multiplier * torch.einsum("bo,br->or",class_error,filtered_hidden_spikes)
-        if allow_autapses and (trainable_families[0] or trainable_families[1]):
-            psi_prev = psi
-        previous_hidden_spikes = current_hidden_spikes
-    if trainable_families[1] and not allow_autapses:
-        gradient_targets[1].grad.fill_diagonal_(0.)
+        _step_eprop(state, t, expanded_input_history, readout_probability_history,
+                    hidden_pre_reset_membrane_history, hidden_spike_history,
+                    readout_math_weights, params, gradient_targets, refractory_mask,
+                    clamp_gate, realized_threshold, mode, soft_reset, beta, kappa,
+                    nominal_threshold_float, supervision_start, trainable_families,
+                    input_grad_multiplier, recurrent_grad_multiplier,
+                    readout_grad_multiplier, dtype, allow_autapses, use_factorized_traces)
+    _finalize_eprop(gradient_targets, trainable_families, allow_autapses)
 
 
 def save_weights(

@@ -38,7 +38,7 @@ def workload(mode):
     # No real dataset, validation or held-out evaluation.
     return p4.case(mode, dtype="float32", batch=128, samples=128, steps=3700,
                    hidden=12, epochs=1, lower=-0.5, bits=8, workers=0,
-                   extended=False, seed=42, metric="expected_accuracy")
+                   extended=False, seed=42, metric="legacy_accuracy")
 
 
 def headroom(device):

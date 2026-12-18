@@ -678,6 +678,57 @@ class feedforward_layer:
         return spike_history, pre_reset_membrane_history
 
 
+def _step_manual_recurrent(self, input_projection_t, recurrent_weights,
+                           post_reset_membrane, spikes, lower_bound,
+                           clamp_rec, threshold_rec):
+    """Advance one manual exponential step; preserve counter/RNG side effects.
+
+    Membrane and emitted spikes are explicit carried values. Recording of the
+    clamp and threshold stays at its original point, before counter mutation.
+    The caller owns deferred checks and full-history publication.
+    """
+    total_input_projection = input_projection_t + \
+        torch.einsum("ab,bc->ac", (spikes, recurrent_weights.t()))
+    synaptic_drive = total_input_projection
+    membrane_drive = self.beta*post_reset_membrane + synaptic_drive
+
+    if clamp_rec is not None:
+        clamp_rec.append((membrane_drive >= float(lower_bound)).detach())
+    unclamped_membrane_drive = membrane_drive
+    if lower_bound is not None:
+        membrane_drive = _MembraneClampMin.apply(
+            membrane_drive, float(lower_bound))
+
+    realized_threshold = _realized_spike_threshold(
+        self.spike_threshold, self.weight_variance)
+    threshold_relative_membrane = membrane_drive - realized_threshold
+    if threshold_rec is not None:
+        threshold_rec.append(torch.as_tensor(realized_threshold, dtype=threshold_relative_membrane.dtype,
+                                             device="cpu").detach())
+    spikes = torch.zeros_like(threshold_relative_membrane)
+    spikes[threshold_relative_membrane > 0] = 1
+    if self.ref_per is not None and self.ref_per > 0:
+        refractory_mask = self.ref_per_tensor[:spikes.shape[0],
+                                              :spikes.shape[1]] > 0
+    else:
+        refractory_mask = torch.zeros_like(spikes, dtype=torch.bool)
+    spikes = spikes.masked_fill(refractory_mask, 0.0)
+
+    detached_reset_spikes = spikes.detach()  # We do not want to backprop through the reset
+
+    if self.ref_per is not None and self.ref_per > 0:
+        self.update_refractory_perdiod_counter(detached_reset_spikes)
+
+    if self.soft_reset:
+        # D04: use the same threshold that produced the emitted spike.
+        next_post_reset_membrane = membrane_drive - detached_reset_spikes * realized_threshold
+    else:
+        next_post_reset_membrane = membrane_drive * (1.0-detached_reset_spikes)
+
+    return (next_post_reset_membrane, spikes, synaptic_drive, membrane_drive,
+            unclamped_membrane_drive, threshold_relative_membrane, refractory_mask)
+
+
 class recurrent_layer:
     """
     Spiking recurrent layer with Leaky Integrate-and-Fire (LIF) neurons.
@@ -1001,61 +1052,70 @@ class recurrent_layer:
             recurrent_weights = recurrent_weights * recurrent_connectivity_mask
 
         # Compute recurrent layer activity
+        use_manual_step = (self.eprop and not torch.is_grad_enabled()
+                           and not self.linear_decay and not self.use_synapse)
         for t in range(nb_steps):
-            # Integrate x[t] and the previously emitted z[t-1] into the
-            # membrane recorded as v[t], then threshold v[t] to obtain z[t].
-            total_input_projection = input_activity[:, t] + \
-                torch.einsum("ab,bc->ac", (spikes, recurrent_weights.t()))
-            if self.use_synapse:
-                synaptic_state = self.alpha*synaptic_state + total_input_projection
-                synaptic_drive = synaptic_state
+            if use_manual_step:
+                (next_post_reset_membrane, spikes, synaptic_drive, membrane_drive,
+                 unclamped_membrane_drive, threshold_relative_membrane,
+                 refractory_mask) = _step_manual_recurrent(
+                    self, input_activity[:, t], recurrent_weights,
+                    post_reset_membrane, spikes, lower_bound, clamp_rec, threshold_rec)
             else:
-                synaptic_drive = total_input_projection
+                # Integrate x[t] and the previously emitted z[t-1] into the
+                # membrane recorded as v[t], then threshold v[t] to obtain z[t].
+                total_input_projection = input_activity[:, t] + \
+                    torch.einsum("ab,bc->ac", (spikes, recurrent_weights.t()))
+                if self.use_synapse:
+                    synaptic_state = self.alpha*synaptic_state + total_input_projection
+                    synaptic_drive = synaptic_state
+                else:
+                    synaptic_drive = total_input_projection
 
-            if self.linear_decay:
-                membrane_drive = _saturating_linear_leak(post_reset_membrane, self.beta) + synaptic_drive
-            else:
-                membrane_drive = self.beta*post_reset_membrane + synaptic_drive
+                if self.linear_decay:
+                    membrane_drive = _saturating_linear_leak(post_reset_membrane, self.beta) + synaptic_drive
+                else:
+                    membrane_drive = self.beta*post_reset_membrane + synaptic_drive
 
-            if clamp_rec is not None:
-                clamp_rec.append((membrane_drive >= float(lower_bound)).detach())
-            unclamped_membrane_drive = membrane_drive
-            if lower_bound is not None:
-                membrane_drive = _MembraneClampMin.apply(
-                    membrane_drive, float(lower_bound))
+                if clamp_rec is not None:
+                    clamp_rec.append((membrane_drive >= float(lower_bound)).detach())
+                unclamped_membrane_drive = membrane_drive
+                if lower_bound is not None:
+                    membrane_drive = _MembraneClampMin.apply(
+                        membrane_drive, float(lower_bound))
 
-            realized_threshold = _realized_spike_threshold(
-                self.spike_threshold, self.weight_variance)
-            threshold_relative_membrane = membrane_drive - realized_threshold
-            if threshold_rec is not None:
-                threshold_rec.append(torch.as_tensor(realized_threshold, dtype=threshold_relative_membrane.dtype,
-                                                     device="cpu").detach())
-            # Use surrogate gradient for BPTT compatibility
-            if self.eprop:
-                # For e-prop, use hard threshold (no gradient needed through spikes)
-                spikes = torch.zeros_like(threshold_relative_membrane)
-                spikes[threshold_relative_membrane > 0] = 1
-            else:
-                # For BPTT, use surrogate gradient with gamma parameter
-                spikes = cast(torch.Tensor, spike_fn(
-                    threshold_relative_membrane, scale=self.gamma, threshold=0.0))
-            if self.ref_per is not None and self.ref_per > 0:
-                refractory_mask = self.ref_per_tensor[:spikes.shape[0],
-                                                      :spikes.shape[1]] > 0
-            else:
-                refractory_mask = torch.zeros_like(spikes, dtype=torch.bool)
-            spikes = spikes.masked_fill(refractory_mask, 0.0)
+                realized_threshold = _realized_spike_threshold(
+                    self.spike_threshold, self.weight_variance)
+                threshold_relative_membrane = membrane_drive - realized_threshold
+                if threshold_rec is not None:
+                    threshold_rec.append(torch.as_tensor(realized_threshold, dtype=threshold_relative_membrane.dtype,
+                                                         device="cpu").detach())
+                # Use surrogate gradient for BPTT compatibility
+                if self.eprop:
+                    # For e-prop, use hard threshold (no gradient needed through spikes)
+                    spikes = torch.zeros_like(threshold_relative_membrane)
+                    spikes[threshold_relative_membrane > 0] = 1
+                else:
+                    # For BPTT, use surrogate gradient with gamma parameter
+                    spikes = cast(torch.Tensor, spike_fn(
+                        threshold_relative_membrane, scale=self.gamma, threshold=0.0))
+                if self.ref_per is not None and self.ref_per > 0:
+                    refractory_mask = self.ref_per_tensor[:spikes.shape[0],
+                                                          :spikes.shape[1]] > 0
+                else:
+                    refractory_mask = torch.zeros_like(spikes, dtype=torch.bool)
+                spikes = spikes.masked_fill(refractory_mask, 0.0)
 
-            detached_reset_spikes = spikes.detach()  # We do not want to backprop through the reset
+                detached_reset_spikes = spikes.detach()  # We do not want to backprop through the reset
 
-            if self.ref_per is not None and self.ref_per > 0:
-                self.update_refractory_perdiod_counter(detached_reset_spikes)
+                if self.ref_per is not None and self.ref_per > 0:
+                    self.update_refractory_perdiod_counter(detached_reset_spikes)
 
-            if self.soft_reset:
-                # D04: use the same threshold that produced the emitted spike.
-                next_post_reset_membrane = membrane_drive - detached_reset_spikes * realized_threshold
-            else:
-                next_post_reset_membrane = membrane_drive * (1.0-detached_reset_spikes)
+                if self.soft_reset:
+                    # D04: use the same threshold that produced the emitted spike.
+                    next_post_reset_membrane = membrane_drive - detached_reset_spikes * realized_threshold
+                else:
+                    next_post_reset_membrane = membrane_drive * (1.0-detached_reset_spikes)
 
             with torch.no_grad():
                 integrity_flags.append(torch.stack([torch.isfinite(t).all() for t in

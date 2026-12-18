@@ -7,6 +7,7 @@ cd "$(git rev-parse --show-toplevel)"
 BASE=8399ade0d3d003c6725fddbf8401756081274f1d
 PY="$HOME/.local/share/rsnn-envs/integration-ri-qualified/.venv/bin/python"
 test -x "$PY"
+for cmd in git mktemp zip sha256sum; do command -v "$cmd" >/dev/null; done
 test "$(git rev-parse "$BASE^{tree}")" = 20e2c9d2831f580f8df43f53b3bbaa5e3a94ecf9
 test -z "$(git status --porcelain --untracked-files=all)"
 ROOT="$PWD/results/rsnn_streaming_s1"
@@ -18,7 +19,7 @@ finish() {
     rc=$?
     trap - EXIT
     printf '%s\n' "$rc" > "$OUT/exit_status.txt"
-    (cd "$OUT" && sha256sum ./*.txt ./*.log ./*.py > SHA256SUMS && zip -q "$ARCHIVE" ./* && zip -T "$ARCHIVE") || exit 1
+    (cd "$OUT" && shopt -s nullglob && files=(./*.txt ./*.log ./*.py) && sha256sum "${files[@]}" > SHA256SUMS && zip -q "$ARCHIVE" "${files[@]}" SHA256SUMS && zip -T "$ARCHIVE") || exit 1
     sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
     printf '\nEvidence archive: %s\n' "$ARCHIVE"
     exit "$rc"

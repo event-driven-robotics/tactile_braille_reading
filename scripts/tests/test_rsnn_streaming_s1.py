@@ -118,6 +118,8 @@ def clone(value):
         return value.detach().clone()
     if isinstance(value, (tuple, list)):
         return tuple(clone(v) for v in value)
+    if isinstance(value, dict):
+        return {k: clone(v) for k, v in value.items()}
     return value
 
 
@@ -331,3 +333,46 @@ def test_standalone_failure_order(mode, fault, monkeypatch):
     got = exercise(lambda: training.grads_batch)
     if os.environ.get("RSNN_S1_BASELINE"):
         exact(got, exercise(lambda: pinned_function()[0]))
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("mode", MODES)
+def test_exact_native_training_replay(device, mode, monkeypatch):
+    """Reuse the accepted tiny RNG fixture; inspect actual Adamax moments too."""
+    from torch.utils.data import DataLoader
+    from scripts.tests.test_rsnn_rng_contract import training_arm
+    from utils import validate_snn as validation
+    eager, _ = pinned_function()
+    candidate = training.grads_batch
+    original_step = torch.optim.Adamax.step
+    candidate_step = training._step_eprop
+    def loader(*a, **kw):
+        kw.update(num_workers=0, pin_memory=False)
+        return DataLoader(*a, **kw)
+    def arm(fn, expect_candidate):
+        steps, optimizer_states = [], []
+        count = 0
+        def observe_optimizer(opt, *a, **kw):
+            result = original_step(opt, *a, **kw)
+            optimizer_states.append(clone(opt.state_dict()))
+            return result
+        def observe_eligibility(*a, **kw):
+            nonlocal count
+            count += 1
+            return candidate_step(*a, **kw)
+        def observe_grads(**kw):
+            steps.append(int(kw["expanded_input_history"].shape[1]))
+            return fn(**kw)
+        with monkeypatch.context() as m:
+            m.setattr(training, "DataLoader", loader)
+            m.setattr(validation, "DataLoader", loader)
+            m.setattr(training, "grads_batch", observe_grads)
+            m.setattr(training, "_step_eprop", observe_eligibility)
+            m.setattr(torch.optim.Adamax, "step", observe_optimizer)
+            record = training_arm(mode, device, 20., "expected_accuracy", False, monkeypatch)
+        assert steps == [4, 3] * 3 and len(optimizer_states) == 6
+        assert count == (48 if expect_candidate else 0)
+        return record, optimizer_states
+    baseline = arm(eager, False)
+    extracted = arm(candidate, True)
+    exact(baseline, extracted)

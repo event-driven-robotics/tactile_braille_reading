@@ -289,7 +289,6 @@ def test_noncontiguous_projection_keeps_eager(device,monkeypatch):
 
 def eager_network(x,layers,p,**kw):
     """Use pinned M1 functions or disable private scope for CI eager comparator."""
-    fn=nm.recurrent_layer.compute_activity
     if os.environ.get("RSNN_M2A_BASELINE_NEURON"):
         compute,run=pinned()
         # Tests patch method with a temporary context instead of replacing dispatch.
@@ -438,8 +437,6 @@ def test_exact_m1_native_replay(device,dtype,mode,config,monkeypatch):
     # The M1 fixture checks next-forward and epoch-evaluation weakrefs,
     # full/partial batch traces, optimizer, RNG, losses and metrics. Keep its
     # candidate lifetime expectation in both arms: only recording differs.
-    def eager_forward(*a,**kw):
-        return eager_network(*a,**kw)
     # M1 passes keyword 'inputs'; match original signature in the adapter.
     def eager_training_forward(inputs,layers,params,**kw):
         return eager_network(inputs,layers,params,**kw)
@@ -450,3 +447,18 @@ def test_exact_m1_native_replay(device,dtype,mode,config,monkeypatch):
     b=exercise(device,dtype,mode,"ordinary",config,False,monkeypatch)
     assert written==expected_writes(8,4)
     assert a==b
+
+
+@pytest.mark.parametrize("device",DEVICES)
+@pytest.mark.parametrize("dtype",DTYPES)
+def test_record_copy_signed_zero(device,dtype):
+    values=[torch.tensor([[-0.,0.,-1.],[0.,-0.,1.]],device=device,dtype=dtype),
+            torch.tensor([[0.,-0.,1.],[-0.,0.,-1.]],device=device,dtype=dtype)]
+    out=values[0].new_empty((2,2,3))
+    with torch.no_grad():
+        for t,value in enumerate(values):
+            nm._record_direct_hidden_step(out,t,value)
+    expected=torch.stack(values,dim=1)
+    check_layout(out)
+    exact(record(expected),record(out))
+    assert torch.signbit(out[0,0,0]) and not torch.signbit(out[0,0,1])

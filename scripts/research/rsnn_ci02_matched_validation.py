@@ -112,18 +112,19 @@ def manifest():
         val = dict(c,samples=7,seed=c["seed"]+1000)
         rows[name] = dict(config=c, train=[p4.sha(x) for x in fixtures(c,p4.synthetic)],
                           validation=[p4.sha(x) for x in fixtures(val,p4.synthetic)],
-                          masters=[p4.sha(x) for x in masters(c)])
+                          masters=[p4.sha(x.to(getattr(p4.torch,c["dtype"]))) for x in masters(c)])
     return rows
 
 
 def observed_case(c,device,variant,dest,role):
     torch = p4.torch
-    from utils import neuron_models as nm
+    from utils import neuron_models as nm, snn
     native_arm = p4.train_arm
     synthetic0, make0 = p4.synthetic,p4.make_layers
     layer_class = p4.recurrent_layer
     factory = make_factory(make0,layer_class)
-    events = []
+    events, math_weights = [], []
+    quantize0 = snn.quantize_weight
     phase = ["training"]
     is_manual = c["mode"] in ("bellec","frenkel")
     require((role=="candidate")==hasattr(nm,"_MembraneClampMin"),"Wrong clamp source")
@@ -156,6 +157,12 @@ def observed_case(c,device,variant,dest,role):
             return result
         return layer
 
+    def quantize(weight,bits):
+        proxy=quantize0(weight,bits)
+        math_weights.append(dict(phase=phase[0],bits=bits,
+                                 master=p4.snap(weight,True),proxy=p4.snap(proxy,True)))
+        return proxy
+
     def arm(config,dev,data,*,capture):
         evaluate=p4.validation.run_snn
         def evaluation(*a,**kw):
@@ -166,6 +173,7 @@ def observed_case(c,device,variant,dest,role):
                 phase[0]="training"
         with ExitStack() as stack:
             stack.enter_context(patch.object(p4.validation,"run_snn",evaluation))
+            stack.enter_context(patch.object(snn,"quantize_weight",quantize))
             for cls,kind in ((p4.recurrent_layer,"hidden"),(p4.feedforward_layer,"readout")):
                 stack.enter_context(patch.object(cls,"compute_activity",
                                                 wrap_layer(cls.compute_activity,kind)))
@@ -192,11 +200,15 @@ def observed_case(c,device,variant,dest,role):
             for g in e["gradients"]:
                 count["equal_nonzero_grad"]+=int(((x==b)&(p4.np.asarray(g["values"])!=0)).sum())
         counts[kind]=count
+    row["mathematical_weights"]=math_weights
     row["clamp_events"]=events
     row["witnesses"]=counts
     # Persist raw capture before asserting witnesses, including failures.
     p4.save(dest/"capture.json",row)
     require(row["result"]["updates_expected"]==3,"Update count")
+    require(sum(q["phase"]=="training" for q in math_weights)==9,"Training weight capture count")
+    require(sum(q["phase"]=="validation" for q in math_weights)==3*c["epochs"]*math.ceil(7/c["batch"]),
+            "Validation weight capture count")
     if c["lower"] is None:
         require(not events,"No-clamp case invoked clamp")
     else:
@@ -236,7 +248,12 @@ def worker(args):
             print(args.role,args.device,name,flush=True)
             dest=args.output/name
             dest.mkdir()
-            observed_case(c,device,c.get("observation","off"),dest,args.role)
+            row=observed_case(c,device,c.get("observation","off"),dest,args.role)
+            expected=json.loads(args.manifest.read_text())[name]
+            require([row["input_sha256"],row["labels_sha256"]]==expected["train"],"Actual train fixture differs")
+            require(row["validation_sha256"]==expected["validation"],"Actual validation fixture differs")
+            require([x["sha256"] for x in row["result"]["scientific"]["initial"]]==expected["masters"],
+                    "Actual initial masters differ")
             state["cases"].append(name)
         state["environment_end"]=p4.environment()
         p4.require_exact(ri.a.stable_environment(state["environment"]),
@@ -275,6 +292,7 @@ def controller(args):
         subprocess.run([sys.executable,"-m","pip","check"],check=True)
         p4.load_modules()
         p4.configure()
+        require(str(p4.torch.__version__)=="2.13.0+cu130" and p4.torch.version.cuda=="13.0", "Wrong torch build")
         require(p4.torch.cuda.is_available(),"CUDA required")
         p4.save(out/"fixture_manifest.json",manifest())
         report.update(head=args.expected_head,trees=TREES,focused_sha=FOCUSED_SHA,
@@ -305,6 +323,9 @@ def controller(args):
                             "--role",role,"--device",device,"--output",str(dest),
                             "--manifest",str(out/"fixture_manifest.json")],
                             cwd=root,env=env,stdout=log,stderr=subprocess.STDOUT,check=True)
+                    verified=ri.verify_tree(root,ri.tracked(BASE if role=="base" else CANDIDATE))
+                    require(verified==report["verified_blobs"][role],"Export changed")
+                    require(sha(root/PROBE)==report["probe_sha"],"Worker probe changed")
                     state=json.loads((dest/"worker.json").read_text())
                     require(state["status"]=="COMPLETE" and state["cases"]==list(cases()),
                             "Incomplete worker")
@@ -314,7 +335,7 @@ def controller(args):
                     left,right=[json.loads((folder/role/name/"capture.json").read_text())
                                 for role in roots]
                     ri.exact(left,right)
-                    for key in ("clamp_events","witnesses"):
+                    for key in ("clamp_events","witnesses","mathematical_weights"):
                         p4.require_exact(left[key],right[key])
                     # RI scientific comparator omits all component telemetry.
                     # Here require exact same-variant telemetry except wall time.

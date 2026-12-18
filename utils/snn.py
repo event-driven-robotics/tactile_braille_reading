@@ -106,6 +106,11 @@ def compute_winning_neuron(spk_rec_readout: torch.Tensor, params: dict) -> tuple
     return summed_spikes, neuron_idc
 
 
+def _step_eprop_readout(readout_membrane_state, readout_projection_t, beta_out, readout_bias):
+    """Advance the nonspiking readout; preserve multiply/add/add order."""
+    return beta_out * readout_membrane_state + readout_projection_t + readout_bias
+
+
 def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
             forward_diagnostics: dict | None = None,
             _eprop_weight_sink: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] | None = None,
@@ -222,7 +227,8 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
         )
         readout_membrane_steps = []
         for t in range(params['data_steps']):
-            readout_membrane_state = beta_out * readout_membrane_state + readout_projection[:, t, :] + readout_bias
+            readout_membrane_state = _step_eprop_readout(
+                readout_membrane_state, readout_projection[:, t, :], beta_out, readout_bias)
             readout_membrane_steps.append(readout_membrane_state)
 
         readout_membrane_history = torch.stack(readout_membrane_steps, dim=1)

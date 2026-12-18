@@ -1,6 +1,6 @@
 # Streaming e-prop — consumer and failure-path audit (S0d)
 
-2026-12-18; design only, pending review. Source pin d6ced7220c430dd820279c274907b3f8477a802f, tree 80de4894615eeb79c3aafaf5c5675d5f7d0c8dd4, successful post-merge Health Check 50289229581. S0c accepted and recorded at 0aa965c252e694753930748eca17a7b927f47106. See [finite-sum oracle](rsnn_streaming_eprop_finite_sum_oracle.md), [timestep contract](rsnn_streaming_eprop_timestep_contract.md), [backlog](rsnn_post_integration_design_backlog.md). No source/reference promotion, production change or execution. This is a static audit of the native transaction and named consumers, not a proof of an exhaustive dynamic call graph. Full-tree literal caller inventory remains a closure gate below.
+2026-12-18; design only, pending review. Source pin d6ced7220c430dd820279c274907b3f8477a802f, tree 80de4894615eeb79c3aafaf5c5675d5f7d0c8dd4, successful post-merge Health Check 50289229581. S0c accepted and recorded at 0aa965c252e694753930748eca17a7b927f47106. See [finite-sum oracle](rsnn_streaming_eprop_finite_sum_oracle.md), [timestep contract](rsnn_streaming_eprop_timestep_contract.md), [backlog](rsnn_post_integration_design_backlog.md). No source/reference promotion, production change or execution. This is a static audit of the native transaction and named consumers, not a proof of an exhaustive dynamic call graph. Full-tree literal caller inventory was subsequently completed; see closure evidence below.
 
 ## Caller and ownership boundaries
 
@@ -73,4 +73,40 @@ The immutable recursive Git tree was retrieved (358 entries, not truncated). Nat
     test "$(git rev-parse "$pin^{tree}")" = 80de4894615eeb79c3aafaf5c5675d5f7d0c8dd4
     git grep -n -I -E 'run_snn|grads_batch|compute_activity|check_activity|ClassificationMetrics|capture_classification|get_network_activity|compute_classification_accuracy|build_and_train|_eprop_(weight|input)_sink|refractory_rec|clamp_rec|threshold_rec|copy_layers|return_extended_recs|forward_diagnostics' "$pin" -- '*.py' '*.ipynb' '*.sh'
 
-Classify results by native/standalone/evaluation/export/test/probe/legacy and inspect unexpected direct imports or monkeypatch wrappers. Static grep cannot prove external/dynamic caller absence. S0d native design audit recorded; exhaustive static caller census and explicit user acceptance pending. S1 not authorized. Preserve qualified environment and all historical refs. No tests or experiments executed.
+Classify results by native/standalone/evaluation/export/test/probe/legacy and inspect unexpected direct imports or monkeypatch wrappers. Static grep cannot prove external/dynamic caller absence. The preceding limitation describes the initial connector-only audit. The local census below resolves the literal inventory gate. S1 not authorized. Preserve qualified environment and all historical refs. No tests or experiments executed.
+
+
+## Local caller census closure evidence (2026-12-18)
+
+Runner: scripts/research/run_rsnn_streaming_s0d_audit.sh at fb889c2519ac8f8d1b2d80da648be7fe4e99cbda. User-supplied archive audit_20261218T125555Z_aK8Eat.zip, retained locally in ignored results/rsnn_streaming_s0d/. SHA256 computed from uploaded bytes: 4bc6c3663f838a956ff55f649db1e868aed64f7ad13765f6da9586a2487c0fa7. ZIP CRC check passed, all six SHA256SUMS entries matched. Source commit and tree exactly match pin; caller_files and distinct inventory paths agree; all 694 lines match recorded pattern; all 66 paths present in tracked tree. Local main reported behind origin/main by 3 commits; audit reads immutable pin, not checkout. Independently fetched remote recursive tree is nontruncated, contains 339 blobs plus 19 directory entries, and 198 eligible source files, agreeing with local counts. No environment activation needed. Archive checksum sidecar was not uploaded; reported archive hash is computed, not compared against a separate workstation sidecar.
+
+| Category | Files | Matched lines |
+|---|---:|---:|
+| Native implementation, entrypoints, schema helpers | 10 | 140 |
+| Research probes | 27 | 148 |
+| Tests | 20 | 215 |
+| Legacy notebooks | 9 | 191 |
+| Total | 66 | 694 |
+
+Search scope: 172 Python files, 11 notebooks, 15 shell files. All matching files classified below; no matching shell files. Counts are literal matching source lines, not invocation counts. Evidence hashes: caller_inventory.txt 6d0f4df6447c6a7933289022ad688a238a67c20f8ee5d252de0271aa26167102; caller_files.txt 0c004d6e97828dba37a0d2bef7989fffbe1e5511cb6863560d118c1273eab1fb; tracked_tree.txt 025a3a4f8181cc1cd288f2d1f468d9c9ea6c1e3e65c466a296be8cf23f2aece8.
+
+### Complete matched-file classification
+
+Native (10): scripts/braille_reading_rsnn.py; utils/{classification_metrics,neuron_models,nni_braille_reading_rsnn,rsnn_checkpoint,rsnn_integrity,rsnn_trace,snn,train_snn,validate_snn}.py. No additional literal native entrypoint outside the prior audit. train_snn is the native manual-gradient consumer; snn and validate_snn retain their eager interfaces. Indirect consumers and telemetry remain covered by earlier audit, even where no literal match occurs.
+
+Research (27, all under scripts/research/, names below omit .py):
+- Historical standalone/direct history and snapshot consumers: rsnn_checkpoint_probe, rsnn_dynamics_probe, rsnn_eprop_copy_rng_probe, rsnn_eprop_paper_probe, rsnn_eprop_probe, rsnn_index_probe, rsnn_learning_precision_probe, rsnn_legacy_probe, rsnn_noise_probe, rsnn_noise_replay, rsnn_p3_decay_precision, rsnn_p3_eprop_probe, rsnn_p3_noise_probe, rsnn_quant_precision_probe.
+- Instrumented training/evaluation/replay consumers: rsnn_eprop_train_probe, rsnn_final_audit_probe, rsnn_monitoring_probe, rsnn_p3_integrity_probe, rsnn_p3_rng_probe, rsnn_p4_reference_probe, rsnn_p5_memory_probe, rsnn_p5d_phase_memory_probe, rsnn_p5e2_input_probe, rsnn_ci02_bypass_validation, rsnn_ci02_matched_validation, rsnn_research_integration_validation.
+- Static search-pattern consumer: rsnn_ci02_primitive_probe.
+Disposition: preserve historical source and frozen evidence; do not silently rebind or migrate these probes. Four legacy files contain old N1 keyword calls (rsnn_eprop_paper_probe:115, rsnn_eprop_probe:143, rsnn_legacy_probe:166, rsnn_noise_probe:200). This is a pre-existing incompatibility with current public signature, not a streaming regression. No backward compatibility layer, edits or execution proposed. Historical probes must use their intended source identity. The RI static_audit (190–245) is scoped to changed Python files and a previous integration-specific definition/call contract; it does not certify old probes runnable, nor should its old allowed-definition policy be silently reused as a streaming acceptance gate. R1/P5/RI/CI02 instrumentation patches training.run_snn/grads_batch, layer compute_activity or validation.run_snn; future private routes require a separate explicit candidate adapter or eager selection, not a claim old hooks observed candidate execution.
+
+Tests (20, all under scripts/tests/, names omit .py):
+- Independent/public API: test_corrected_eprop, test_eprop_algorithm, test_event_data_contract, test_network_creation, test_neuron_computation, test_noisy_neuron_dynamics, test_quantization_integration, test_rsnn_autapses, test_rsnn_checkpoint.
+- Instrumentation, training, integrity, evaluation and diagnostics: test_classification_metrics, test_data_pipeline, test_nni_training_hpo, test_rsnn_integrity, test_rsnn_monitoring, test_rsnn_p5d_synaptic_history, test_rsnn_p5e1_weight_reuse, test_rsnn_p5e2_input_reuse, test_rsnn_rng_contract, test_training_integration, test_validation_samples.
+Disposition: preserve current default eager route and public signatures. Existing tests patch actual module symbols, including training.grads_batch, run_snn, compute_classification_accuracy, layer compute_activity and pipeline.build_and_train. Future candidate tests must prove the candidate path ran; passing old monkeypatch tests on an eager fallback is not candidate validation.
+
+Notebooks (9, all under notebooks/, names omit .ipynb): braille_reading_ffsnn, braille_reading_ffsnn_Loihi, braille_reading_rsnn, braille_reading_rsnn_2layer, braille_reading_rsnn_3layer, braille_reading_rsnn_Loihi, braille_reading_rsnn_linear, braille_reading_rsnn_linear_lowerbound, spytorch_rsnn. Every matching notebook contains its own run_snn and build_and_train definitions; no matched import of these audited symbols. Stored error outputs also match. Treat as separate legacy implementations; no migrations or notebook changes.
+
+### Closure recommendation
+
+No newly discovered native literal caller requires changing the S0d private batch-local/eager-public boundary. All discovered probe/test dependencies are accounted for as preserved eager/historical consumers or prospective explicit instrumentation adapters. S0d scoped static caller census and native failure-path design audit complete; ready for explicit user acceptance. This does not certify external callers, dynamic dispatch, arbitrary aliases not containing searched identifiers, or runtime behavior; no new tests or experiments were executed, no candidate implemented. S1 remains gated on separate approval. Qualified environment and all historical references unchanged.

@@ -85,7 +85,11 @@ Identical Bellec and Frenkel allocator results (two batches B128/T3700/I24/H12/C
 | First internal activity phase allocated peak bounds | [175379968,175379968] | [135260672,150460928] |
 | First returned activity phase allocated peak bounds | [135260672,175379968] | [135260672,150460928] |
 | Second forward entry allocated | 66084352 | 66084352 |
-| Second internal activity phase allocated peak bounds | [134621696,175379968] | [135260672,171467776] |
+| Second hidden phase allocated peak bounds | [134957568,175379968] | [134621696,171467776] |
+| Second internal activity phase allocated peak bounds | [134621696,175379968] | [134285824,171467776] |
+| Second returned activity phase allocated peak bounds | [134621696,175379968] | [134285824,171467776] |
+| First internal and returned activity reserved peak (exact) | 213909504 | 169869312 |
+| Second hidden/internal/returned activity reserved peak (exact) | 251658240 | 207618048 |
 | Logical and distinct returned histories | 68198400 | 68198400 |
 | Train exit allocated | 19928576 | 19928576 |
 

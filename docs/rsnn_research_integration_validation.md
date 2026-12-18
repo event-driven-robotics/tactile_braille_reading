@@ -100,3 +100,47 @@ SHA256 sidecar under results/rsnn_research_integration/validation/run_*.
 Upload the ZIP and sidecar, including on failure. No GitHub CLI needed.
 Inspect report, raw comparisons, JUnit, source/environment identity and
 checksums before acceptance. No automatic retries or new campaigns.
+
+
+## HomeStation environment qualification and E3 registration — 2026-12-18
+
+The original workstation and ignored historical Poetry lock are unavailable. User explicitly accepted E2 and approved E3 on 2026-12-18. This is a new qualified environment for RI only, not a byte-identical reproduction of the historical environment or promotion of R1/P5/N1. Base remains bb3f1d4dc67944a10761acd9b858e237a98a2367 (tree 3a498e897f79095b96cb93563117f5a872a23a03); pre-E3 candidate 702d53d9cfa700fea5e9df90bf00f52925ca550d. Original research branch unchanged. No production code, prior tests, scientific gates or historical helpers changed.
+
+HomeStation: Ubuntu 24.04.4/WSL2, i9-9900K, RTX 3070 SM86 8 GiB, driver 617.42, Python 3.11.15, Poetry 2.5.2, torch 2.13.0+cu130, NumPy 2.4.6. Operator installed a separate environment at ~/.local/share/rsnn-envs/integration-ri-qualified; initial environment had duplicate cublas/NVRTC installations and is excluded. Fresh environment pins cublas 13.1.1.3, NVRTC 13.0.88, NVJitLink 13.5.79. Operator preflight: no duplicate distributions, pip check passed, exact clamp forward/gradient and simple matmul CPU/CUDA FP32/64 passed. These checks are not a complete binary-level audit.
+
+| Artifact | SHA256 |
+|---|---|
+| External pyproject.toml | 4a82d5d6157c9f1887676e61a3491f0d9b8034eae3c6298802ce80358f774ffc |
+| External poetry.lock | c218f70f0589378f769c8d401ec74822c843e652c8bef595c4226741e6041328 |
+| pip freeze --all environment.txt | a916eb51a49d72e96d79791bb0ea73249e56ed0ecb0daee17cf744097f22b26d |
+| E2 ZIP | d5d11e25382642f4ca9a98e6f862421f45ef3df5ad34229a19310164cfa179a8 |
+| E2 full.xml | 02cabdd17d5f676afeb322ac5d4fc8ec85e139353dbddb275caa6001c98d5e59 |
+| E2 test_identities.json | a870962e9dd5614f999003c8eae4903763b5f55e05f5e013f278c0fd5771a745 |
+| Sorted unique baseline nodeids, UTF-8 newline-separated with final newline | 046eea7ac4a52d8cb20f731dcce3d4afb5dc1c7be0abf265a748f0adbe029abc |
+| E2 overlay runner SHA256 | 4a494efdedf781ec430db0b5964b0ea75017ce05feb7aae96d0e7a71d3d039fa |
+
+Original E2 archive: results/rsnn_research_integration/environment_qualification/run_20261218_091254_79UVJD.zip. Uploaded ZIP independently reopened, CRC and 15/15 member checksums verified, all 1935 distinct pytest identities and all setup/call/teardown phases passed, JUnit 1935 tests and zero failures/errors/skips; pytest 82.61 s, exit and qualification gate 0. Installed manifest before/after byte-identical. Baseline tree reported matches GitHub; original Git archive export was operator-local, not independently rerun. No historical lock recovered. No performance inference across machines.
+
+E3 runner and additive guard tests commit 7d995aac7a7a0cc63a8952f2b6334075971dbddb. Explicit paired options --environment-dir and --qualification-archive select only this pinned environment, require its interpreter, exact external file hashes, live pip freeze --all digest, pip check, unique distributions, archive digest, Python/torch/CUDA/NumPy/device identity, baseline nodeid digest and baseline inclusion. Recheck source/environment identity at end. Copy exact environment files and original qualification ZIP into new evidence archive. Historical no-option lock guard remains unchanged; no caller-supplied arbitrary digest override. Existing exact 64 pairs, 100 synthetic executions, 300 updates, full candidate regression, protected AST, failure gates and historical references unchanged. E3 CI pending at preparation; guard tests newly added, workstation final acceptance not executed. No automatic retry, merge or further experiments.
+
+Remaining: final E3 CI review, E4/E5 workstation execution and independent archive review, explicit scientific acceptance and PR #16 merge authorization. E2 baseline regression already accepted; do not rerun it unless a concrete issue emerges.
+
+### HomeStation execution (only after E3 CI review)
+
+Use the qualified external Poetry interpreter; do not regenerate any lock or copy it over the historical repo lock. Fetch and fast-forward the integration branch, verify the reviewed final SHA, and run:
+
+```bash
+cd "$HOME/code/tactile_braille_reading_integration"
+git fetch origin
+git pull --ff-only
+ENV_DIR="$HOME/.local/share/rsnn-envs/integration-ri-qualified"
+QUAL="$PWD/results/rsnn_research_integration/environment_qualification/run_20261218_091254_79UVJD.zip"
+export PYTHONHASHSEED=0 MPLBACKEND=Agg OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1
+unset PYTHONPATH
+"$ENV_DIR/.venv/bin/python" scripts/research/rsnn_research_integration_validation.py \
+    --expected-head REVIEWED_FINAL_SHA \
+    --environment-dir "$ENV_DIR" \
+    --qualification-archive "$QUAL"
+```
+
+Replace REVIEWED_FINAL_SHA with the exact CI-reviewed final candidate, not an automatically resolved moving ref. Upload the generated ZIP and sidecar, even on failure. No separate E2 repeat, timing or real-data experiment. The existing historical instructions above remain valid for the historical profile only.

@@ -61,3 +61,16 @@ Recommend N1 static inventory first, then decide P6 versus streaming priority. F
 ## N1 acceptance and integration gate — 2026-12-17
 
 [N1 closure](rsnn_n1_closure.md) records the user-approved exact CPU/CUDA replay and 1935-test regression. Integrate documentation and prepare PR to main; final merge separately approved after CI. Start P6 or streaming design from integrated main only after separate authorization. No additional experiments or implementation authorized.
+
+
+## CI02 follow-up backlog — 2026-12-18
+
+The user accepted the complete bounded CI02 evidence on 2026-12-18. See [CI02 living contract and evidence](rsnn_ci02_clamp_contract.md). Retain the explicit inclusive custom autograd clamp, without native no-grad bypass. Integration via PR remains subject to CI and explicit merge approval. R1/P5/N1/RI historical references and CI01 pin remain unchanged. The following are deferred research items, not implementation or experiment authorization:
+
+| Item | Status | Evidence and next gate |
+|---|---|---|
+| CI02h CUDA cross-version / environment modernization | Blocked, deferred | On HomeStation WSL2, direct CUDA 13.2.86 runtime device-count call independently aborts with `free(): invalid pointer`; qualified 2.13.0+cu130 GPU operation and driver controls passed. Guarded torch 2.16.0 CPU assessment passed 216 primitive cases and 308 tests. Preserve both environments; no more HomeStation troubleshooting within CI02. On native Linux workstation or separate environment modernization, first establish isolated CUDA initialization and dependency provenance, then review the original CPU/CUDA cross-version gate and its pinned preflight before any run. No automatic qualification or CI01 version change. |
+| Frenkel no-grad clamp dispatch optimization | Deferred research lead, not accepted speedup | Limited matched CUDA screen: Frenkel -12.735% median paired runtime change (3/3 faster), Bellec +6.788% (0/3 faster, noisy), equal allocator peaks. Overall prospective retention gate failed; bypass rejected. Preserve evidence and test-only runner; no algorithm-specific dispatch or additional timings without a new approved hypothesis and exact-first budget. Review only if relevant to P6 or another optimization package. |
+| Campaign reporting maintenance | Deferred | Final regression 20 warnings (6 invalid escape deprecations, 12 Pandas float_precision deprecations, 2 DataFrame fragmentation warnings). Separate maintenance review only; no CI02 correction. |
+
+Neither deferred research item changes priorities or authorizes P6, streaming, HPO, dependency upgrades, experiments or merge. Preserve all earlier sections as historical context.

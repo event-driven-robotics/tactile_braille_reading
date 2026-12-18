@@ -1157,10 +1157,14 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             batch_seconds.append(batch_end - previous_batch_end)
             previous_batch_end = batch_end
 
-            # Free up memory by deleting large intermediate tensors
-            # del readout_activity, recs, hidden_spike_history, m, am
-            # if not params["eprop"]:
-            # del class_log_probabilities, regularization_loss
+            # Ordinary manual training has consumed all returned histories.
+            # Drop every local alias before the next forward or epoch evaluation.
+            # Layer-owned recordings, masters and the eager diagnostic paths stay intact.
+            if (params["eprop"] and not params.get("debug", False)
+                    and not params.get("return_extended_recs", False)):
+                del readout_activity, recs, hidden_spike_history
+                del hidden_pre_reset_membrane_history, _readout_membrane_history
+                del readout_probabilities, hidden_refractory_mask
         optimization_seconds = time.perf_counter() - optimization_started
         if epoch_samples == 0 or epoch_samples != len(dataset):
             raise RuntimeError('Incomplete training epoch')

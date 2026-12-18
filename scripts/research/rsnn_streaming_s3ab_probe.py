@@ -89,11 +89,27 @@ def same(ref, got, label):
 
 
 def layout_inventory(steps):
+    # Compress the regular offsets of strided slices rather than recording
+    # T nearly identical metadata dictionaries in every evidence row.
     layouts = {}
     for step in steps:
-        key = json.dumps(meta(step), sort_keys=True)
-        layouts[key] = layouts.get(key, 0) + 1
-    return [dict(layout=json.loads(k), count=v) for k,v in layouts.items()]
+        layout = meta(step)
+        offset = layout.pop("offset")
+        key = json.dumps(layout, sort_keys=True)
+        entry = layouts.setdefault(key, dict(layout=layout,count=0,
+            first_offset=offset,last_offset=offset,min_offset=offset,max_offset=offset,
+            offset_increment=None,regular_offsets=True))
+        if entry["count"]:
+            increment = offset-entry["last_offset"]
+            if entry["count"]==1:
+                entry["offset_increment"]=increment
+            elif entry["offset_increment"]!=increment:
+                entry["regular_offsets"]=False
+        entry["count"] += 1
+        entry["last_offset"]=offset
+        entry["min_offset"]=min(entry["min_offset"],offset)
+        entry["max_offset"]=max(entry["max_offset"],offset)
+    return list(layouts.values())
 
 
 def readout_reference(spikes, weights):
@@ -204,7 +220,7 @@ def softmax_case(case_id, membrane, actual_states, ref, spikes=None, weights=Non
         got = torch.stack(ps,dim=1)
         prob = compare(ref,got)
         effects = downstream(ref,got,spikes,weights)
-        row = dict(case=case_id,arm="S1_singleton",layout=layout,probability=prob,
+        row = dict(case=case_id,arm="SM1_singleton",layout=layout,probability=prob,
                    input_step_layouts=layout_inventory(steps),probability_step_layouts=layout_inventory(ps),
                    downstream=effects,exact=prob["exact"] and all(v["exact"] for v in effects.values()))
         if prob["first"]:
@@ -338,9 +354,9 @@ def main():
                     emit(cf,dict(case=case_id,**metadata))
                     cases.append(case_id)
                     for row in projection_case(case_id,z,steps,w,d,m,p):
-                        emit(pf,row); projection.append(row)
+                        emit(pf,row); projection.append({k:row[k] for k in ('case','arm','layout','exact')})
                     for row in softmax_case(case_id,m,states,p,z,w):
-                        emit(sf,row); softmax.append(row)
+                        emit(sf,row); softmax.append({k:row[k] for k in ('case','arm','layout','exact')})
                     del metadata,z,steps,w,d,m,states,p
                 case_id = f"{device}/{dtype}/synthetic_cancellation"
                 print("CASE",case_id,flush=True)
@@ -349,7 +365,7 @@ def main():
                              spike_history=meta(z),weights=meta(w)))
                 cases.append(case_id)
                 for row in projection_case(case_id,z,steps,w,d,m,p):
-                    emit(pf,row); projection.append(row)
+                    emit(pf,row); projection.append({k:row[k] for k in ('case','arm','layout','exact')})
                 del z,steps,w,d,m,states,p
                 case_id = f"{device}/{dtype}/synthetic_logits"
                 print("CASE",case_id,flush=True)
@@ -358,7 +374,7 @@ def main():
                              membrane=meta(m)))
                 cases.append(case_id)
                 for row in softmax_case(case_id,m,states,probability_softmax(m)):
-                    emit(sf,row); softmax.append(row)
+                    emit(sf,row); softmax.append({k:row[k] for k in ('case','arm','layout','exact')})
                 del m,states
     require(len(cases)==36 and len(projection)==128 and len(softmax)==64,
             "incomplete feasibility matrix")

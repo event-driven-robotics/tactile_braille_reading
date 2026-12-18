@@ -110,9 +110,14 @@ def forward_arm(device, config, context, role):
     from utils.snn import run_snn
     torch.manual_seed(config["seed"])
     factory = matched.make_factory(p4.make_layers, p4.recurrent_layer)
-    layers, params, init_rng = factory(config, device)
+    # Use the same known suprathreshold fixture in clamped and unclamped
+    # direct forwards. Only the actual forward bound changes. This avoids
+    # a vacuous mixed-path gradient check when random inputs do not spike.
+    fixture_config = dict(config, lower=0.)
+    layers, params, init_rng = factory(fixture_config, device)
+    params["lower_bound"] = config["lower"]
     weights = p4.weight_list(layers)
-    x, labels = matched.fixtures(config, p4.synthetic)
+    x, labels = matched.fixtures(fixture_config, p4.synthetic)
     x = x.to(device)
     before = p4.rng(device)
     diagnostics = {}
@@ -132,7 +137,8 @@ def forward_arm(device, config, context, role):
                     weights[2].grad is not None and
                     bool(torch.any(weights[2].grad != 0)), "Frozen/readout gradient contract")
         else:
-            require(not any(graph), "Unexpected inference/frozen graph")
+            require(not any(graph) and all(w.grad is None for w in weights),
+                    "Unexpected inference/frozen graph or gradient")
         row = dict(input=p4.snap(x,True), labels=p4.snap(labels,True),
                    outputs=[p4.snap(t,True) for t in tensors],
                    graph=graph, initialization_rng=init_rng,
@@ -143,6 +149,7 @@ def forward_arm(device, config, context, role):
                                    ("threshold_rec","refractory_rec","clamp_rec","ref_per_tensor")}
                                   for layer in layers],
                    rng_before=before, rng_after=p4.rng(device))
+    require(row["rng_before"]==row["rng_after"], "Unexpected global RNG draw")
     return row, dict(counts)
 
 
@@ -257,6 +264,7 @@ def main():
         p4.save(out/"report.json",report)
     try:
         report["provenance"]=preflight(args,out)
+        save()
         configs=matched.cases()
         for dev in DEVICES:
             device=p4.torch.device(dev)
@@ -288,6 +296,9 @@ def main():
                 sum(r["updates"] for r in report["training"].values())==72 and
                 len(report["forward"])==64 and
                 sum(r["passed"] for r in report["integrity"].values())==12,"Budget differs")
+        report["environment_end"]=p4.environment()
+        p4.require_exact(ri.a.stable_environment(report["provenance"]["environment"]),
+                         ri.a.stable_environment(report["environment_end"]))
         require(p4.git("rev-parse","HEAD")==args.expected_head and
                 not p4.git("status","--porcelain","--untracked-files=all"),"Source changed")
         report["status"]="COMPLETE_READY_FOR_REVIEW"

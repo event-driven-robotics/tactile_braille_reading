@@ -42,7 +42,7 @@ import torch
 from .rsnn_checkpoint import ModelCheckpoint, apply_checkpoint, load_model_checkpoint
 from .rsnn_integrity import (POLICY, require_precision, check_masters, check_batch,
     check_activity, check_update_inputs, check_optimizer, temporal_sum,
-    require_accuracy)
+    require_accuracy, _bounded_activity_scope)
 import torch.nn as nn
 from torch.utils.data import DataLoader, RandomSampler, TensorDataset
 from tqdm import tqdm
@@ -911,7 +911,12 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                 readout_activity, recs = run_snn(
                     inputs=x_local, layers=layers, params=params, **forward_kwargs)
 
-            check_activity(readout_activity, recs, x_local, params, layers)
+            # The forward no-grad context has exited; finite_tensors owns
+            # detachment and no-grad for this independent validation boundary.
+            with _bounded_activity_scope(enabled=(
+                    params["eprop"] and not params.get("debug", False)
+                    and not params.get("return_extended_recs", False))):
+                check_activity(readout_activity, recs, x_local, params, layers)
 
             # average_spike_output[count_epoch] = torch.mean(
             #     torch.sum(readout_activity, 1))

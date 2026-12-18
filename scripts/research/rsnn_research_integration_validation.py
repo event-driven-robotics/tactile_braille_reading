@@ -28,6 +28,14 @@ PROBE = "scripts/research/rsnn_research_integration_validation.py"
 DEVICES = ("cpu", "cuda:0")
 BUDGET = dict(pairs=64, executions=100, updates=300)
 BASELINE_TESTS = 1935
+# E2: operator-local baseline qualification on HomeStation, accepted 2026-12-18.
+HOME_ENV_HASHES = {
+    "pyproject.toml": "4a82d5d6157c9f1887676e61a3491f0d9b8034eae3c6298802ce80358f774ffc",
+    "poetry.lock": "c218f70f0589378f769c8d401ec74822c843e652c8bef595c4226741e6041328",
+    "environment.txt": "a916eb51a49d72e96d79791bb0ea73249e56ed0ecb0daee17cf744097f22b26d",
+}
+HOME_QUALIFICATION_SHA = "d5d11e25382642f4ca9a98e6f862421f45ef3df5ad34229a19310164cfa179a8"
+HOME_BASELINE_IDS_SHA = "046eea7ac4a52d8cb20f731dcce3d4afb5dc1c7be0abf265a748f0adbe029abc"
 PROTECTED = (
     "utils/snn.py", "utils/neuron_models.py", "utils/rsnn_rng.py",
     "utils/rsnn_integrity.py", "utils/rsnn_checkpoint.py",
@@ -105,7 +113,39 @@ def export(rev, folder):
     return verify_tree(folder, tracked(rev))
 
 
-def identity(expected):
+def baseline_ids_sha(ids):
+    require(len(ids) == len(set(ids)) == BASELINE_TESTS,
+            "Baseline test count or uniqueness differs")
+    return hashlib.sha256(("\n".join(sorted(ids)) + "\n").encode("utf-8")).hexdigest()
+
+
+def qualified_environment(directory, archive):
+    """Require the exact accepted E2 inputs and live installed environment."""
+    directory, archive = directory.resolve(), archive.resolve()
+    require(Path(sys.prefix).resolve() == (directory / ".venv").resolve(),
+            "Use the qualified Poetry virtualenv interpreter")
+    require(sys.version_info[:3] == (3, 11, 15), "Qualified Python version differs")
+    require(p4.file_hash(archive) == HOME_QUALIFICATION_SHA,
+            "E2 qualification archive differs")
+    for name, digest in HOME_ENV_HASHES.items():
+        require(p4.file_hash(directory / name) == digest,
+                "Qualified environment file differs: " + name)
+    live = subprocess.check_output([sys.executable, "-m", "pip", "freeze", "--all"])
+    require(hashlib.sha256(live).hexdigest() == HOME_ENV_HASHES["environment.txt"],
+            "Installed dependencies differ from qualified manifest")
+    subprocess.run([sys.executable, "-m", "pip", "check"], check=True)
+    from collections import Counter
+    from importlib.metadata import distributions
+    import re
+    names = Counter(re.sub(r"[-_.]+", "-", dist.metadata["Name"]).lower()
+                    for dist in distributions() if dist.metadata.get("Name"))
+    require(all(count == 1 for count in names.values()), "Duplicate installed distributions")
+    return dict(profile="HomeStation-E2", directory=str(directory), archive=str(archive),
+                qualification_sha256=HOME_QUALIFICATION_SHA, files=HOME_ENV_HASHES,
+                baseline_ids_sha256=HOME_BASELINE_IDS_SHA)
+
+
+def identity(expected, environment_dir=None, qualification_archive=None):
     require(p4.git("branch", "--show-current") == "integration/rsnn-research-followup",
             "Expected integration branch")
     head = p4.git("rev-parse", "HEAD")
@@ -120,8 +160,15 @@ def identity(expected):
             "Research source changed")
     require(p4.git("rev-parse", "refs/remotes/origin/integration/rsnn-research-followup") == head,
             "Local candidate differs from fetched integration head")
-    require(p4.file_hash(ROOT / "poetry.lock") == n1.historical.LOCK_SHA,
-            "Accepted Poetry lock changed")
+    require((environment_dir is None) == (qualification_archive is None),
+            "Qualified environment and E2 archive must be supplied together")
+    if environment_dir is None:
+        lock_sha = p4.file_hash(ROOT / "poetry.lock")
+        require(lock_sha == n1.historical.LOCK_SHA, "Accepted Poetry lock changed")
+        qualification = dict(profile="historical", lock_sha256=lock_sha)
+    else:
+        qualification = qualified_environment(environment_dir, qualification_archive)
+        lock_sha = qualification["files"]["poetry.lock"]
     changed = p4.git("diff", "--name-only", "--no-renames", BASE, head).splitlines()
     require(not set(changed).intersection(PROTECTED), "Protected source changed")
     require(not p4.git("diff", "--name-only", BASE, head, "--",
@@ -132,7 +179,7 @@ def identity(expected):
             "Historical capture helper changed")
     return dict(head=head, base=BASE, research=RESEARCH,
                 tree=p4.git("rev-parse", "HEAD^{tree}"), clean=True,
-                lock_sha256=p4.file_hash(ROOT / "poetry.lock"), changed=changed)
+                lock_sha256=lock_sha, qualification=qualification, changed=changed)
 
 
 def tree_ast(path):
@@ -482,11 +529,30 @@ def controller(args):
     rc = 1
     print("Evidence directory:", out, flush=True)
     try:
-        report["source"] = identity(args.expected_head)
+        report["source"] = identity(args.expected_head, args.environment_dir,
+                                    args.qualification_archive)
+        if args.environment_dir is not None:
+            evidence = out / "qualified_environment"
+            evidence.mkdir()
+            for name in HOME_ENV_HASHES:
+                shutil.copyfile(args.environment_dir / name, evidence / name)
+                require(p4.file_hash(evidence / name) == HOME_ENV_HASHES[name],
+                        "Copied environment evidence differs")
+            shutil.copyfile(args.qualification_archive, evidence / "qualification.zip")
+            require(p4.file_hash(evidence / "qualification.zip") == HOME_QUALIFICATION_SHA,
+                    "Copied E2 archive differs")
         p4.load_modules()
         p4.configure()
         require(p4.torch.cuda.is_available(), "Workstation CPU and CUDA required")
         require(str(p4.torch.__version__).split("+",1)[0] == "2.13.0", "Use accepted PyTorch 2.13.0")
+        if args.environment_dir is not None:
+            require(str(p4.torch.__version__) == "2.13.0+cu130" and
+                    p4.torch.version.cuda == "13.0" and p4.np.__version__ == "2.4.6",
+                    "Qualified numerical runtime differs")
+            require(p4.torch.cuda.device_count() == 1 and
+                    p4.torch.cuda.get_device_name(0) == "NVIDIA GeForce RTX 3070" and
+                    p4.torch.cuda.get_device_capability(0) == (8, 6),
+                    "Qualified CUDA device differs")
         report["environment"] = p4.environment()
         with (out/"clamp_probe.log").open("x") as log:
             subprocess.run([sys.executable, ".github/scripts/check_clamp_boundary.py",
@@ -515,8 +581,13 @@ def controller(args):
                 collected[role] = set(ids)
             require(len(collected["main"]) == BASELINE_TESTS,
                     "Baseline test count differs from accepted 1935 identities")
+            baseline_digest = baseline_ids_sha(list(collected["main"]))
+            if args.environment_dir is not None:
+                require(baseline_digest == HOME_BASELINE_IDS_SHA,
+                        "Baseline identities differ from accepted E2")
             require(collected["main"] <= collected["candidate"], "Accepted test identities missing")
             report["test_collection"] = dict(main=len(collected["main"]), candidate=len(collected["candidate"]),
+                                            baseline_ids_sha256=baseline_digest,
                                             added=sorted(collected["candidate"]-collected["main"]))
             save()
             def capture(role, device, variant):
@@ -581,7 +652,8 @@ def controller(args):
             require(len(list(junit.iter("testcase"))) == len(ids), "Incomplete JUnit records")
             report["regression"] = dict(counts=counts,junit_sha256=hashlib.sha256(raw).hexdigest(),
                                         baseline_ids_preserved=True)
-        p4.require_exact(identity(args.expected_head),report["source"])
+        p4.require_exact(identity(args.expected_head, args.environment_dir,
+                                  args.qualification_archive), report["source"])
         report["environment_end"] = p4.environment()
         p4.require_exact(a.stable_environment(report["environment"]),
                          a.stable_environment(report["environment_end"]))
@@ -609,6 +681,8 @@ def controller(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expected-head")
+    parser.add_argument("--environment-dir", type=Path)
+    parser.add_argument("--qualification-archive", type=Path)
     parser.add_argument("--worker",action="store_true")
     parser.add_argument("--role",choices=("main","candidate"))
     parser.add_argument("--device",choices=DEVICES)
@@ -617,6 +691,9 @@ def main():
     parser.add_argument("--output",type=Path)
     parser.add_argument("--test-mode",choices=("collect","full"))
     args = parser.parse_args()
+    if args.worker or args.test_mode:
+        require(args.environment_dir is None and args.qualification_archive is None,
+                "Environment selection is controller-only")
     if args.worker:
         require(args.output and args.role and args.device and args.variant,"Incomplete worker arguments")
         require(args.role != "main" or args.variant == "off","Reference cannot enable instrumentation")
@@ -626,7 +703,9 @@ def main():
         require(args.output,"Test worker needs output directory")
         return pytest_worker(args)
     require(args.expected_head and not any((args.role,args.device,args.variant,args.case,args.output)),
-            "Controller requires explicit --expected-head only")
+            "Controller requires explicit --expected-head and no worker options")
+    require((args.environment_dir is None) == (args.qualification_archive is None),
+            "Supply both qualified environment options or neither")
     return controller(args)
 
 

@@ -50,3 +50,54 @@ def test_cpu_acceptance_harness_smoke(tmp_path, monkeypatch, case, variant):
         arms.append(json.loads((dest/state["cases"][case]).read_text()))
     runner.exact(*arms)
     assert "sample_records" not in arms[0] and "sample_records" in arms[1]
+
+
+def test_qualified_baseline_digest(monkeypatch):
+    monkeypatch.syspath_prepend(str(PROBE.parent))
+    import hashlib
+    import rsnn_research_integration_validation as runner
+    monkeypatch.setattr(runner, "BASELINE_TESTS", 2)
+    expected = hashlib.sha256(b"a\nz\n").hexdigest()
+    assert runner.baseline_ids_sha(["z", "a"]) == expected
+    assert runner.baseline_ids_sha(["a", "z"]) == expected
+    assert runner.baseline_ids_sha(["a", "y"]) != expected
+    with pytest.raises(AssertionError):
+        runner.baseline_ids_sha(["a", "a"])
+    with pytest.raises(AssertionError):
+        runner.baseline_ids_sha(["a"])
+
+
+def test_qualified_environment_guard(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(PROBE.parent))
+    import hashlib
+    import rsnn_research_integration_validation as runner
+    files = {"pyproject.toml": b"project", "poetry.lock": b"lock",
+             "environment.txt": b"torch==2.13.0\n"}
+    for name, raw in files.items():
+        (tmp_path / name).write_bytes(raw)
+    archive = tmp_path / "qualification.zip"
+    archive.write_bytes(b"accepted archive")
+    monkeypatch.setattr(runner, "HOME_ENV_HASHES",
+                        {k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
+    monkeypatch.setattr(runner, "HOME_QUALIFICATION_SHA",
+                        hashlib.sha256(archive.read_bytes()).hexdigest())
+    monkeypatch.setattr(runner.sys, "prefix", str(tmp_path / ".venv"))
+    monkeypatch.setattr(runner.sys, "version_info", (3, 11, 15))
+    monkeypatch.setattr(runner.subprocess, "check_output",
+                        lambda *a, **k: files["environment.txt"])
+    monkeypatch.setattr(runner.subprocess, "run", lambda *a, **k: None)
+    import importlib.metadata
+    monkeypatch.setattr(importlib.metadata, "distributions", lambda: [])
+    assert runner.qualified_environment(tmp_path, archive)["profile"] == "HomeStation-E2"
+    monkeypatch.setattr(runner.subprocess, "check_output", lambda *a, **k: b"changed")
+    with pytest.raises(AssertionError, match="Installed dependencies"):
+        runner.qualified_environment(tmp_path, archive)
+    monkeypatch.setattr(runner.subprocess, "check_output",
+                        lambda *a, **k: files["environment.txt"])
+    (tmp_path / "poetry.lock").write_bytes(b"changed")
+    with pytest.raises(AssertionError, match="poetry.lock"):
+        runner.qualified_environment(tmp_path, archive)
+    (tmp_path / "poetry.lock").write_bytes(files["poetry.lock"])
+    archive.write_bytes(b"changed")
+    with pytest.raises(AssertionError, match="qualification archive"):
+        runner.qualified_environment(tmp_path, archive)

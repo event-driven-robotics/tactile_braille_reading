@@ -1,6 +1,6 @@
 # Research follow-up exact-first acceptance protocol (RI, Batch C)
 
-Status: proposed runner, not scientific acceptance. Run only on a clean, CI-reviewed
+Historical prospective protocol (executed and accepted 2026-12-18; see [closure](rsnn_research_integration_closure.md)). Reproduction only with separate authorization. Run only on a clean, CI-reviewed
 integration candidate and with workstation operator approval. Base is
 `bb3f1d4dc67944a10761acd9b858e237a98a2367` (CI01-corrected main, same accepted
 scientific code as PR #14); historical research source is
@@ -144,3 +144,8 @@ unset PYTHONPATH
 ```
 
 Replace REVIEWED_FINAL_SHA with the exact CI-reviewed final candidate, not an automatically resolved moving ref. Upload the generated ZIP and sidecar, even on failure. No separate E2 repeat, timing or real-data experiment. The existing historical instructions above remain valid for the historical profile only.
+
+
+## Execution and acceptance — 2026-12-18
+
+Executed at 55af088c on qualified HomeStation; E4/E5 explicitly accepted. 64/64 exact pairs, 100/100 executions, 300/300 updates; 2051/2051 regression tests, no failures/errors/skips, exact preservation of all 1935 baseline IDs. See [closure and evidence register](rsnn_research_integration_closure.md) for hashes, scoped limitations and merge gate. Historical command above is not authorization to rerun or to use a documentation-only descendant as the measured identity. No additional experiments required; PR #16 merge separately gated.

@@ -38,7 +38,7 @@ Additional maintainer notes:
 
 ## Research follow-up integration
 
-The main-based research follow-up is under review in PR #16. See the [living
+The main-based research follow-up was scientifically accepted on 2026-12-18 (64/64 exact CPU/CUDA pairs; 2051/2051 regression tests including all 1935 baseline identities). See the [closure and evidence register](docs/rsnn_research_integration_closure.md). PR #16 remains subject to explicit merge authorization; no new experiments are authorized. See the [living
 integration tracker](docs/rsnn_research_integration_plan.md), [metrics reference
 (v5)](docs/RSNN_METRICS.md), [research workflow](docs/RSNN_RESEARCH_GUIDE.md),
 [gradient diagnostics](docs/gradient_diagnostics.md), and [sample schema

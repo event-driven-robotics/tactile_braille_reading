@@ -923,6 +923,8 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             # average_spike_recurrent[count_epoch] = torch.mean(
             #     torch.sum(recs[1], 1))
 
+            release_training_locals = (params["eprop"] and not params.get("debug", False)
+                                       and not params.get("return_extended_recs", False))
             hidden_spike_history = recs[1]
 
             # Compute gradients based on selected learning algorithm
@@ -935,6 +937,8 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                         y_local, num_classes=len(params['letters']))
                     # E-prop: manual gradient computation via eligibility traces
                     hidden_pre_reset_membrane_history, hidden_spike_history, _readout_membrane_history = recs[:3]
+                    if release_training_locals:
+                        del recs, _readout_membrane_history
                     # For classification, use time-resolved class probabilities
                     # already computed and checked by the same forward pass.
                     readout_probabilities = readout_activity
@@ -979,6 +983,9 @@ def train(params: dict, dataset: TensorDataset, layers: list,
                     # No mathematical proxy survives into the optimizer step
                     # or the next forward through this training handoff.
                     del input_math_weights, recurrent_math_weights, readout_math_weights, same_forward_expanded_inputs
+                    if release_training_locals:
+                        del hidden_pre_reset_membrane_history, readout_activity, readout_probabilities
+                        del x_local
     
                     # Compute loss for tracking purposes (not used for gradients in e-prop)
                     class_log_probabilities = log_softmax_fn(class_scores)
@@ -1162,14 +1169,10 @@ def train(params: dict, dataset: TensorDataset, layers: list,
             batch_seconds.append(batch_end - previous_batch_end)
             previous_batch_end = batch_end
 
-            # Ordinary manual training has consumed all returned histories.
-            # Drop every local alias before the next forward or epoch evaluation.
+            # Ordinary manual training has consumed the remaining local histories.
             # Layer-owned recordings, masters and the eager diagnostic paths stay intact.
-            if (params["eprop"] and not params.get("debug", False)
-                    and not params.get("return_extended_recs", False)):
-                del readout_activity, recs, hidden_spike_history
-                del hidden_pre_reset_membrane_history, _readout_membrane_history
-                del readout_probabilities, hidden_refractory_mask
+            if release_training_locals:
+                del hidden_spike_history, hidden_refractory_mask
         optimization_seconds = time.perf_counter() - optimization_started
         if epoch_samples == 0 or epoch_samples != len(dataset):
             raise RuntimeError('Incomplete training epoch')

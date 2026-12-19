@@ -60,7 +60,7 @@ def local_loader(*a,**kw):
     return DataLoader(*a,**kw)
 
 
-def exercise(device,dtype,mode,route,config,baseline,monkeypatch,fault=None):
+def exercise(device,dtype,mode,route,config,baseline,monkeypatch,fault=None,*,early_release=None):
     """Run actual builder/native train, testing entry boundaries without holding histories."""
     p,ds,va = training_fixture(mode,device,20.,"expected_accuracy",1)
     p.update(epochs=2 if fault is None else 1,dtype_torch=dtype,
@@ -80,6 +80,10 @@ def exercise(device,dtype,mode,route,config,baseline,monkeypatch,fault=None):
     ds=TensorDataset(ds.tensors[0].to(dtype),ds.tensors[1])
     va=TensorDataset(va.tensors[0].to(dtype),va.tensors[1])
     release = p["eprop"] and route=="ordinary" and not baseline
+    # Historical pinned train functions retain the M1 optimizer-entry contract.
+    if early_release is None:
+        early_release = release
+    assert not early_release or release
     refs,mask_refs,live,layer_refs = [],[],[],[]
     batches,steps,evaluations,epochs,models,events = [],[],[],[],[],[]
     orig_forward,orig_grad = training.run_snn,training.grads_batch
@@ -133,7 +137,8 @@ def exercise(device,dtype,mode,route,config,baseline,monkeypatch,fault=None):
             raise RuntimeError("injected pre-update failure")
 
     def step(opt,*a,**kw):
-        assert all(ref() is not None for ref in refs[-1])
+        expected_alive = [False,False,True,False] if early_release else [True]*len(refs[-1])
+        assert [ref() is not None for ref in refs[-1]] == expected_alive
         assert all(getattr(layer,k) is ref() for layer,k,ref in layer_refs)
         ws=[w for group in opt.param_groups for w in group["params"]]
         before=freeze([w.grad for w in ws])

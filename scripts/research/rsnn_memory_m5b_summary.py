@@ -166,18 +166,49 @@ def check_profile(row,out):
     assert path.stat().st_size<=MAX_BYTES
     raw=read(path)
     assert raw["window"]==w
-    assert 0<len(raw["events"])==w["event_count"]<=MAX_EVENTS
-    cuda=[v for v in raw["events"] if "CUDA" in v["device_type"].upper()]
-    named=[v for v in cuda if v["name"].startswith("M5b::")]
+    events=raw["events"]
+    assert 0<len(events)==w["event_count"]<=MAX_EVENTS
+    def device(v):
+        return v["device_type"].upper().split(".")[-1]
+    cpu=[v for v in events if device(v)=="CPU"]
+    cuda=[v for v in events if device(v)=="CUDA"]
+    named=lambda v:v["name"].startswith("M5b_")
+    scopes=[v for v in cpu if named(v)]
+    assert len(cpu)==w["cpu_event_count"]
+    assert len(scopes)==w["cpu_named_region_count"]==96
     assert len(cuda)==w["cuda_event_count"]
-    assert len(named)==w["cuda_named_region_count"]
-    assert len(cuda)-len(named)==w["cuda_other_event_count"]>0
-    counts={v["name"]:v["count"] for v in w["operator_averages"]}
-    assert len(counts)==len(w["operator_averages"])
+    assert sum(map(named,cuda))==w["cuda_named_region_count"]
+    assert sum(not named(v) for v in cuda)==w["cuda_other_event_count"]>0
+    expected={f"M5b_{kind}_t{t}" for t in WINDOW
+              for kind in ("integrity_step","raw_state","synaptic")}
+    assert Counter(v["name"] for v in scopes)==Counter(expected), "Missing/duplicate CPU scope"
+    by_name={v["name"]:v for v in scopes}
+    predicates=[v for v in cpu if v["name"]=="aten::isfinite"]
+    assert len(predicates)==128
+    def inside(outer,inner):
+        return (outer["thread"]==inner["thread"] and
+                outer["start_us"]<=inner["start_us"]<=inner["end_us"]<=outer["end_us"])
+    previous=None
+    assigned=[]
+    for t in WINDOW:
+        step,raw_state,syn=(by_name[f"M5b_{kind}_t{t}"]
+                            for kind in ("integrity_step","raw_state","synaptic"))
+        assert inside(step,raw_state) and inside(step,syn)
+        assert raw_state["end_us"]<=syn["start_us"]
+        if previous is not None:
+            assert previous["end_us"]<=step["start_us"]
+        previous=step
+        r=[i for i,v in enumerate(predicates) if inside(raw_state,v)]
+        s=[i for i,v in enumerate(predicates) if inside(syn,v)]
+        assert len(r)==3 and len(s)==1
+        assigned.extend(r+s)
+    assert sorted(assigned)==list(range(128))
+    counts=Counter()
+    for v in w["operator_averages"]:
+        if device(v)=="CPU":
+            counts[v["name"]]+=v["count"]
     assert counts["aten::isfinite"]==128
-    for name in ("integrity_step","raw","synaptic"):
-        assert counts["M5b::"+name]==32
-    # Actual counts are retained for analysis, not presumed physical launches.
+    assert {k:v for k,v in counts.items() if k.startswith("M5b_")}==dict.fromkeys(expected,1)
     assert read(out/f"profile_{row['arm']}_operators_summary.json")==w
     return dict(profile=w,raw_event_bytes=path.stat().st_size,
                 raw_event_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),

@@ -124,9 +124,9 @@ class Profile:
             self.enter_ns=time.perf_counter_ns()-start
         assert self.prof is not None and not self.closed
         self.timesteps.append(t)
-        self.step_scope=torch.profiler.record_function("M5b::integrity_step")
+        self.step_scope=torch.profiler.record_function(f"M5b_integrity_step_t{t}")
         self.step_scope.__enter__()
-        self.region=torch.profiler.record_function("M5b::raw")
+        self.region=torch.profiler.record_function(f"M5b_raw_state_t{t}")
         self.region.__enter__()
 
     def synaptic(self,t):
@@ -134,7 +134,7 @@ class Profile:
             return
         assert self.timesteps[-1]==t
         self.region.__exit__(None,None,None)
-        self.region=torch.profiler.record_function("M5b::synaptic")
+        self.region=torch.profiler.record_function(f"M5b_synaptic_t{t}")
         self.region.__enter__()
 
     def end(self,t):
@@ -161,25 +161,25 @@ class Profile:
             self.exit_ns=time.perf_counter_ns()-start
 
     def finish(self):
-        assert self.closed and self.timesteps==list(WINDOW)
+        # Plain timestep-specific names avoid C++ demangling collisions.
+        # Save bounded raw records before validating annotation coverage.
+        event_path=self.out.with_name(self.out.stem+"_operators.json")
+        summary_path=self.out.with_name(self.out.stem+"_operators_summary.json")
+        meta=dict(arm=self.arm,timesteps=self.timesteps,enter_host_ns=self.enter_ns,
+                  exit_host_ns=self.exit_ns,raw_event_file=event_path.name,
+                  status="limit_or_incomplete")
+        write_json(summary_path,meta)
+        assert self.prof is not None and self.closed
         events=self.prof.events()
         numeric=("count","cpu_time_total","self_cpu_time_total","device_time_total",
                  "self_device_time_total","cpu_memory_usage","self_cpu_memory_usage",
                  "device_memory_usage","self_device_memory_usage")
-        averages=[dict(name=ev.key,**{k:getattr(ev,k) for k in numeric if hasattr(ev,k)})
+        averages=[dict(name=ev.key,device_type=str(ev.device_type),
+                       **{k:getattr(ev,k) for k in numeric if hasattr(ev,k)})
                   for ev in self.prof.key_averages()]
-        event_path=self.out.with_name(self.out.stem+"_operators.json")
-        summary_path=self.out.with_name(self.out.stem+"_operators_summary.json")
-        meta=dict(arm=self.arm,timesteps=self.timesteps,event_count=len(events),
-                  operator_averages=averages,enter_host_ns=self.enter_ns,
-                  exit_host_ns=self.exit_ns,raw_event_file=event_path.name,
-                  status="limit_or_incomplete")
+        meta.update(event_count=len(events),operator_averages=averages)
         write_json(summary_path,meta)
-        assert 0<len(events)<=MAX_EVENTS
-        counts={v["name"]:v["count"] for v in averages}
-        for name in ("integrity_step","raw","synaptic"):
-            assert counts["M5b::"+name]==32
-        assert counts["aten::isfinite"]==128
+        assert len(events)<=MAX_EVENTS
         rows=[]
         for ev in events:
             row=dict(name=ev.name,device_type=str(ev.device_type))
@@ -193,19 +193,26 @@ class Profile:
             row["kernels"]=[dict(name=k.name,device=k.device,duration_us=k.duration)
                             for k in getattr(ev,"kernels",())]
             rows.append(row)
-        cuda=[v for v in rows if "CUDA" in v["device_type"].upper()]
-        annotations=[v for v in cuda if v["name"].startswith("M5b::")]
-        meta.update(cuda_event_count=len(cuda),cuda_named_region_count=len(annotations),
-                    cuda_other_event_count=len(cuda)-len(annotations))
-        assert meta["cuda_other_event_count"]>0
-        # Other CUDA records may include copies, runtime annotations or other
-        # events; do not identify their count with physical kernel launches.
-        meta["status"]="complete"
+        cpu=[v for v in rows if v["device_type"].upper().split(".")[-1]=="CPU"]
+        cuda=[v for v in rows if v["device_type"].upper().split(".")[-1]=="CUDA"]
+        named=lambda v:v["name"].startswith("M5b_")
+        meta.update(cpu_event_count=len(cpu),cpu_named_region_count=sum(map(named,cpu)),
+                    cuda_event_count=len(cuda),cuda_named_region_count=sum(map(named,cuda)),
+                    cuda_other_event_count=sum(not named(v) for v in cuda))
+        # Capture completeness is not annotation correctness. The independent
+        # checker validates the raw rows, including exact per-step coverage.
+        if self.timesteps==list(WINDOW) and rows:
+            meta["status"]="complete"
         payload=json.dumps(dict(window=meta,events=rows),allow_nan=False,
                            separators=(",",":"))+"\n"
-        assert len(payload.encode("utf-8"))<=MAX_BYTES
+        if len(payload.encode("utf-8"))>MAX_BYTES:
+            meta["status"]="limit_or_incomplete"
+            meta["attempted_raw_bytes"]=len(payload.encode("utf-8"))
+            write_json(summary_path,meta)
+            raise AssertionError("Raw event payload exceeds original cap")
         event_path.write_text(payload,encoding="utf-8")
         write_json(summary_path,meta)
+        assert meta["status"]=="complete"
         return meta
 
 
@@ -255,6 +262,17 @@ def run(args):
         prof=Profile(args.arm,args.out)
         try:
             assert fn(bank,T,prof) is None
+        except BaseException:
+            # Preserve a bounded partial capture without masking the original
+            # failure; the outer runner archives logs and evidence.
+            try:
+                prof.close_step()
+                prof.close_prof()
+                prof.finish()
+            except Exception:
+                import traceback
+                traceback.print_exc()
+            raise
         finally:
             prof.close_step()
             prof.close_prof()

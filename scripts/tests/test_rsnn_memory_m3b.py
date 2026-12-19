@@ -26,7 +26,11 @@ def pinned(module,name):
     if export:
         source=Path(export).read_text(encoding="utf-8")
     else:
-        source=restore(path,Path(module.__file__).read_text(encoding="utf-8"))
+        source=Path(module.__file__).read_text(encoding="utf-8")
+        if path=="utils/train_snn.py":
+            from scripts.research.rsnn_memory_m4b_static import restore_train
+            source=restore_train(source)
+        source=restore(path,source)
     assert blob(source)==BLOBS[path]
     node=next(n for n in ast.parse(source).body
               if isinstance(n,ast.FunctionDef) and n.name==name)
@@ -291,7 +295,8 @@ def replay_arm(device,dtype,mode,config,baseline,monkeypatch,fault=None,route="o
         m.setattr(training,"run_snn",forward)
         if baseline:
             m.setattr(training,"train",train)
-        value=exercise(device,dtype,mode,route,config,False,monkeypatch,fault=fault)
+        value=exercise(device,dtype,mode,route,config,False,monkeypatch,fault=fault,
+                       early_release=not baseline and route=="ordinary" and mode in MODES)
     enabled=not baseline and route=="ordinary" and mode in MODES
     # Native check is outside the forward's no-grad scope.
     assert len(native_scopes)==(2 if fault else 4)

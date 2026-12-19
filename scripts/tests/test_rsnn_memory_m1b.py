@@ -25,7 +25,8 @@ def pinned_forward():
     else:
         # Ordinary CI can reconstruct and hash the exact previous source
         # without git history or a separate export.
-        source=transform(Path(snn.__file__).read_text(encoding="utf-8"),True)
+        from scripts.research.rsnn_memory_m3b_static import restore
+        source=transform(restore("utils/snn.py",Path(snn.__file__).read_text(encoding="utf-8")),True)
     assert blob(source)==BASE_BLOB
     node=next(n for n in ast.parse(source).body
               if isinstance(n,ast.FunctionDef) and n.name=="run_snn")

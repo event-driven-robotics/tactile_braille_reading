@@ -6,6 +6,8 @@ A failed update is rejected, not rolled back; callers must discard the run.
 import math
 import json
 from pathlib import Path
+from contextlib import contextmanager
+from contextvars import ContextVar
 import torch
 
 POLICY = "rsnn-fp32-fp64-finite-v1"
@@ -22,6 +24,34 @@ def require_precision(params, *, training):
     return dtype
 
 
+_FINITE_CHUNK_ELEMENTS = 1_048_576
+_BOUNDED_ACTIVITY = ContextVar("rsnn_bounded_activity", default=False)
+
+
+@contextmanager
+def _bounded_activity_scope(*, enabled):
+    """Select bounded validation only for the current activity check."""
+    token = _BOUNDED_ACTIVITY.set(enabled)
+    try:
+        yield
+    finally:
+        _BOUNDED_ACTIVITY.reset(token)
+
+
+def _activity_finite_flag(t):
+    if not (type(t) is torch.Tensor and t.device.type == "cuda"
+            and t.layout == torch.strided and t.dtype in SUPPORTED
+            and t.numel() > _FINITE_CHUNK_ELEMENTS and t.is_contiguous()
+            and not t.is_conj() and not t.is_neg()):
+        return torch.isfinite(t).all()
+    flat = t.view(-1)
+    flag = torch.ones((), dtype=torch.bool, device=t.device)
+    for start in range(0, flat.numel(), _FINITE_CHUNK_ELEMENTS):
+        chunk = flat[start:start + _FINITE_CHUNK_ELEMENTS]
+        flag.logical_and_(torch.isfinite(chunk).all())
+    return flag
+
+
 def finite_tensors(named, stage):
     """Combine scalar flags by device, synchronizing once per device/group."""
     groups = {}
@@ -31,7 +61,10 @@ def finite_tensors(named, stage):
         groups.setdefault(value.device, []).append((name, value.detach()))
     with torch.no_grad():
         for group in groups.values():
-            flags = torch.stack([torch.isfinite(t).all() for _, t in group])
+            if stage == "network activity" and _BOUNDED_ACTIVITY.get():
+                flags = torch.stack([_activity_finite_flag(t) for _, t in group])
+            else:
+                flags = torch.stack([torch.isfinite(t).all() for _, t in group])
             if not bool(flags.all()):
                 failed = [name for (name, _), ok in zip(group, flags.cpu().tolist()) if not ok]
                 raise FloatingPointError(f"{stage}: non-finite " + ", ".join(failed))

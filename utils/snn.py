@@ -27,7 +27,7 @@ from .rsnn_rng import RNGStreams, current_generator, master_seed
 
 from .neuron_models import quantize_weight, _direct_hidden_history_scope
 from .rsnn_integrity import (check_masters, check_activity, finite_tensors,
-                             temporal_sum, probability_softmax)
+                             temporal_sum, probability_softmax, _bounded_activity_scope)
 
 
 def expand_input_copies(inputs: torch.Tensor, nb_input_copies: int) -> torch.Tensor:
@@ -267,7 +267,8 @@ def run_snn(inputs: torch.Tensor, layers: list, params: dict, *,
     else:
         auxiliary_histories = [hidden_pre_reset_membrane_history, hidden_spike_history, readout_membrane_history]
 
-    check_activity(readout_activity, auxiliary_histories, inputs, params, layers)
+    with _bounded_activity_scope(enabled=release_forward_locals):
+        check_activity(readout_activity, auxiliary_histories, inputs, params, layers)
     if _eprop_weight_sink is not None:
         # Keep the actual pre-mask mathematical recurrent matrix (including
         # its diagonal for autapses), not a newly quantized or cloned tensor.

@@ -47,3 +47,99 @@ B128,T3700,H12 FP32 CUDA, exact deterministic projected input ((b+3*t+5*h)%17-8)
 Runner requires explicit --prepare-only (static compile/environment/scope/source exports only) OR --execute-approved (only after separate user approval). Enforce exact baseline tree, six additions, 403 existing files identical including modes, source blobs for neuron_models/snn/train_snn/rsnn_integrity, qualified external environment, exact archived M5b environment SHA256 ae7770b8a3d8e5bdd8787b54f443676c05400a61ee79535f6d15c33ba47eb067 and runtime/GPU SHA256 178864ef92f5432c176f97033c0d2fb178c4116cbc23e39bce01a1b46f291a42, no optimized assertions. Compile generated source and reverse exact text anchors before correctness. Execute correctness once, independent saved-record gate before performance, 12 fresh serial benchmark processes in fixed order with independent check after each. Record all JSONL, JSON, raw profiles, logs, source exports, candidate and baseline identities, resolved environment, original order, exit status, internal SHA256SUMS, external archive SHA256 even on failure. No automatic rerun. Scope/compile on qualified workstation still to be verified; no empirical results claimed during preparation.
 
 Full cumulative 3005+ regression and native full-training memory/lightweight/diagnostic pairs required for any later approved production implementation. Existing >=5% whole-training allocated saving in at least one mode, neither >5% regression, and >5% median lightweight runtime regression review flag unchanged. Exact science mandatory. Isolated local measurements do not determine whole-training acceptance. Review independent F/C benefits and tradeoffs before considering production; combined M2c.3 unauthorized. **Stop now at executable feasibility protocol review; no measurements before separate approval.**
+
+
+## Completed feasibility evidence and accepted dispositions — 2026-12-19
+
+**Status: independent M2c feasibility complete and accepted; production adoption not authorized.** The preceding sections preserve the historical proposal and execution gate. The user subsequently authorized execution at the pinned research commit and accepted all 125 exact correctness cases and all twelve isolated performance measurements. This closure supersedes the earlier outstanding execution/review status without modifying the protocol or numerical evidence.
+
+### Immutable evidence and execution identity
+
+Preserve the original `feasibility_67c72mo7.zip` and `feasibility_67c72mo7.zip.sha256` unchanged, including all individual raw records, source exports, generated variants, logs, manifests and order. The archive is the external evidence bundle, not a new tracked repository artifact. Recorded identities:
+
+| Evidence | Identity |
+|---|---|
+| Archive SHA256 | 6e6cc51d286b352de579af81c0f155cc79e36263778c0328eaacc599c373d540 |
+| Internal SHA256SUMS SHA256 | cb3efca79d9da8a860c593b819ef62dfd6bb63615eba4cc6fef03e53bd1b74b6 |
+| correctness.jsonl SHA256 | a94c97cb2db30fc45347e3b5b709a4981a61ad52150effbbd2c8d7d84170894d |
+| m2c_summary.json SHA256 | 14019f47cb9cc4e0de9f198119db9ee7593bbe3b0f22d4a801dafe2cf429534e |
+| environment.txt SHA256 | ae7770b8a3d8e5bdd8787b54f443676c05400a61ee79535f6d15c33ba47eb067 |
+| runtime.txt SHA256 | 178864ef92f5432c176f97033c0d2fb178c4116cbc23e39bce01a1b46f291a42 |
+| Executed research commit | e5ac88ec4f1208b3ea6d50d5d10b69aa1c64dace |
+| Executed research tree | e7fc9fc5072138ad78ec874c7d38c8eefb199ad1 |
+| Baseline commit/tree | fa8f37fa2c6276ba4232b2eda0a1423b5ccd41f7 / 5ccb6f3bab8cd68ef4126df7d56f6d7b9a9f240d |
+| Exit status | 0 |
+
+All 76 internal checksums and external checksum match. The manifest covers every file except itself, with no duplicate ZIP names; archive CRCs pass. Four exported production Git blob identities match: neuron_models.py be5c748572667f05556f48416232e8c7a7354b9c; snn.py e1440d40243cff8b8679a67ff3ee573203cebd68; train_snn.py 77291cea62f5529f720bc767f6ec2428217d67c7; rsnn_integrity.py 600aed2f03fa5a0aad5cd772268a26ac7b6d837d. Archived Python exports compile. Preserve all earlier M5b evidence and source identities independently.
+
+125 unique case records and 375 recorded scientific arm hashes match. All nine planned groups complete (24 native clean, 32 predicate faults, 4 clamp boundary, 4 late draw, 4 natural nonfinite, 4 late publication, 24 eligibility, 20 excluded network, 9 excluded direct). Workstation correctness and independent checker logs pass. Scientific equivalence is limited to tested configurations, including chronological recurrence, full finite coverage, raw-first rejection, actual mask/gate semantics, per-step counters, Bellec/Frenkel eligibility/gradients, RNG, excluded routes, success and failure publication. The archived per-arm hashes establish exact recorded evidence, not a repeat execution or universal equivalence proof.
+
+All 12 records independently rechecked against common reference inputs, initialization, prior records and returned scientific evidence, allocation bounds and ownership, positive timing fields and profile raw coverage. Recorded execution order: memory R/F/C; lightweight R/F/C round 1, C/F/R round 2; profile R/F/C. No additional runs.
+
+### Exact allocation evidence (bytes)
+
+| Boundary or peak | R | F | C |
+|---|---:|---:|---:|
+| Entry allocated | 43314688 | 43314688 | 43314688 |
+| Loop entry | 88800768 | 95155712 | 95155712 |
+| Loop complete | 103980544 | 104653824 | 104652288 |
+| Both checks accepted | 103980544 | 104653824 | 104652288 |
+| Refractory published | 103980544 | 98970624 | 104652288 |
+| Clamp published | 103980544 | 98970624 | 98969088 |
+| Threshold published | 103980544 | 98970624 | 98969088 |
+| Returned | 88780288 | 89452032 | 89452032 |
+| Whole isolated forward allocated peak | 109663744 | 104697344 | 110335488 |
+| Peak increment above entry | 66349056 | 61382656 | 67020800 |
+| Reserved peak | 130023424 | 130023424 | 130023424 |
+
+R/F/C peaks 104.58349609375 / 99.84716796875 / 105.22412109375 MiB. F exact reduction 4966400 bytes = 4.736328125 MiB (4.736328 rounded), 4.528752912174875% of R local peak. C increases peak by 671744 bytes = 0.640625 MiB, 0.6125488475024161%. Both candidates add 6354944 bytes at loop entry relative to R; logical history unchanged at 5683200 bytes, distinct storage identical in size, with one destination rather than 3700 step tensors for the selected group. Returned allocated increases 671744 bytes in both candidates, consistent with allocator rounding of preallocation (not a measured allocation-block mechanism). Reserved peak unchanged at 124 MiB. Previous attribute identity/lifetime, sequential replacement, direct destination identity and step-list release checks pass.
+
+R and C final high-water interval is checks_accepted -> refractory_published: +5683200 bytes above checks accepted, with surrounding live allocations unchanged. F final high-water is loop_entry -> loop_complete, not publication; R/F/C loop cumulative peaks 104022528 / 104697344 / 104694272 bytes. Other interval peaks remain bounded where cumulative high-water does not increase; no exact isolated stack-kernel attribution. F saving is ~3.18% of the earlier M5a whole-training peak (156176896 bytes) solely as scale comparison, not a predicted or measured whole-training gain. This deterministic hidden-forward study cannot assess actual whole-training practical screen, larger H, other environments or resource-failure equivalence.
+
+### Raw lightweight times (seconds)
+
+| Arm | Wall round 1 | Wall round 2 | CPU round 1 | CPU round 2 |
+|---|---:|---:|---:|---:|
+| R | 4.082467830998212 | 4.649698807999812 | 4.080762400000001 | 4.606002999999999 |
+| F | 4.792231997998897 | 4.461602036000841 | 4.7033171 | 4.436779899999999 |
+| C | 4.672827710999627 | 4.1901148929991905 | 4.643139 | 4.237372499999999 |
+
+Median local wall seconds R 4.366083319499012, F 4.626917016999869, C 4.431471301999409. Paired F change +17.385664661248267%, -4.04535389852243%; C +14.460858099574182%, -9.884165275606815%. Ratio of medians F +5.9740888666959036%, C +1.4976347842097448%. Opposite signs between rounds, no statistically established speedup, regression or non-regression. F raises a runtime concern but the existing >5% review flag is a whole-training criterion, not a local feasibility rejection gate. No further timing repetitions authorized.
+
+### Bounded raw operator evidence
+
+| Arm | Total events | CPU events | CUDA events | CUDA named annotations | CUDA other records | Raw JSON bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| R | 7074 | 5634 | 1440 | 32 | 1408 | 4153728 |
+| F | 7234 | 5762 | 1472 | 32 | 1440 | 4277937 |
+| C | 7234 | 5762 | 1472 | 32 | 1440 | 4274840 |
+
+Raw operator SHA256: R 753fffd7c4457ce91fe0cdb0bae394bca2e39b1741c9b7a2949d75ce325cbeb8; F 25f65ed28547564c3cb3fd052e7d1daef02db918bca59b9e7f2eef652edfd8a8; C e7ac8b68e19d48ac62b7f4b31ce1ae771ee67cd92f8eb10b90996decae2acbfa.
+
+All profiles cover exactly t1024..1055, 32 unique chronological CPU step annotations and four CPU isfinite events inside each (128 per profile, 384 total). Device-qualified raw records and caps pass; no unresolved annotation issue. Counts:
+
+| CPU operator/runtime | R | F | C |
+|---|---:|---:|---:|
+| aten::isfinite | 128 | 128 | 128 |
+| aten::all | 160 | 160 | 160 |
+| aten::stack | 32 | 32 | 32 |
+| aten::copy_ | 128 | 160 | 160 |
+| aten::select | 96 | 128 | 128 |
+| aten::slice | 0 | 0 | 0 |
+| aten::gt | 128 | 128 | 128 |
+| aten::ge | 32 | 32 | 32 |
+| cudaLaunchKernel | 1376 | 1408 | 1408 |
+| cudaMemcpyAsync | 32 | 32 | 32 |
+| cudaDeviceSynchronize | 1 | 1 | 1 |
+
+Independent comparison of CUDA non-annotation event-name counts: reference 22 categories; both candidates retain each reference category and add 32 records of the boolean direct_copy_kernel_cuda elementwise kernel (one new category), no removed category. CPU launch count increases 32/1376 (~2.33%) in the sampled window, one extra kernel record per sampled timestep. Extrapolation to 3700 additional launches over T3700 is conditional on unchanged behavior; final stacks and deferred reductions excluded, not a measured total-forward launch increase. No observed extra per-step device-wide synchronization; the one synchronization may be a profiler boundary effect. Whole-step diagnostic profile, not isolated per-mask timing or primary runtime comparison.
+
+### Accepted dispositions and closure
+
+- **M2c.1 (F): retain as a scientifically verified research candidate only.** Exact 4.736328125 MiB local allocated-peak benefit and peak relocation confirmed; increased persistent allocator cost, additional per-step dispatch and uncertain runtime cost documented. Larger-H opportunity unverified. No production adoption or performance-screen waiver. Separate approval and native whole-training validation/full cumulative regression required for any future implementation.
+- **M2c.2 (C): discontinue as an independent optimization candidate on current evidence.** Exact scientific equivalence within test grid, but measured local allocated peak increases 0.640625 MiB and no computational benefit established; preserve historical implementation and evidence. No further C measurements or adoption authorized.
+- **M2c.3 remains deferred.** No combined recording or combined M2c/M5b candidate authorized. M5b.1 retained independently; M5b.2 discontinued; M5b.3 deferred. All other deferred packages remain unauthorized (M2b, M3c, M5c, S4, offloading, recomputation, interleaving).
+
+Preserve production science, four original finite predicates, full coverage, rejection precedence, recording ownership/publication, RNG, previous optimizations, dependencies, existing 3005-test floor and unchanged memory/runtime acceptance thresholds (>=5% whole-training allocated saving in one mode, neither >5% regression; >5% median lightweight whole-training runtime regression triggers explicit review). Local results do not determine whole-training acceptance. No additional experiments or next optimization authorized.
+
+**Stop at accepted M2c closure review.** Documentation-only commit on research branch; main remains unchanged; no merge or production implementation authorized. Retain the executed commit and original archives unchanged, do not use the documentation closure as a new measurement identity.

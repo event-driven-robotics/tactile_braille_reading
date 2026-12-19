@@ -1,0 +1,243 @@
+{
+  "utils/neuron_models.py": [
+    {
+      "line": 691,
+      "code": "    _m5_region('hidden_recurrent_contraction')\n",
+      "profile": true
+    },
+    {
+      "line": 694,
+      "code": "    _m5_region('hidden_membrane')\n",
+      "profile": true
+    },
+    {
+      "line": 703,
+      "code": "    _m5_region('hidden_threshold')\n",
+      "profile": true
+    },
+    {
+      "line": 709,
+      "code": "    _m5_region('hidden_spike_assignment')\n",
+      "profile": true
+    },
+    {
+      "line": 711,
+      "code": "    _m5_region('hidden_refractory_suppression')\n",
+      "profile": true
+    },
+    {
+      "line": 718,
+      "code": "    _m5_region('hidden_refractory_update')\n",
+      "profile": true
+    },
+    {
+      "line": 723,
+      "code": "    _m5_region('hidden_reset')\n",
+      "profile": true
+    },
+    {
+      "line": 1046,
+      "code": "        _m5_mark('hidden_entry', self)\n",
+      "profile": false
+    },
+    {
+      "line": 1098,
+      "code": "        _m5_mark('hidden_initialized', self)\n",
+      "profile": false
+    },
+    {
+      "line": 1102,
+      "code": "        _m5_mark('hidden_loop_entry', self)\n",
+      "profile": false
+    },
+    {
+      "line": 1103,
+      "code": "            _m5_begin('hidden', t)\n",
+      "profile": true
+    },
+    {
+      "line": 1165,
+      "code": "            _m5_region('hidden_integrity')\n",
+      "profile": true
+    },
+    {
+      "line": 1168,
+      "code": "            _m5_region('hidden_recording')\n",
+      "profile": true
+    },
+    {
+      "line": 1174,
+      "code": "            _m5_region('hidden_synaptic_integrity')\n",
+      "profile": true
+    },
+    {
+      "line": 1181,
+      "code": "            _m5_region('hidden_recording_tail')\n",
+      "profile": true
+    },
+    {
+      "line": 1185,
+      "code": "            _m5_end('hidden', t)\n",
+      "profile": true
+    },
+    {
+      "line": 1186,
+      "code": "        _m5_records('hidden_loop_complete', self, integrity_flags, synaptic_finite_flags, refractory_rec, clamp_rec, threshold_rec, pre_reset_membrane_history, spike_history)\n",
+      "profile": false
+    },
+    {
+      "line": 1192,
+      "code": "        _m5_mark('hidden_raw_check_entry', self)\n",
+      "profile": false
+    },
+    {
+      "line": 1194,
+      "code": "        _m5_mark('hidden_raw_check_accepted', self)\n",
+      "profile": false
+    },
+    {
+      "line": 1198,
+      "code": "        _m5_mark('hidden_synaptic_check_accepted', self)\n",
+      "profile": false
+    },
+    {
+      "line": 1204,
+      "code": "        _m5_mark('hidden_refractory_published', self)\n",
+      "profile": false
+    },
+    {
+      "line": 1207,
+      "code": "        _m5_mark('hidden_clamp_published', self)\n",
+      "profile": false
+    },
+    {
+      "line": 1210,
+      "code": "        _m5_mark('hidden_threshold_published', self)\n",
+      "profile": false
+    }
+  ],
+  "utils/train_snn.py": [
+    {
+      "line": 1408,
+      "code": "    _m5_region('eligibility_state')\n",
+      "profile": true
+    },
+    {
+      "line": 1412,
+      "code": "        _m5_region('eligibility_surrogate')\n",
+      "profile": true
+    },
+    {
+      "line": 1415,
+      "code": "        _m5_region('eligibility_traces')\n",
+      "profile": true
+    },
+    {
+      "line": 1439,
+      "code": "    _m5_region('eligibility_gradients')\n",
+      "profile": true
+    },
+    {
+      "line": 1458,
+      "code": "    _m5_region('eligibility_carry')\n",
+      "profile": true
+    },
+    {
+      "line": 1505,
+      "code": "    _m5_mark('eligibility_entry')\n",
+      "profile": false
+    },
+    {
+      "line": 1546,
+      "code": "    _m5_mark('eligibility_state_init_entry')\n",
+      "profile": false
+    },
+    {
+      "line": 1549,
+      "code": "    _m5_state('eligibility_loop_entry', state)\n",
+      "profile": false
+    },
+    {
+      "line": 1550,
+      "code": "        _m5_begin('eligibility', t)\n",
+      "profile": true
+    },
+    {
+      "line": 1557,
+      "code": "        _m5_end('eligibility', t)\n",
+      "profile": true
+    },
+    {
+      "line": 1557,
+      "code": "    _m5_state('eligibility_loop_complete', state)\n",
+      "profile": false
+    },
+    {
+      "line": 1558,
+      "code": "    _m5_mark('eligibility_finalized')\n",
+      "profile": false
+    }
+  ],
+  "utils/snn.py": [
+    {
+      "line": 198,
+      "code": "    _m5_mark('forward_input_projection_entry')\n",
+      "profile": true
+    },
+    {
+      "line": 201,
+      "code": "    _m5_mark('forward_input_projection_complete')\n",
+      "profile": true
+    },
+    {
+      "line": 208,
+      "code": "    _m5_mark('forward_hidden_entry')\n",
+      "profile": true
+    },
+    {
+      "line": 221,
+      "code": "    _m5_mark('forward_readout_projection_entry')\n",
+      "profile": true
+    },
+    {
+      "line": 223,
+      "code": "    _m5_mark('forward_readout_projection_complete')\n",
+      "profile": true
+    },
+    {
+      "line": 238,
+      "code": "        _m5_mark('forward_readout_recurrence_entry')\n",
+      "profile": true
+    },
+    {
+      "line": 243,
+      "code": "        _m5_mark('forward_readout_recurrence_complete')\n",
+      "profile": true
+    },
+    {
+      "line": 247,
+      "code": "        _m5_mark('forward_readout_stack_entry')\n",
+      "profile": true
+    },
+    {
+      "line": 252,
+      "code": "        _m5_mark('forward_softmax_entry')\n",
+      "profile": true
+    },
+    {
+      "line": 253,
+      "code": "        _m5_mark('forward_softmax_complete')\n",
+      "profile": true
+    },
+    {
+      "line": 269,
+      "code": "    _m5_mark('forward_activity_entry')\n",
+      "profile": true
+    },
+    {
+      "line": 271,
+      "code": "    _m5_mark('forward_activity_accepted')\n",
+      "profile": true
+    }
+  ]
+}

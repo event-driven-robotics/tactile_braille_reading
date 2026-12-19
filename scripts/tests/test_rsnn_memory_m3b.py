@@ -29,7 +29,8 @@ def pinned(module,name):
         source=Path(module.__file__).read_text(encoding="utf-8")
         if path=="utils/train_snn.py":
             from scripts.research.rsnn_memory_m4b_static import restore_train
-            source=restore_train(source)
+            from scripts.research.rsnn_memory_m5c2_static import restore_if_candidate
+            source=restore_train(restore_if_candidate(source))
         source=restore(path,source)
     assert blob(source)==BLOBS[path]
     node=next(n for n in ast.parse(source).body

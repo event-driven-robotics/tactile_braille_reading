@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from scripts.research.rsnn_memory_m4b_static import BASE_BLOB,blob,restore_train
+from scripts.research.rsnn_memory_m5c2_static import restore_if_candidate
 from scripts.tests.test_corrected_eprop import DEVICES,DTYPES,MODES
 from scripts.tests.test_rsnn_memory_m1 import exercise
 from utils import train_snn as training
@@ -16,7 +17,7 @@ from utils import train_snn as training
 def pinned_train():
     export=os.environ.get("RSNN_M4B_BASELINE_TRAIN_SNN")
     source=(Path(export).read_text() if export else
-            restore_train(Path(training.__file__).read_text()))
+            restore_train(restore_if_candidate(Path(training.__file__).read_text())))
     assert blob(source)==BASE_BLOB
     node=next(n for n in ast.parse(source).body
               if isinstance(n,ast.FunctionDef) and n.name=="train")

@@ -1363,6 +1363,7 @@ class _EpropBatchState:
         self.psi_prev = psi_prev
         self.autaptic_math_weights = autaptic_math_weights
         self.one_hot_targets_cast = one_hot_targets_cast
+        self.reuse_clamp_result = False
 
 
 def _init_eprop_state(expanded_input_history, recurrent_math_weights, one_hot_targets,
@@ -1389,6 +1390,68 @@ def _init_eprop_state(expanded_input_history, recurrent_math_weights, one_hot_ta
     one_hot_targets_cast = one_hot_targets.to(dtype)
     return _EpropBatchState(state_derivative_traces, filtered_eligibility_traces, filtered_hidden_spikes, previous_hidden_spikes,
                             psi_prev, autaptic_math_weights, one_hot_targets_cast)
+
+
+def _can_reuse_eprop_clamp_result(expanded_input_history, readout_probability_history,
+                                  one_hot_targets, hidden_pre_reset_membrane_history,
+                                  hidden_spike_history, input_math_weights,
+                                  recurrent_math_weights, readout_math_weights,
+                                  gradient_targets, refractory_mask, clamp_gate,
+                                  realized_threshold, params):
+    """Qualify ordinary CUDA manual eligibility once, without changing validation."""
+    if clamp_gate is None or type(params) is not dict or type(gradient_targets) is not tuple:
+        return False
+    if torch.is_grad_enabled() or torch.is_inference_mode_enabled():
+        return False
+    if torch.is_autocast_enabled("cpu") or torch.is_autocast_enabled("cuda"):
+        return False
+    # Foreign dispatch modes can override even ordinary Tensor arithmetic.
+    # If the installed torch does not expose these checks, keep the old route.
+    function_mode = getattr(torch.overrides, "_is_torch_function_mode_enabled", None)
+    dispatch_mode = getattr(getattr(torch.utils, "_python_dispatch", None),
+                            "is_in_torch_dispatch_mode", None)
+    if function_mode is None or dispatch_mode is None or function_mode() or dispatch_mode():
+        return False
+    ordinary = (torch.Tensor, torch.nn.Parameter)
+    x = expanded_input_history
+    if type(x) not in ordinary or x.ndim != 3 or min(x.shape) <= 0:
+        return False
+    if x.device.type != "cuda" or x.dtype not in (torch.float32, torch.float64):
+        return False
+    T, B, I = x.shape
+    z, p = hidden_spike_history, readout_probability_history
+    if type(z) not in ordinary or type(p) not in ordinary or z.ndim != 3 or p.ndim != 3:
+        return False
+    H, C = z.shape[-1], p.shape[-1]
+    if min(H, C) <= 0 or len(gradient_targets) != 3:
+        return False
+
+    def matches(v, shape, dtype=None):
+        return (type(v) in ordinary and tuple(v.shape) == shape
+                and v.device == x.device and v.layout == torch.strided
+                and (dtype is None or v.dtype == dtype)
+                and not v.is_conj() and not v.is_neg() and not torch.is_inference(v))
+
+    histories = ((x, (T, B, I)), (z, (T, B, H)), (p, (T, B, C)),
+                 (hidden_pre_reset_membrane_history, (T, B, H)))
+    matrices = ((input_math_weights, (H, I)), (recurrent_math_weights, (H, H)),
+                (readout_math_weights, (C, H)))
+    if not all(matches(v, shape, x.dtype) for v, shape in (*histories, *matrices)):
+        return False
+    if not matches(one_hot_targets, (B, C)):
+        return False
+    if not matches(clamp_gate, (T, B, H), torch.bool):
+        return False
+    if refractory_mask is not None and not matches(refractory_mask, (T, B, H), torch.bool):
+        return False
+    if realized_threshold is not None and not matches(realized_threshold, (T,), x.dtype):
+        return False
+    for v, (_, shape) in zip(gradient_targets, matrices):
+        if not matches(v, shape, x.dtype) or not v.is_leaf:
+            return False
+        if v.grad is not None and not matches(v.grad, shape, x.dtype):
+            return False
+    return True
 
 
 def _step_eprop(state, t, expanded_input_history, readout_probability_history,
@@ -1433,7 +1496,11 @@ def _step_eprop(state, t, expanded_input_history, readout_probability_history,
             else:
                 state_derivative_traces[family_index] = local_jacobian_factor * state_derivative_traces[family_index] + presynaptic_activity.unsqueeze(1)
                 if clamp_gate is not None:
-                    state_derivative_traces[family_index] = state_derivative_traces[family_index] * clamp_gate[t].unsqueeze(-1)
+                    if state.reuse_clamp_result:
+                        # Only the fresh multiply/add result is private and writable.
+                        state_derivative_traces[family_index].mul_(clamp_gate[t].unsqueeze(-1))
+                    else:
+                        state_derivative_traces[family_index] = state_derivative_traces[family_index] * clamp_gate[t].unsqueeze(-1)
             if mode == "bellec":
                 local_state_derivative = state_derivative_traces[family_index].unsqueeze(1) if use_factorized_traces else state_derivative_traces[family_index]
                 filtered_eligibility_traces[family_index] = kappa * filtered_eligibility_traces[family_index] + psi.unsqueeze(-1) * local_state_derivative
@@ -1547,6 +1614,12 @@ def grads_batch(expanded_input_history: torch.Tensor, readout_probability_histor
     state = _init_eprop_state(expanded_input_history, recurrent_math_weights, one_hot_targets,
                               B, I, H, dtype, mode, trainable_families, allow_autapses,
                               use_factorized_traces)
+    if clamp_gate is not None and any(trainable_families[:2]):
+        state.reuse_clamp_result = _can_reuse_eprop_clamp_result(
+            expanded_input_history, readout_probability_history, one_hot_targets,
+            hidden_pre_reset_membrane_history, hidden_spike_history, input_math_weights,
+            recurrent_math_weights, readout_math_weights, gradient_targets,
+            refractory_mask, clamp_gate, realized_threshold, params)
     for t in range(T):
         _step_eprop(state, t, expanded_input_history, readout_probability_history,
                     hidden_pre_reset_membrane_history, hidden_spike_history,

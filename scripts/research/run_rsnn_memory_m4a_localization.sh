@@ -87,7 +87,7 @@ for mode in ("bellec","frenkel"):
             k="peak_"+kind
             assert y[k]>=x[k] and x[k]>=x[kind] and y[k]>=y[kind]
             upper=y[k]; lower=upper if upper>x[k] else max(x[kind],y[kind])
-            assert z[k+"_bounds"]==dict(lower=lower,upper=upper,exact=lower==upper)
+            assert z[kind+"_peak_bounds"]==dict(lower=lower,upper=upper,exact=lower==upper)
     peak=b["measurements"]["train_exit"]["peak_allocated"]
     control_peak=a["measurements"]["train_exit"]["peak_allocated"]
     assert t[-1]["peak_allocated"]==peak

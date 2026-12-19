@@ -2,6 +2,7 @@
 import argparse
 from contextlib import nullcontext
 import itertools
+import hashlib
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -42,6 +43,17 @@ def check_error(error, expected_error):
     assert error == (None if expected_error is None else ("FloatingPointError",expected_error))
 
 
+def evidence_hash(value):
+    return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':'),
+                                     allow_nan=False).encode()).hexdigest()
+
+
+def equal_arms(results):
+    assert tuple(results) == core.ARMS
+    assert results['R'] == results['S'] == results['A']
+    return dict(reference=results['R'],arm_hashes={k:evidence_hash(v) for k,v in results.items()})
+
+
 class TorchProxy:
     def __init__(self, finite):
         self.finite = finite
@@ -67,9 +79,10 @@ def local_bank(device,dtype,layout,T,faults,empty=None):
     for t,k,kind,index in faults:
         # Set the first or last logical element without flattening a strided tensor.
         x = rows[t][k]
-        x[0,0] = float(kind) if index==0 else x[0,0]
         if index:
             x[-1,-1] = float(kind)
+        else:
+            x[0,0] = float(kind)
     return rows
 
 
@@ -119,8 +132,7 @@ def local_case(device,dtype,layout,T,faults,empty=None):
         assert marks == want_marks
         assert freeze(bank) == before
         results[arm] = dict(flags=values,exception=err,calls=calls,decisions=marks)
-    assert results["R"] == results["S"] == results["A"]
-    return results["R"]
+    return equal_arms(results)
 
 
 # Six deliberate covering configurations, rather than a full Cartesian product.
@@ -286,8 +298,7 @@ def native_arm(codes,arm,device,dtype,config,faults):
 
 def native_case(codes,device,dtype,config,faults):
     rows = {arm:native_arm(codes,arm,device,dtype,config,faults) for arm in core.ARMS}
-    assert rows["R"] == rows["S"] == rows["A"]
-    return rows["R"]
+    return equal_arms(rows)
 
 
 NETWORK_ROUTES = ("public","weight_only","input_only","debug","diagnostics",
@@ -413,16 +424,14 @@ def run(reference,out):
         for device,route in itertools.product(DEVICES,NETWORK_ROUTES):
             def compare():
                 rows=[excluded_network(codes,a,device,route) for a in core.ARMS]
-                assert rows[0]==rows[1]==rows[2]
-                return rows[0]
+                return equal_arms(dict(zip(core.ARMS,rows)))
             add(f,"excluded_network",f"{device}/{route}",compare)
         for device,route in itertools.product(DEVICES,DIRECT_ROUTES):
             if route=="cpu_disabled" and device!="cpu":
                 continue
             def compare():
                 rows=[excluded_direct(codes,a,device,route) for a in core.ARMS]
-                assert rows[0]==rows[1]==rows[2]
-                return rows[0]
+                return equal_arms(dict(zip(core.ARMS,rows)))
             add(f,"excluded_direct",f"{device}/{route}",compare)
     assert counts==dict(truth=128,single=148,multi=32,empty=16,native_clean=24,
                         native_fault=32,excluded_network=20,excluded_direct=9)

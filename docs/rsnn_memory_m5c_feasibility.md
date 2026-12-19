@@ -48,3 +48,135 @@ Allocation: sync entry, init-entry, initialized, loop complete, finalized and re
 Runner pins baseline ancestry/tree, all 409 existing blobs/modes, exactly six new files, four production source exports and both unchanged oracle exports. Reuses accepted M2c environment verifier: Python3.11.15, torch2.13.0+cu130, CUDA13, RTX3070, exact environment SHA256 ae7770b8a3d8e5bdd8787b54f443676c05400a61ee79535f6d15c33ba47eb067 and runtime/GPU SHA256 178864ef92f5432c176f97033c0d2fb178c4116cbc23e39bce01a1b46f291a42, pip check and profiler capability. Compile scripts and generated reversible variants, no optimized assertions. Separate --prepare-only or --execute-approved (requires subsequent approval). Execute correctness once, independent saved-record verification before performance, 32 serial processes with check after each, final summary, archive all source/identity/environment/JSON/JSONL/raw profiles/logs/order/status with internal and external SHA256 even on failure. No automatic retry. Preparation source-reviewed through connector; qualified workstation compilation/runtime pending. No new correctness or performance data claimed.
 
 Keep memory/time co-primary, exact science mandatory. Existing practical screen >=5% whole-training allocated reduction at least one mode, neither >5% regression; >5% median lightweight whole-training runtime regression triggers review. Preserve 3005 cumulative tests. Local evidence not automatic adoption; later production candidate requires separate approval, full cumulative regression and independent native whole-training validation. **Stop now at executable feasibility protocol review.**
+
+
+## Completed feasibility evidence and accepted dispositions — 2026-12-19
+
+**Status: independent M5c feasibility completed and accepted; production adoption not authorized.** The earlier sections are preserved as the historical preparation protocol. The user subsequently authorized execution at the pinned research commit and accepted all 540 exact correctness cases, 1,776 scientific evidence hashes, 128 independent oracle comparisons and 32 isolated performance measurements. This closure supersedes the earlier outstanding execution/review status without modifying the protocol or numerical evidence.
+
+### Immutable evidence and execution identity
+
+Preserve the original `feasibility_9cs2rba_.zip` and `feasibility_9cs2rba_.zip.sha256` unchanged under the original M5c worktree's results/rsnn_memory_m5c directory. The archive is an external evidence artifact, not a newly tracked Git artifact. Preserve the full raw files, generated variants, logs, manifests, prior archives and historical references.
+
+| Evidence | Identity |
+|---|---|
+| Archive SHA256 | bf98f135c77f19729d6ac1b3cffc78b5592d4c22fa458cc0810d2e6bdbce4ee5 |
+| Internal SHA256SUMS SHA256 | 1ae4151515fa1ad25ba8fe16b330458bfe954193868ce355bcafac7859872c4d |
+| correctness.jsonl SHA256 | 4530fbd0af7328c35078c7dc054303c8627f46acd8f4b82ba17b4843140fd09a |
+| m5c_summary.json SHA256 | e85d75dfdfc3a9bc4c89eebf8d16bd9ac9972484beb3efbafa18ff90dfcf41fb |
+| environment.txt SHA256 | ae7770b8a3d8e5bdd8787b54f443676c05400a61ee79535f6d15c33ba47eb067 |
+| runtime.txt SHA256 | 178864ef92f5432c176f97033c0d2fb178c4116cbc23e39bce01a1b46f291a42 |
+| Executed research commit | 5a723c3543f9482a931784f7cc1be76efb312d90 |
+| Executed research tree | bb3278c9944ba5b748b1e0d45497ba665863a494 |
+| Baseline commit | 119188a15f8e7207940805d23fba62b81cc59877 |
+| Baseline tree | 5894d68bd2ec0b548f6a0d5f66bc7ac2d2aee604 |
+| Exit status | 0 |
+
+External sidecar matches; 147 unique ZIP members, all CRCs pass, 146 internal SHA256 entries exactly cover the remaining members. Six exported production/oracle Git blob identities independently recomputed: neuron_models.py be5c748572667f05556f48416232e8c7a7354b9c; snn.py e1440d40243cff8b8679a67ff3ee573203cebd68; train_snn.py 77291cea62f5529f720bc767f6ec2428217d67c7; rsnn_integrity.py 600aed2f03fa5a0aad5cd772268a26ac7b6d837d; test_corrected_eprop.py 989689d9e8207e370bc84a967c82910304d92dfb; test_rsnn_streaming_s1.py a0a1264aab3fd7323f2ac90235bc51f2afcf2ade. Archived Python exports compile. Original execution identity and qualified environment retained.
+
+### Exact scientific and independent oracle evidence
+
+540 unique saved case records: 192 isolated contraction comparisons (R/L), 256 standalone eligibility replays, 24 native forward/eligibility replays, 60 failure/fallback cases, 8 nonfinite recurrence cases. All 1,776 recorded scientific arm hashes recomputed against the archived common reference values and matched; workstation correctness and independent checker passed. Original chronological arithmetic, carried state, cumulative gradients, gradient identity, private trace ownership, all trainability combinations, quantization, autapses, delayed supervision, failure order, nonfinite behavior and RNG exact within tested configurations. No numerical experiment repeated during evidence review. Recorded hashes verify the archived evidence, not universal bitwise equivalence or resource failure equivalence.
+
+128 independent oracle comparisons across 32 all-trainable configurations and four arms; 4,224 actual/expected array pairs containing 26,112 scalar comparisons independently checked. Maximum normalized residual abs(actual-expected)/(atol+rtol*abs(expected)) = 0.005117237833940132, about 0.512% of allowed tolerance. All existing FP32 and FP64 independent oracle tolerances unchanged; exact reference comparison remains mandatory.
+
+All 32 authorized performance records completed. Order: memory Bellec R/L/G/V then Frenkel R/L/G/V; lightweight Bellec R/L/G/V then V/G/L/R, followed by Frenkel in the same round order; profile Bellec R/L/G/V then Frenkel R/L/G/V. One unchanged native forward and one unmeasured R eligibility warmup per process, one measured assigned eligibility call. No optimizer, training campaign, additional repetition or larger-H test.
+
+### Exact allocation evidence (bytes)
+
+| Measurement | Bellec R/L/G/V | Frenkel R/L/G/V |
+|---|---:|---:|
+| Entry allocated | 123899392 | 123899392 |
+| Returned allocated | 123902464 | 123902464 |
+| Allocated peak | 124820992 | 124452352 |
+| Allocated peak increment | 921600 | 552960 |
+| Reserved peak | 169869312 | 169869312 |
+
+All four arms identical for each mode; all state release checks and interval bounds pass. No local measured peak reduction for any candidate; 162 MiB reserved peak unchanged. Allocation accounting below is cumulative operator-level accounting, not simultaneous live memory or allocator peak, nor a measured larger-H or whole-training gain.
+
+### Raw lightweight times (seconds)
+
+| Mode | Arm | Wall round 1 | Wall round 2 | CPU round 1 | CPU round 2 |
+|---|---|---:|---:|---:|---:|
+| Bellec | R | 4.197111782999855 | 4.2701396600004955 | 4.191102599999997 | 4.263964600000001 |
+| Bellec | L | 3.746433895001246 | 4.192375959999481 | 3.7404557 | 4.189129300000001 |
+| Bellec | G | 3.9897211309998966 | 4.05479599300088 | 3.9832914000000006 | 4.051187399999998 |
+| Bellec | V | 4.347716184000092 | 4.259281622998969 | 4.339537799999999 | 4.2518053999999985 |
+| Frenkel | R | 4.088358830000288 | 4.206741202000558 | 4.0847318 | 4.2059292 |
+| Frenkel | L | 3.7174492239992105 | 4.174922983000215 | 3.711547600000001 | 4.159008899999998 |
+| Frenkel | G | 3.826099823001641 | 3.8161940169993613 | 3.8232301 | 3.809388499999999 |
+| Frenkel | V | 4.357571602999087 | 3.8536947419997887 | 4.351698600000001 | 3.8516613000000017 |
+
+| Mode | Arm | Median wall seconds | Paired change round 1 (%) | Paired change round 2 (%) | Ratio-of-medians change (%) |
+|---|---|---:|---:|---:|---:|
+| Bellec | R | 4.233625721500175 | 0 | 0 | 0 |
+| Bellec | L | 3.9694049275003636 | -10.73780998218946 | -1.8211043711157116 | -6.241005024558133 |
+| Bellec | G | 4.022258562000388 | -4.941270633772044 | -5.043012269991898 | -4.9925801996707815 |
+| Bellec | V | 4.303498903499531 | 3.5882866310649852 | -0.2542782640866825 | 1.6504336140181097 |
+| Frenkel | R | 4.147550016000423 | 0 | 0 | 0 |
+| Frenkel | L | 3.9461861034997128 | -9.072334925186876 | -0.7563626444434313 | -4.855008661110494 |
+| Frenkel | G | 3.8211469200005013 | -6.4147746786362365 | -9.283841487930555 | -7.8697808282172215 |
+| Frenkel | V | 4.105633172499438 | 6.584861657037577 | -8.392397893002645 | -1.0106410613320738 |
+
+Negative change is faster. L and G faster in all four descriptive pairs, V faster in two. G more consistent in magnitude than L. Only two timing pairs per mode at one H12 workload; no statistical significance or whole-training acceleration/non-regression claim, no automatic repetition.
+
+### Bounded raw operator evidence
+
+| Mode/arm | Raw events | CPU events | CUDA records | CUDA named annotations | CUDA other records | Raw JSON bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| Bellec R | 7778 | 6530 | 1248 | 32 | 1216 | 4324812 |
+| Bellec L | 6178 | 4930 | 1248 | 32 | 1216 | 3648723 |
+| Bellec G | 7778 | 6530 | 1248 | 32 | 1216 | 4324337 |
+| Bellec V | 7586 | 6338 | 1248 | 32 | 1216 | 4241290 |
+| Frenkel R | 7170 | 6082 | 1088 | 32 | 1056 | 3934127 |
+| Frenkel L | 5570 | 4482 | 1088 | 32 | 1056 | 3256502 |
+| Frenkel G | 7170 | 6082 | 1088 | 32 | 1056 | 3933987 |
+| Frenkel V | 7042 | 5954 | 1088 | 32 | 1056 | 3880142 |
+
+Raw profile SHA256 (files profile_<mode>_<arm>_operators.json):
+- Bellec R ea5ca69c4bb5856cd9d5533bc7334359a7bb1b3b1c0152a6a534ba2f530f774d
+- Bellec L 86cc2a9c68f1f9c5352769bb4df3b35f033a50e4684667f71c07b91c19ee1632
+- Bellec G afe76922a4fe1915dadc4754802e4ae4d0cc10bbddd4a59b251cb642cc740405
+- Bellec V 0ca2022f8bfb7749e80af126dbfaac32110dc4e28bb87251010653d85003fb58
+- Frenkel R 17d23f13b417a21db3a2d0cf85653693546a165f5821c5259a6f38030d82593c
+- Frenkel L ec748058568460f57ce2e61f9b4408f381547ca2f7046839c8d1dd825e640272
+- Frenkel G 151bf455d8dfeb20644693cdde518b5755aca497732a68231501e38c82859fd7
+- Frenkel V 73d94420b72ee705449c045bf5ac8c50cf7a9b9b90b17629b590ef58af342521
+
+All eight windows cover t1024..1055, exact 32 chronological CPU step annotations per window, four bmm per step (1024 total), raw event and byte caps passed, actual CUDA records present. CPU operator/runtime counts per 32 steps:
+
+| Operator | Bellec R | L | G | V | Frenkel R | L | G | V |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| aten::einsum | 128 | 0 | 128 | 128 | 128 | 0 | 128 | 128 |
+| aten::bmm | 128 | 128 | 128 | 128 | 128 | 128 | 128 | 128 |
+| aten::mul | 448 | 448 | 384 | 448 | 352 | 352 | 288 | 352 |
+| aten::mul_ | 0 | 0 | 64 | 0 | 0 | 0 | 64 | 0 |
+| aten::add | 160 | 160 | 160 | 160 | 96 | 96 | 96 | 96 |
+| aten::add_ | 96 | 96 | 96 | 96 | 96 | 96 | 96 | 96 |
+| aten::unsqueeze | 416 | 416 | 416 | 352 | 352 | 352 | 352 | 320 |
+| aten::permute | 640 | 64 | 640 | 640 | 640 | 64 | 640 | 640 |
+| aten::transpose | 0 | 96 | 0 | 0 | 0 | 96 | 0 | 0 |
+| aten::reshape | 256 | 0 | 256 | 256 | 256 | 0 | 256 | 256 |
+| aten::view | 352 | 0 | 352 | 352 | 352 | 0 | 352 | 352 |
+| aten::select | 256 | 256 | 256 | 224 | 256 | 256 | 256 | 224 |
+| aten::copy_ | 96 | 96 | 96 | 96 | 96 | 96 | 96 | 96 |
+| aten::clone | 96 | 96 | 96 | 96 | 96 | 96 | 96 | 96 |
+| aten::contiguous | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| cudaLaunchKernel | 1152 | 1152 | 1152 | 1152 | 992 | 992 | 992 | 992 |
+| cudaMemcpyAsync | 32 | 32 | 32 | 32 | 32 | 32 | 32 | 32 |
+| cudaDeviceSynchronize | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+
+Independent raw CUDA non-annotation event-name counts equal across all arms within each mode (Bellec 17 categories, 1216 records; Frenkel 18 categories, 1056 records). Do not equate annotation records or all CUDA events with physical kernel launches; one synchronization may be a profiler boundary effect. No measured additional sampled launches or copies. Detailed operator profiles are diagnostic, not primary timing or proof of unchanged dispatch in every workload.
+
+L removes 1600 CPU events per window in both modes (24.50% Bellec, 26.31% Frenkel rounded), removes einsum and most layout preparation, preserves all four underlying bmm contractions and observed copies/clones. G replaces exactly 64 out-of-place gate multiplications with private fresh-result in-place multiplications. CPU aten::mul device-memory accounting Bellec R 28999680 -> G 21921792 bytes; Frenkel R 15040512 -> G 7962624 bytes. G aten::mul_ device-memory accounting zero. Exact cumulative reduction in each 32-step window 7077888 bytes = 6.75 MiB = 221184 bytes per sampled timestep = B*H*(I+H)*4 at B128/H12/I24. This confirms removal of two full gate-result allocations per sampled step, not a measured reduction in peak or physical memory traffic. V removes 192/128 CPU events per window (Bellec/Frenkel) and prepares amplitude once per eligibility call on the qualified path, but no consistent speed benefit; grouped scalar/view contribution not individually attributable.
+
+### Accepted dispositions and closure
+
+- **M5c.1 (L): retain as a scientifically verified independent research candidate.** Document exact contraction lowering, reduced host dispatch, unchanged sampled GPU operation counts and 4/4 faster descriptive timing pairs. No peak-memory gain demonstrated. Separate production scope and native whole-training validation required.
+- **M5c.2 (G): retain as a scientifically verified independent research candidate, highest priority for subsequent production implementation assessment.** Small isolated transformation, exact private fresh-result ownership and arithmetic, verified temporary-allocation elimination, unchanged measured peak and sampled GPU counts, 4/4 faster descriptive pairs. Larger-H benefit remains unverified. No production authorization or practical-screen waiver.
+- **M5c.3 (V): discontinue as currently designed.** Scientifically exact and fewer redundant host/view operations, but 2/4 faster pairs and inconsistent timing; additional cache/view complexity not justified on current evidence. Preserve historical implementation and evidence; no additional V experiments authorized.
+- Retain M2c.1 and M5b.1 independently as verified research candidates; preserve M2c.2/M5b.2 discontinued, M2c.3/M5b.3 deferred. No combined L/G or other candidate combinations; M5c.4/M5c.5 and all other deferred packages remain unauthorized.
+
+Preserve exact scientific arithmetic, chronological recurrence, gradient targets, ownership, failure semantics, RNG, all original integrity checks, previous optimizations, dependencies and the 3005-test cumulative floor. Existing thresholds unchanged: at least 5% whole-training allocated saving in one mode, neither above 5% regression; greater than 5% median lightweight whole-training runtime regression triggers review. Local feasibility is not whole-training acceptance. Any later production implementation assessment, full native validation or exception requires separate approval. No additional experiments or advance to production implementation before closure review.
+
+**Stop at accepted M5c closure review.** Documentation-only commit on research branch; main remains unchanged; no integration PR, merge or production implementation authorized. Retain the original execution commit and archives unchanged; closure documentation is not a new numerical execution identity.

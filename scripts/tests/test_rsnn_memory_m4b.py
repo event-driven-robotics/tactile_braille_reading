@@ -119,7 +119,17 @@ def arm(device,dtype,mode,route,config,baseline,monkeypatch,fault=None):
         m.setattr(training,"check_update_inputs",preupdate)
         m.setattr(training.ClassificationMetrics,"update",monitoring)
         if baseline:
-            m.setattr(training,"train",pinned_train())
+            # Compile at invocation, after exercise installs its inner observers.
+            # Compiling here would snapshot the outer-only namespace and bypass
+            # the replay helper's forward, gradient and fault instrumentation.
+            def reference_train(*a,**kw):
+                fn=pinned_train()
+                namespace=fn.__wrapped__.__globals__
+                for name in ("run_snn","grads_batch","check_update_inputs",
+                             "compute_classification_accuracy","DataLoader"):
+                    assert namespace[name] is getattr(training,name)
+                return fn(*a,**kw)
+            m.setattr(training,"train",reference_train)
         value=exercise(device,dtype,mode,route,config,False,monkeypatch,
                        fault=fault,early_release=early)
     assert visits.count("forward")==len(refs)==(2 if fault else 4)
